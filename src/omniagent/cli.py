@@ -28,6 +28,11 @@ def main() -> None:
     trace.add_argument("--validate", dest="trace_action", action="store_const", const="validate")
     trace.add_argument("--summarize", dest="trace_action", action="store_const", const="summarize")
     trace.add_argument("--file", dest="trace_file")
+    trace_merge = sub.add_parser("trace-merge")
+    trace_merge.add_argument("segments", nargs="+", help="segment JSONL input files")
+    trace_merge.add_argument("--output", required=True, help="canonical event JSONL output")
+    trace_merge.add_argument("--diagnostics", required=True, help="causality findings JSON output")
+    trace_merge.add_argument("--late-window", type=int, default=2)
     export = sub.add_parser("export")
     export.add_argument("run_id")
     export.add_argument("--store", default="omniagent.sqlite")
@@ -125,7 +130,23 @@ def main() -> None:
     sandbox_demo.add_argument("--workspace", default=".")
     sandbox_demo.add_argument("--backend", choices=("local",), default="local")
     args = parser.parse_args()
-    if args.command == "sandbox":
+    if args.command == "trace-merge":
+        from .distributed_tracing import load_segments, merge_segments
+
+        segments, input_diagnostics = load_segments(args.segments)
+        result = merge_segments(segments, late_window=args.late_window)
+        diagnostics = sorted(
+            [*result.diagnostics, *input_diagnostics],
+            key=lambda item: (item["code"], json.dumps(item, sort_keys=True)),
+        )
+        Path(args.output).write_text(result.canonical_jsonl(), encoding="utf-8")
+        Path(args.diagnostics).write_text(
+            json.dumps({"run_id": result.run_id, "diagnostics": diagnostics},
+                       sort_keys=True, indent=2) + "\n", encoding="utf-8"
+        )
+        if input_diagnostics:
+            raise SystemExit(1)
+    elif args.command == "sandbox":
         import sys
         import tempfile
 
