@@ -58,7 +58,8 @@ class CancellationToken:
                 self.parent._children.append(self)
                 inherited = self.parent._cancellation
             if inherited is not None:
-                self.cancel(inherited.reason, inherited.detail)
+                self.cancel(inherited.reason, inherited.detail,
+                            triggered_at=inherited.triggered_at, deadline=inherited.deadline)
 
     @property
     def cancellation(self) -> Cancellation | None:
@@ -87,6 +88,9 @@ class CancellationToken:
         self,
         reason: CancellationReason = CancellationReason.REQUESTED,
         detail: str = "",
+        *,
+        triggered_at: float | None = None,
+        deadline: float | None = None,
     ) -> bool:
         if not isinstance(reason, CancellationReason):
             raise TypeError("reason must be a CancellationReason")
@@ -94,12 +98,15 @@ class CancellationToken:
             if self._cancellation is not None:
                 return False
             cancellation = Cancellation(
-                reason, detail, self.clock(), self.deadline.expires_at if self.deadline else None
+                reason, detail, self.clock() if triggered_at is None else triggered_at,
+                (self.deadline.expires_at if self.deadline else None)
+                if deadline is None else deadline,
             )
             self._cancellation = cancellation
             children = tuple(self._children)
         for child in children:
-            child.cancel(reason, detail or "propagated from parent")
+            child.cancel(reason, detail or "propagated from parent",
+                         triggered_at=cancellation.triggered_at, deadline=cancellation.deadline)
         return True
 
     def check(self) -> None:

@@ -158,6 +158,7 @@ class Supervisor:
             )
             result = (agent(self.tasks[task_id].input, dependencies, token) if accepts_token
                       else agent(self.tasks[task_id].input, dependencies))
+            token.check()
             if not isinstance(result, AgentResult):
                 raise TypeError("agent must return AgentResult")
             return result
@@ -271,6 +272,10 @@ class Supervisor:
                     if time.monotonic() >= drain_end:
                         break
             if pending:
+                drained_done, pending = wait(pending, timeout=max(0.0, drain_end - time.monotonic())
+                                             if drain_end is not None else 0)
+                for future in drained_done:
+                    results.append((futures[future], future.result()))
                 for future in pending:
                     future.cancel()
                 pool.shutdown(wait=False, cancel_futures=True)

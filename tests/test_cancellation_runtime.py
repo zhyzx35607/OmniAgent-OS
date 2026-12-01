@@ -13,7 +13,7 @@ from omniagent.cancellation_runtime import (
 )
 from omniagent.cancellation_runtime.scenario import run_scenario
 from omniagent.deadline_runtime import DeadlineContext
-from omniagent.orchestration import OrchestrationPlan, Supervisor, TaskSpec
+from omniagent.orchestration import AgentResult, OrchestrationPlan, Supervisor, TaskSpec
 from omniagent.run_state import Event as RunEvent
 from omniagent.run_state import Projection
 from omniagent.tool_journal import JournalDispatcher, JsonlJournal
@@ -53,6 +53,19 @@ def test_deadline_is_inherited_and_becomes_typed_cancellation() -> None:
         assert error.reason is CancellationReason.DEADLINE
     else:
         raise AssertionError("expired cancellation deadline did not raise")
+
+
+def test_explicit_child_deadline_is_capped_and_cancel_metadata_propagates() -> None:
+    now = [10.0]
+    parent_deadline = DeadlineContext.after(5.0, clock=lambda: now[0])
+    child_deadline = DeadlineContext.after(20.0, clock=lambda: now[0])
+    parent = CancellationToken(deadline=parent_deadline, clock=lambda: now[0])
+    child = parent.child(deadline=child_deadline)
+
+    assert child.deadline is not None
+    assert child.deadline.expires_at == parent_deadline.expires_at
+    parent.cancel(CancellationReason.SHUTDOWN, "stop")
+    assert child.cancellation == parent.cancellation
 
 
 def test_deadline_interrupts_active_awaitable_and_child_rebases_clocks() -> None:
@@ -146,6 +159,34 @@ def test_supervisor_propagates_cancellation_and_records_terminal_outcome(tmp_pat
     assert projection.state is not None
     assert projection.state.status == "cancelled"
     assert projection.state.tasks["agent-task"].status == "cancelled"
+
+
+def test_supervisor_discards_sync_result_returned_after_cancellation(tmp_path) -> None:
+    entered = threading.Event()
+    release = threading.Event()
+    token = CancellationToken()
+
+    def agent(inputs, dependencies, cancellation):
+        entered.set()
+        release.wait(timeout=1)
+        return AgentResult(True, output={"late": True})
+
+    plan = OrchestrationPlan(1, "late-run", (TaskSpec("agent-task", "agent"),))
+    supervisor = Supervisor(plan, {"agent": agent}, tmp_path / "late.sqlite",
+                            cancellation=token, drain_grace_seconds=0.01)
+    result_holder: dict[str, Any] = {}
+    runner = threading.Thread(target=lambda: result_holder.setdefault("result", supervisor.run()))
+    runner.start()
+    assert entered.wait(timeout=1)
+    token.cancel(CancellationReason.SHUTDOWN, "test shutdown")
+    release.set()
+    runner.join(timeout=1)
+
+    assert not runner.is_alive()
+    assert result_holder["result"]["states"]["agent-task"] == "cancelled"
+    events = supervisor.ledger.events("late-run")
+    assert any(event.kind == "task.late_result" for event in events)
+    assert not any(event.kind == "task.completed" for event in events)
 
 
 def test_tool_dispatch_stops_active_awaitable_and_journals_reason(tmp_path) -> None:
