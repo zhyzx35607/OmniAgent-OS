@@ -67,8 +67,41 @@ def main() -> None:
     policy_explain.add_argument("tool")
     policy_explain.add_argument("--capability", action="append", default=[])
     policy_explain.add_argument("--run-id", default="cli")
+    sandbox = sub.add_parser("sandbox")
+    sandbox_sub = sandbox.add_subparsers(dest="sandbox_command", required=True)
+    sandbox_demo = sandbox_sub.add_parser("demo")
+    sandbox_demo.add_argument("--workspace", default=".")
     args = parser.parse_args()
-    if args.command == "policy":
+    if args.command == "sandbox":
+        import sys
+
+        from .policy import Policy
+        from .sandbox import SandboxProfile, SubprocessExecutor
+
+        profile = SandboxProfile(args.workspace, timeout_seconds=1.0, output_bytes=256,
+                                 environment=("PATH", "LANG"), workspace_write=True)
+        executor = SubprocessExecutor()
+        commands = [
+            ("allowed", [sys.executable, "-c", "print('sandbox-ok')"]),
+            ("denied", [sys.executable, "-c", "print('must not run')"]),
+            ("timeout", [sys.executable, "-c", "import time; time.sleep(10)"]),
+            ("bounded_output", [sys.executable, "-c", "print('x' * 1024)"]),
+            ("child_cleanup", [sys.executable, "-c",
+                               "import subprocess,time; "
+                               "subprocess.Popen(['sleep','30']); time.sleep(30)"]),
+        ]
+        for label, command in commands:
+            current = executor
+            if label == "denied":
+                policy = Policy.from_dict({"rules": [{
+                    "effect": "deny", "tools": ["subprocess"],
+                    "reason": "blocked by local demo policy",
+                }]})
+                current = SubprocessExecutor(policy)
+            record = current.execute(command, profile=profile, run_id=f"demo-{label}").to_dict()
+            record["scenario"] = label
+            print(json.dumps(record, sort_keys=True))
+    elif args.command == "policy":
         from .policy import Policy, evaluate
 
         loaded = Policy.load(args.file)

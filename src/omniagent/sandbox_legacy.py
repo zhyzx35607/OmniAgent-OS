@@ -45,8 +45,14 @@ class ToolSandbox:
         self.policy, self.ledger = policy, ledger
 
     def execute(
-        self, name: str, arguments: dict[str, Any], *, capabilities: set[str], timeout: float = 5.0,
-        run_id: str = "default", resources: ResourceRequest | None = None,
+        self,
+        name: str,
+        arguments: dict[str, Any],
+        *,
+        capabilities: set[str],
+        timeout: float = 5.0,
+        run_id: str = "default",
+        resources: ResourceRequest | None = None,
         context: dict[str, str] | None = None,
     ) -> Any:
         if name not in self.tools:
@@ -57,17 +63,35 @@ class ToolSandbox:
             requested = ResourceRequest(resources.cpu, resources.memory_mb, timeout)
         timeout = min(timeout, requested.timeout)
         requested = ResourceRequest(requested.cpu, requested.memory_mb, timeout)
-        decision = (evaluate(self.policy, tool=name, capabilities=capabilities, run_id=run_id,
-                             resources=requested, context=context)
-                    if self.policy else None)
-        permitted = (decision.allowed if decision else tool.capability in capabilities and not (
-            name in self.rules and tool.capability not in self.rules[name]
-        ))
+        decision = (
+            evaluate(
+                self.policy,
+                tool=name,
+                capabilities=capabilities,
+                run_id=run_id,
+                resources=requested,
+                context=context,
+            )
+            if self.policy
+            else None
+        )
+        permitted = (
+            decision.allowed
+            if decision
+            else tool.capability in capabilities
+            and not (name in self.rules and tool.capability not in self.rules[name])
+        )
         if self.ledger:
-            payload = decision.to_dict() if decision else {
-                "allowed": permitted, "effect": "allow" if permitted else "deny",
-                "reason": "legacy capability check", "trace": [],
-            }
+            payload = (
+                decision.to_dict()
+                if decision
+                else {
+                    "allowed": permitted,
+                    "effect": "allow" if permitted else "deny",
+                    "reason": "legacy capability check",
+                    "trace": [],
+                }
+            )
             payload.update({"tool": name, "run_id": run_id})
             self.ledger.append(run_id, "policy.decision", 0, payload)
         if not permitted:
