@@ -104,6 +104,22 @@ def test_distributed_late_worker_response_is_classified(tmp_path, monkeypatch, c
     assert result.payload["error_class"] == "deadline_exceeded"
 
 
+def test_worker_echoes_fencing_token_with_result(monkeypatch, capsys):
+    assignment = message(
+        "assignment",
+        "task",
+        "stable-key",
+        "worker",
+        spec={"operation": "add", "value": 2, "add": 3},
+        fence=9,
+    )
+    monkeypatch.setattr("builtins.input", lambda: assignment.encode())
+    worker.worker_main()
+    result = Message.decode(capsys.readouterr().out.strip())
+    assert result.payload["result"] == 5
+    assert result.payload["fence"] == 9
+
+
 def test_expired_lease_replay_and_single_committed_result(tmp_path):
     store = tmp_path / "events.sqlite"
     coordinator = Coordinator(store, lease_seconds=5)

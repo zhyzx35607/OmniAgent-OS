@@ -69,6 +69,7 @@ def worker_main() -> None:
             worker_id,
             result=result,
             trace_context=assignment.payload.get("trace_context"),
+            fence=assignment.payload.get("fence"),
         ).encode(),
         flush=True,
     )

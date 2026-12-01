@@ -1,0 +1,125 @@
+"""Durable JSONL event store with process-safe atomic transitions."""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+from pathlib import Path
+from threading import RLock
+from typing import Any, Protocol, TypeVar
+
+T = TypeVar("T")
+State = dict[str, Any]
+
+
+class LeaseStore(Protocol):
+    def transact(self, operation: Any) -> Any: ...
+
+    def replay(self) -> State: ...
+
+
+class EventLog:
+    """Append-only log; each transaction locks across replay, decision, and fsync."""
+
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+        self._lock = RLock()
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.state = self.replay()
+
+    def replay(self) -> State:
+        state = _empty_state()
+        if not self.path.exists():
+            return state
+        with self.path.open(encoding="utf-8") as stream:
+            fcntl.flock(stream.fileno(), fcntl.LOCK_SH)
+            try:
+                return _replay_stream(stream)
+            finally:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+
+    def transact(self, operation: Any) -> T:
+        """Run operation against current state and durably append its event batch."""
+        with self._lock, self.path.open("a+", encoding="utf-8") as stream:
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+            try:
+                stream.seek(0)
+                state = _replay_stream(stream)
+                events, result = operation(state)
+                encoded: list[str] = []
+                for kind, data in events:
+                    event = {"sequence": state["sequence"] + 1, "kind": kind, "data": data}
+                    _apply(state, event)
+                    encoded.append(
+                        json.dumps(event, sort_keys=True, separators=(",", ":"), allow_nan=False)
+                        + "\n"
+                    )
+                if encoded:
+                    stream.seek(0, os.SEEK_END)
+                    stream.writelines(encoded)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                self.state = state
+                return result
+            finally:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+
+
+def _empty_state() -> State:
+    return {
+        "tasks": {},
+        "workers": {},
+        "leases": {},
+        "completions": {},
+        "fences": {},
+        "sequence": 0,
+    }
+
+
+def _replay_stream(stream: Any) -> State:
+    state = _empty_state()
+    stream.seek(0)
+    for line_number, line in enumerate(stream, 1):
+        try:
+            event = json.loads(line)
+            if event["sequence"] != state["sequence"] + 1:
+                raise ValueError("non-contiguous sequence")
+            _apply(state, event)
+        except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise ValueError(f"invalid worker lease event at line {line_number}") from exc
+    return state
+
+
+def _apply(state: State, event: dict[str, Any]) -> None:
+    kind, data = event["kind"], event["data"]
+    if not isinstance(data, dict):
+        raise ValueError("event data must be an object")
+    if kind == "task.submitted":
+        if data["task_id"] in state["tasks"]:
+            raise ValueError("duplicate task submission")
+        state["tasks"][data["task_id"]] = {**data, "status": "pending", "attempts": 0}
+    elif kind == "worker.seen":
+        state["workers"][data["worker_id"]] = data["last_seen"]
+    elif kind == "lease.assigned":
+        task_id = data["task_id"]
+        previous = state["fences"].get(task_id, 0)
+        if data["fence"] != previous + 1 or task_id not in state["tasks"]:
+            raise ValueError("non-monotonic or unknown lease assignment")
+        state["leases"][task_id] = data
+        state["fences"][task_id] = data["fence"]
+        task = state["tasks"][task_id]
+        task["status"], task["attempts"] = "leased", task["attempts"] + 1
+    elif kind == "lease.renewed":
+        state["leases"][data["task_id"]] = data
+    elif kind in {"lease.expired", "lease.released"}:
+        state["leases"].pop(data["task_id"], None)
+        if state["tasks"][data["task_id"]]["status"] != "completed":
+            state["tasks"][data["task_id"]]["status"] = "pending"
+    elif kind == "task.completed":
+        state["leases"].pop(data["task_id"], None)
+        state["tasks"][data["task_id"]]["status"] = "completed"
+        state["completions"][data["task_id"]] = data
+    else:
+        raise ValueError("unknown worker lease event")
+    state["sequence"] = event["sequence"]
