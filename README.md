@@ -33,6 +33,7 @@ result = runtime.run(max_steps=1)
 omniagent run "Summarize the incident" --trace trace.sqlite
 omniagent trace --store trace.sqlite
 omniagent replay cli-run --store trace.sqlite
+omniagent distributed demo --store distributed.sqlite
 omniagent eval run --suite examples/suite.json --format markdown
 omniagent eval run --suite examples/suite.json --baseline examples/baseline.json --format json
 ```
@@ -48,6 +49,11 @@ scenario-level regression details against an optional baseline.
 lexical plus deterministic hashed-vector retrieval fused with reciprocal rank fusion, and sentence-level citation
 verification. `CitationVerifier` reports supported, contradicted, and unsupported claims; verification is a lexical
 evidence heuristic and should be calibrated for a specific corpus.
+
+`omniagent distributed demo` runs a local fault-injection scenario. A worker is killed during a leased task, a new
+coordinator reconstructs state from the SQLite event log, and another worker completes the task. Assignments,
+heartbeats, lease expiry, cancellation, and results use protocol version 1 messages. Committed results are
+transactionally keyed by task idempotency key, so replay and stale worker responses cannot add a second result.
 
 ## Checks
 

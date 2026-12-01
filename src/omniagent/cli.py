@@ -32,6 +32,10 @@ def main() -> None:
     eval_run.add_argument("--format", choices=("markdown", "json"), default="markdown")
     eval_run.add_argument("--pass-k", type=int, default=1)
     eval_run.add_argument("--output")
+    distributed = sub.add_parser("distributed")
+    distributed_sub = distributed.add_subparsers(dest="distributed_command", required=True)
+    demo = distributed_sub.add_parser("demo")
+    demo.add_argument("--store")
     args = parser.parse_args()
     if args.command == "run":
         ledger = EventLedger(args.trace)
@@ -77,5 +81,9 @@ def main() -> None:
             Path(args.output).write_text(rendered, encoding="utf-8")
         else:
             print(rendered, end="")
+    elif args.command == "distributed":
+        from .distributed.demo import run_demo
+
+        print(json.dumps(run_demo(args.store), indent=2, sort_keys=True))
     else:
         print(json.dumps({"status": "ready", "providers": ["mock"]}))
