@@ -23,6 +23,9 @@ def main() -> None:
     trace = sub.add_parser("trace")
     trace.add_argument("run_id", nargs="?")
     trace.add_argument("--store", default="omniagent.sqlite")
+    trace.add_argument("--validate", dest="trace_action", action="store_const", const="validate")
+    trace.add_argument("--summarize", dest="trace_action", action="store_const", const="summarize")
+    trace.add_argument("--file", dest="trace_file")
     export = sub.add_parser("export")
     export.add_argument("run_id")
     export.add_argument("--store", default="omniagent.sqlite")
@@ -153,6 +156,24 @@ def main() -> None:
         ledger.append(rid, "llm.completed", 0, {"prompt": args.prompt, "output": output})
         print(json.dumps({"run_id": rid, "output": output}))
     elif args.command == "trace":
+        if args.trace_action in {"validate", "summarize"}:
+            from .tracing import load_jsonl, summarize, validate_records
+
+            if not args.trace_file:
+                raise SystemExit("trace validation and summary require --file")
+            records, parse_diagnostics = load_jsonl(args.trace_file)
+            diagnostics = validate_records(records, parse_diagnostics)
+            if args.trace_action == "validate":
+                validation = {"valid": not diagnostics, "record_count": len(records),
+                              "diagnostics": diagnostics}
+                print(json.dumps(validation, indent=2, sort_keys=True), flush=True)
+            else:
+                report = summarize(records)
+                report["diagnostics"] = diagnostics
+                print(json.dumps(report, indent=2, sort_keys=True), flush=True)
+            if diagnostics:
+                raise SystemExit(1)
+            return
         print(
             json.dumps(
                 [event.__dict__ for event in EventLedger(args.store).events(args.run_id)], indent=2
