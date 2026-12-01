@@ -77,3 +77,17 @@ def test_policy_and_request_reject_oversized_or_malformed_documents():
         SyscallPolicy.loads(b" " * (1_048_577))
     with pytest.raises(ValueError):
         Request.from_dict({"version": 2, "run_id": "r", "operation": "read", "path": "/tmp/x"})
+
+
+def test_cli_rejects_policy_and_requests_both_using_stdin():
+    command = [
+        sys.executable,
+        "-m",
+        "omniagent.sandbox_syscalls.cli",
+        "--policy",
+        "-",
+    ]
+    env = {**os.environ, "PYTHONPATH": str(__import__("pathlib").Path(__file__).parents[1] / "src")}
+    result = subprocess.run(command, input=b'{"version":1}\n', capture_output=True, env=env)
+    assert result.returncode != 0
+    assert b"cannot both read from stdin" in result.stderr

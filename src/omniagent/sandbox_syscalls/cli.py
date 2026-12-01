@@ -15,6 +15,8 @@ def main() -> None:
     parser.add_argument("--input", default="-")
     args = parser.parse_args()
     if args.policy == "-":
+        if args.input == "-":
+            parser.error("--policy and --input cannot both read from stdin")
         policy_data = sys.stdin.buffer.read(MAX_DOCUMENT_BYTES + 1)
     else:
         with open(args.policy, "rb") as policy_file:
@@ -35,8 +37,6 @@ def main() -> None:
                 raise ValueError("fixture line exceeds size limit")
             if not line.strip():
                 continue
-            if len(line) > MAX_DOCUMENT_BYTES:
-                raise ValueError("fixture line exceeds size limit")
             item = Request.from_dict(json.loads(line))
             decision = evaluate(policy, item)
             args_bytes = sum(len(arg.encode("utf-8")) for arg in item.arguments)
