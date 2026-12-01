@@ -68,3 +68,23 @@ def test_cli_fixture_replay_is_byte_deterministic(tmp_path, capsys):
     second = capsys.readouterr().out.splitlines()[-1]
     assert first == second
     assert json.loads(first)["recovery_actions"] == [{"step_id": "charge", "action": "execute"}]
+
+
+def test_replay_rejects_incomplete_start_and_non_reverse_compensation(tmp_path):
+    path = tmp_path / "saga.jsonl"
+    log = SagaLog(path)
+    log.start(plan())
+    for step in ("reserve", "charge"):
+        log.transition(step, "executing")
+        log.transition(step, "succeeded", {"ok": True})
+    log.begin_compensation()
+    with pytest.raises(ValueError, match="reverse order"):
+        log.transition("reserve", "compensating")
+
+    incomplete = tmp_path / "incomplete.jsonl"
+    incomplete.write_text(path.read_text(encoding="utf-8").rsplit("\n", 2)[0] + "\n",
+                          encoding="utf-8")
+    with pytest.raises(ValueError, match="incomplete event line"):
+        incomplete.write_text(incomplete.read_text(encoding="utf-8").rstrip("\n"),
+                              encoding="utf-8")
+        SagaLog(incomplete)

@@ -8,7 +8,7 @@ from pathlib import Path
 from threading import RLock
 from typing import Any
 
-from .model import MAX_JSON_BYTES, Saga, canonical
+from .model import MAX_JSON_BYTES, Saga, bounded_json, canonical
 
 MAX_EVENTS = 10_000
 _TRANSITIONS = {
@@ -71,12 +71,14 @@ class SagaLog:
     def _apply(state: dict[str, Any], event: Any) -> None:
         if not isinstance(event, dict) or set(event) != {"version", "sequence", "kind", "data"}:
             raise ValueError("invalid event fields")
-        if event["version"] != 1 or isinstance(event["sequence"], bool) or \
-                event["sequence"] != state["sequence"] + 1:
+        if (type(event["version"]) is not int or event["version"] != 1
+                or type(event["sequence"]) is not int
+                or event["sequence"] != state["sequence"] + 1):
             raise ValueError("invalid event version or sequence")
         data, kind = event["data"], event["kind"]
         if not isinstance(data, dict) or not isinstance(kind, str):
             raise ValueError("invalid event data")
+        bounded_json(data)
         if kind == "saga.started":
             if state["saga"] is not None or set(data) != {"saga"}:
                 raise ValueError("duplicate or malformed saga start")
@@ -86,7 +88,9 @@ class SagaLog:
                                      "outcome": None, "compensation_outcome": None}
                               for step in saga.steps}
         elif kind == "compensation.started":
-            if state["saga"] is None or data or state["compensating"]:
+            if (state["saga"] is None or data or state["compensating"]
+                    or any(step["status"] in {"pending", "executing", "retryable_failure"}
+                           for step in state["steps"].values())):
                 raise ValueError("invalid compensation start")
             state["compensating"] = True
         elif kind == "step.transition":
@@ -97,7 +101,7 @@ class SagaLog:
                 raise ValueError("unknown step")
             step = state["steps"][step_id]
             previous = step["status"]
-            if target not in _TRANSITIONS[previous]:
+            if not isinstance(target, str) or target not in _TRANSITIONS[previous]:
                 raise ValueError(f"invalid step transition {previous} -> {target}")
             if target == "executing":
                 if state["compensating"] or any(
@@ -113,6 +117,10 @@ class SagaLog:
                 if any(state["steps"][other]["status"] == "succeeded"
                        for other in order[order.index(step_id) + 1:]):
                     raise ValueError("compensation must run in reverse order")
+                if any(state["steps"][other]["status"] in
+                       {"compensation_failed", "compensating"}
+                       for other in order[:order.index(step_id)]):
+                    raise ValueError("compensation must finish in reverse order")
             outcome = data["outcome"]
             if target in {"succeeded", "retryable_failure", "failed", "compensated",
                           "compensation_failed", "operator_intervention"}:
@@ -136,6 +144,10 @@ class SagaLog:
 
     def begin_compensation(self) -> None:
         self.append("compensation.started", {})
+
+    def operator_intervention(self, step_id: str, outcome: Any = None) -> None:
+        """Record an explicit operator decision for a failed or uncertain step."""
+        self.transition(step_id, "operator_intervention", outcome)
 
     def recovery_actions(self) -> list[dict[str, str]]:
         steps = self.state["steps"]

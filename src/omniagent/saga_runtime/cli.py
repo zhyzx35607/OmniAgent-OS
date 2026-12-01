@@ -29,7 +29,9 @@ def main() -> None:
     replay.add_argument("log")
     replay.add_argument("--outcomes", help="JSON array of deterministic step outcomes")
     replay.add_argument("--compensate", action="store_true")
+    replay.add_argument("--pretty", action="store_true", help="indent the replay report")
     args = parser.parse_args()
+    args.pretty = getattr(args, "pretty", False)
     log = SagaLog(args.log)
     if args.command == "start":
         log.start(Saga.from_dict(json.loads(Path(args.saga).read_text(encoding="utf-8"))))
@@ -50,4 +52,5 @@ def main() -> None:
     if args.command == "replay" and args.compensate:
         log.begin_compensation()
     print(json.dumps({"state": log.replay(), "recovery_actions": log.recovery_actions()},
-                     sort_keys=True, separators=(",", ":")))
+                     sort_keys=True, separators=(",", ":"),
+                     indent=2 if args.pretty else None))

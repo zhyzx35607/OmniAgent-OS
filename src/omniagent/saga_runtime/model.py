@@ -21,6 +21,29 @@ def canonical(value: Any) -> str:
     return encoded
 
 
+def bounded_json(value: Any) -> None:
+    """Validate JSON-compatible data, with limits on depth and container size."""
+    canonical(value)
+
+    def visit(item: Any, depth: int) -> None:
+        if depth > 32:
+            raise ValueError("JSON value exceeds saga nesting limit")
+        if isinstance(item, dict):
+            if len(item) > 1024 or any(not isinstance(key, str) for key in item):
+                raise ValueError("invalid or oversized JSON object")
+            for child in item.values():
+                visit(child, depth + 1)
+        elif isinstance(item, list):
+            if len(item) > 4096:
+                raise ValueError("oversized JSON array")
+            for child in item:
+                visit(child, depth + 1)
+        elif item is not None and not isinstance(item, (str, int, float, bool)):
+            raise ValueError("value is not JSON-compatible")
+
+    visit(value, 0)
+
+
 def identifier(value: Any, field: str) -> None:
     if not isinstance(value, str) or not _ID.fullmatch(value):
         raise ValueError(f"invalid {field}")
@@ -47,7 +70,7 @@ class Compensation:
         if self.version != VERSION:
             raise ValueError("unsupported compensation version")
         identifier(self.tool, "compensation tool")
-        canonical(self.input)
+        bounded_json(self.input)
 
 
 @dataclass(frozen=True)
@@ -68,7 +91,7 @@ class SagaStep:
             raise ValueError("step requires an idempotency key record")
         if not isinstance(self.compensation, Compensation):
             raise ValueError("step requires a compensation record")
-        canonical(self.input)
+        bounded_json(self.input)
 
 
 @dataclass(frozen=True)
@@ -101,7 +124,8 @@ class Saga:
     def from_dict(cls, value: Any) -> Saga:
         if not isinstance(value, dict) or set(value) != {"version", "saga_id", "steps"}:
             raise ValueError("invalid saga fields")
-        if value["version"] != VERSION or not isinstance(value["steps"], list):
+        if (type(value["version"]) is not int or value["version"] != VERSION
+                or not isinstance(value["steps"], list)):
             raise ValueError("invalid saga version or steps")
         steps = []
         for raw in value["steps"]:
