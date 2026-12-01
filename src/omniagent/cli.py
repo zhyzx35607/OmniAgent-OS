@@ -9,7 +9,7 @@ from pathlib import Path
 from .eval import EvalArena, load_suite, render_markdown
 from .eval.arena import compare_results
 from .router import LLMRouter, MockProvider
-from .trace import EventLedger
+from .trace import EventLedger, OTLPExporter, Span, SpanContext
 
 
 def main() -> None:
@@ -21,6 +21,13 @@ def main() -> None:
     trace = sub.add_parser("trace")
     trace.add_argument("run_id", nargs="?")
     trace.add_argument("--store", default="omniagent.sqlite")
+    export = sub.add_parser("export")
+    export.add_argument("run_id")
+    export.add_argument("--store", default="omniagent.sqlite")
+    export.add_argument("--endpoint", required=True)
+    export.add_argument("--batch-size", type=int, default=64)
+    export.add_argument("--queue-size", type=int, default=1024)
+    export.add_argument("--sensitive-field", action="append", default=[])
     replay = sub.add_parser("replay")
     replay.add_argument("run_id")
     replay.add_argument("--store", default="omniagent.sqlite")
@@ -64,6 +71,23 @@ def main() -> None:
                 [event.__dict__ for event in EventLedger(args.store).events(args.run_id)], indent=2
             )
         )
+    elif args.command == "export":
+        events = EventLedger(args.store).events(args.run_id)
+        spans = []
+        for event in events:
+            payload = event.payload
+            context = SpanContext(str(payload.get("trace_id", "0" * 32)),
+                                  str(payload.get("span_id", f"{event.sequence:016x}")),
+                                  payload.get("parent_span_id"))
+            spans.append(Span(context, str(payload.get("name", event.kind)), event.timestamp,
+                              float(payload.get("end_time", event.timestamp)),
+                              str(payload.get("status", "OK")), payload))
+        exporter = OTLPExporter(args.endpoint, args.batch_size, args.queue_size,
+                                sensitive_fields=args.sensitive_field)
+        exporter.export(spans)
+        report = exporter.shutdown()
+        report.update({"run_id": args.run_id, "span_count": len(spans)})
+        print(json.dumps(report, sort_keys=True))
     elif args.command == "replay":
         events = EventLedger(args.store).events(args.run_id)
         if not events or events[-1].kind != "llm.completed":
