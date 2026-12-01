@@ -1,0 +1,184 @@
+"""Async tool adapter that journals intent before any side effect."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import inspect
+import json
+import uuid
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
+
+from .model import MAX_RESULT_BYTES, InvocationState, JournalEvent, payload_digest
+from .store import JsonlJournal
+
+
+def _now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+class JournalDispatcher:
+    def __init__(self, journal: JsonlJournal) -> None:
+        self.journal = journal
+
+    async def invoke(
+        self,
+        tool: str,
+        payload: Any,
+        handler: Callable[..., Any],
+        *,
+        idempotency_key: str,
+        invocation_id: str | None = None,
+        at_most_once_supported: bool = False,
+    ) -> Any:
+        digest = payload_digest(payload)
+        existing = next(
+            (
+                item
+                for item in self.journal.states().values()
+                if item.idempotency_key == idempotency_key
+            ),
+            None,
+        )
+        if existing:
+            if existing.tool != tool or existing.payload_digest != digest:
+                raise ValueError("idempotency key conflicts with prior invocation")
+            if existing.state == InvocationState.SUCCEEDED:
+                return existing.result
+            if existing.state == InvocationState.FAILED:
+                raise RuntimeError(existing.error or "previous invocation failed")
+            if existing.state == InvocationState.CANCELLED:
+                raise asyncio.CancelledError
+            if existing.state in (InvocationState.DISPATCHING, InvocationState.RETRYING) or (
+                existing.state == InvocationState.UNCERTAIN and not at_most_once_supported
+            ):
+                raise RuntimeError("invocation outcome is uncertain; automatic redispatch refused")
+            invocation_id = existing.invocation_id
+            if existing.state == InvocationState.UNCERTAIN:
+                self.journal.append(
+                    JournalEvent(
+                        invocation_id,
+                        idempotency_key,
+                        tool,
+                        digest,
+                        InvocationState.RETRYING,
+                        _now(),
+                        payload=payload,
+                    )
+                )
+        invocation_id = invocation_id or str(uuid.uuid4())
+        if existing is None:
+            self.journal.append(
+                JournalEvent(
+                    invocation_id,
+                    idempotency_key,
+                    tool,
+                    digest,
+                    InvocationState.INTENDED,
+                    _now(),
+                    payload=payload,
+                )
+            )
+            self.journal.append(
+                JournalEvent(
+                    invocation_id,
+                    idempotency_key,
+                    tool,
+                    digest,
+                    InvocationState.DISPATCHING,
+                    _now(),
+                    payload=payload,
+                )
+            )
+        elif existing.state in (
+            InvocationState.UNCERTAIN,
+            InvocationState.RETRYING,
+            InvocationState.INTENDED,
+        ):
+            self.journal.append(
+                JournalEvent(
+                    invocation_id,
+                    idempotency_key,
+                    tool,
+                    digest,
+                    InvocationState.DISPATCHING,
+                    _now(),
+                    payload=payload,
+                )
+            )
+        try:
+            if at_most_once_supported:
+                result = handler(payload, idempotency_key=idempotency_key)
+            else:
+                result = handler(payload)
+            if inspect.isawaitable(result):
+                result = await result
+            try:
+                encoded_result = json.dumps(
+                    result,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    ensure_ascii=False,
+                    allow_nan=False,
+                ).encode("utf-8")
+            except (TypeError, ValueError) as exc:
+                raise ValueError("tool result must be JSON serializable") from exc
+            if len(encoded_result) > MAX_RESULT_BYTES:
+                result = {
+                    "truncated": True,
+                    "sha256": hashlib.sha256(encoded_result).hexdigest(),
+                    "bytes": len(encoded_result),
+                }
+            self.journal.append(
+                JournalEvent(
+                    invocation_id,
+                    idempotency_key,
+                    tool,
+                    digest,
+                    InvocationState.SUCCEEDED,
+                    _now(),
+                    result=result,
+                )
+            )
+            return result
+        except asyncio.CancelledError:
+            current = self.journal.states()[invocation_id]
+            if current.state == InvocationState.DISPATCHING:
+                self.journal.append(
+                    JournalEvent(
+                        invocation_id,
+                        idempotency_key,
+                        tool,
+                        digest,
+                        InvocationState.CANCELLED,
+                        _now(),
+                    )
+                )
+            raise
+        except BaseException as exc:
+            current = self.journal.states()[invocation_id]
+            if current.state == InvocationState.DISPATCHING:
+                state = (
+                    InvocationState.UNCERTAIN
+                    if not isinstance(exc, ValueError)
+                    else InvocationState.FAILED
+                )
+                detail = (
+                    "tool outcome could not be confirmed"
+                    if state == InvocationState.UNCERTAIN
+                    else str(exc)
+                )
+                self.journal.append(
+                    JournalEvent(
+                        invocation_id,
+                        idempotency_key,
+                        tool,
+                        digest,
+                        state,
+                        _now(),
+                        error=f"{type(exc).__name__}: {detail}"[:512],
+                    )
+                )
+            raise

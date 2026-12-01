@@ -92,6 +92,11 @@ def main() -> None:
     execution = sub.add_parser("execution")
     execution_sub = execution.add_subparsers(dest="execution_command", required=True)
     execution_sub.add_parser("replay")
+    journal = sub.add_parser("tool-journal")
+    journal.add_argument("journal_file")
+    journal.add_argument(
+        "action", choices=("inspect", "recover", "replay"), default="inspect", nargs="?"
+    )
     orchestration = sub.add_parser("orchestration")
     orchestration_sub = orchestration.add_subparsers(dest="orchestration_command", required=True)
     orchestration_run = orchestration_sub.add_parser("run")
@@ -420,6 +425,28 @@ def main() -> None:
         from .execution.replay import run_replay
 
         print(json.dumps(run_replay(), indent=2, sort_keys=True))
+    elif args.command == "tool-journal":
+        from datetime import UTC, datetime
+
+        from .tool_journal import JsonlJournal
+
+        journal = JsonlJournal(args.journal_file)
+        if args.action == "recover":
+            journal.recover(datetime.now(UTC).isoformat())
+        if args.action == "inspect":
+            output = [
+                {
+                    "invocation_id": item.invocation_id,
+                    "idempotency_key": item.idempotency_key,
+                    "tool": item.tool,
+                    "payload_digest": item.payload_digest,
+                    "state": item.state.value,
+                }
+                for item in sorted(journal.states().values(), key=lambda value: value.invocation_id)
+            ]
+        else:
+            output = journal.recovery_plan()
+        print(json.dumps(output, sort_keys=True, indent=2))
     elif args.command == "orchestration":
         from .orchestration import AgentResult, Supervisor, load_plan
 
