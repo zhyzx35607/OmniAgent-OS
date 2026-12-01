@@ -62,6 +62,9 @@ def main() -> None:
     demo = distributed_sub.add_parser("demo")
     demo.add_argument("--store")
     demo.add_argument("--seed", type=int, default=0)
+    execution = sub.add_parser("execution")
+    execution_sub = execution.add_subparsers(dest="execution_command", required=True)
+    execution_sub.add_parser("replay")
     orchestration = sub.add_parser("orchestration")
     orchestration_sub = orchestration.add_subparsers(dest="orchestration_command", required=True)
     orchestration_run = orchestration_sub.add_parser("run")
@@ -286,6 +289,10 @@ def main() -> None:
         from .distributed.demo import run_demo
 
         print(json.dumps(run_demo(args.store, seed=args.seed), indent=2, sort_keys=True))
+    elif args.command == "execution":
+        from .execution.replay import run_replay
+
+        print(json.dumps(run_replay(), indent=2, sort_keys=True))
     elif args.command == "orchestration":
         from .orchestration import AgentResult, Supervisor, load_plan
 
@@ -369,3 +376,7 @@ def main() -> None:
                 print(rendered, end="")
     else:
         print(json.dumps({"status": "ready", "providers": ["mock"]}))
+
+
+if __name__ == "__main__":
+    main()
