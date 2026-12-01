@@ -101,6 +101,9 @@ def _apply(state: dict[str, Any], event: dict[str, Any]) -> None:
         state["tasks"][task_id]["status"] = "pending"
     elif kind == "result.accepted":
         record = state["tasks"][task_id]
+        result = ResultEnvelope(**data["result"])
+        if result.task_id != task_id or result.run_id != record["task"]["run_id"]:
+            raise ValueError("result identity does not match task")
         record["status"] = "completed"
         state["leases"].pop(task_id, None)
         state["completed"][task_id] = data["result"]
@@ -173,16 +176,25 @@ class Coordinator:
     def reconcile(self, result: ResultEnvelope) -> str:
         now = self.clock()
         def commit(state):
+            record = state["tasks"].get(result.task_id)
+            if record is None or record["task"]["run_id"] != result.run_id:
+                return [], "stale"
             prior = state["completed"].get(result.task_id)
             encoded = result.__dict__
             if prior is not None:
-                return [], "duplicate" if prior["result"] == result.result else "conflict"
+                previous = ResultEnvelope(**prior)
+                same_delivery = (
+                    previous.run_id == result.run_id
+                    and previous.attempt == result.attempt
+                    and previous.worker_id == result.worker_id
+                    and previous.result == result.result
+                )
+                return [], "duplicate" if same_delivery else "conflict"
             lease = state["leases"].get(result.task_id)
             if (
                 lease is None
                 or lease["worker_id"] != result.worker_id
                 or lease["attempt"] != result.attempt
-                or state["tasks"][result.task_id]["task"]["run_id"] != result.run_id
                 or lease["expires_at"] <= now
             ):
                 return [], "stale"

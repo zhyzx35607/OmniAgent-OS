@@ -49,6 +49,8 @@ class TaskEnvelope:
             raise ValueError("unsupported task protocol version")
         if isinstance(self.attempt, bool) or not isinstance(self.attempt, int) or self.attempt < 1:
             raise ValueError("attempt must be a positive integer")
+        if not isinstance(self.required_capabilities, (tuple, list)):
+            raise ValueError("required_capabilities must be a sequence")
         if len(self.required_capabilities) > MAX_CAPABILITIES:
             raise ValueError("too many required capabilities")
         for capability in self.required_capabilities:
@@ -105,12 +107,16 @@ def _encode(value: dict[str, Any]) -> str:
 
 
 def _decode(encoded: str, fields: set[str]) -> dict[str, Any]:
-    if not isinstance(encoded, str) or len(encoded.encode("utf-8")) > MAX_ENVELOPE_BYTES:
+    if not isinstance(encoded, str):
+        raise ValueError("invalid or oversized envelope")
+    if len(encoded.encode("utf-8")) > MAX_ENVELOPE_BYTES:
         raise ValueError("invalid or oversized envelope")
     try:
         value = json.loads(encoded)
-    except json.JSONDecodeError as error:
+    except (json.JSONDecodeError, UnicodeError) as error:
         raise ValueError("invalid envelope JSON") from error
     if not isinstance(value, dict) or set(value) != fields:
         raise ValueError("invalid envelope fields")
+    if not isinstance(value.get("version"), int) or isinstance(value.get("version"), bool):
+        raise ValueError("invalid envelope version")
     return value
