@@ -100,13 +100,11 @@ def main() -> None:
     demo = distributed_sub.add_parser("demo")
     demo.add_argument("--store")
     demo.add_argument("--seed", type=int, default=0)
-<<<<<<< HEAD
     lease_replay = distributed_sub.add_parser("replay")
     lease_replay.add_argument("events", nargs="?", help="versioned worker-event JSONL file")
     lease_replay.add_argument("--input", dest="events_option",
                               help="versioned worker-event JSONL file")
     lease_replay.add_argument("--store", help="replay the coordinator SQLite event log")
-=======
     lease = sub.add_parser("lease-scheduler")
     lease.add_argument("action", choices=("submit", "poll", "renew", "complete", "inspect"))
     lease.add_argument("--store", default="scheduler.jsonl")
@@ -115,7 +113,6 @@ def main() -> None:
     lease.add_argument("--fence", type=int)
     lease.add_argument("--payload", default="{}")
     lease.add_argument("--result", default="null")
->>>>>>> bd7253d (Add durable distributed lease scheduler)
     execution = sub.add_parser("execution")
     execution_sub = execution.add_subparsers(dest="execution_command", required=True)
     execution_sub.add_parser("replay")
@@ -219,7 +216,6 @@ def main() -> None:
     broker_cli.add_argument("demo", choices=("demo",))
     broker_cli.add_argument("--workspace")
     args = parser.parse_args()
-<<<<<<< HEAD
     if args.command == "run-state":
         from .run_state import Projection, load_jsonl
 
@@ -286,8 +282,7 @@ def main() -> None:
             Path(args.output).write_text(rendered, encoding="utf-8")
         else:
             sys.stdout.write(rendered)
-=======
-    if args.command == "lease-scheduler":
+    elif args.command == "lease-scheduler":
         from .distributed_execution import EventLog, Scheduler
 
         scheduler = Scheduler(EventLog(args.store))
@@ -304,7 +299,7 @@ def main() -> None:
                 args.task, args.worker, args.fence, json.loads(args.result))}))
         else:
             print(json.dumps(scheduler.state, sort_keys=True, indent=2))
->>>>>>> bd7253d (Add durable distributed lease scheduler)
+
     elif args.command == "dag-replay":
         from .dag_execution.replay import replay_jsonl
 
