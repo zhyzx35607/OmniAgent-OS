@@ -86,6 +86,12 @@ class DeadlineContext:
         overhead = _duration(transport_overhead_seconds, "transport_overhead_seconds")
         return {"remaining_timeout_seconds": max(0.0, self.remaining_seconds() - overhead)}
 
+    def child_metadata(
+        self, *, transport_overhead_seconds: float = 0.0
+    ) -> dict[str, float]:
+        """Create bounded metadata for a child call, reserving transport time."""
+        return self.remaining_metadata(transport_overhead_seconds=transport_overhead_seconds)
+
     @classmethod
     def from_metadata(
         cls, metadata: dict[str, float], *, clock: Clock = time.monotonic

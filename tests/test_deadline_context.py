@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from omniagent.deadline_runtime import DeadlineContext, DeadlineExceeded
+from omniagent.deadline_runtime import DeadlineContext, DeadlineExceeded, ExpiryClass
+from omniagent.deadline_runtime.scenario import run_scenario
 
 
 def test_deadline_is_monotonic_and_child_reserves_transport_allowance() -> None:
@@ -50,6 +51,21 @@ def test_wire_deadline_rebases_to_receiver_clock_and_reserves_overhead() -> None
     assert received.remaining_seconds() == 4.5
     receiver_now[0] += 4.5
     assert received.expired
+
+
+def test_nested_metadata_reserves_each_hop_and_scenario_is_deterministic() -> None:
+    now = [5.0]
+    root = DeadlineContext.after(10.0, clock=lambda: now[0])
+    first = root.child(transport_overhead_seconds=1.0)
+    first_wire = first.child_metadata(transport_overhead_seconds=0.5)
+    assert first_wire == {"remaining_timeout_seconds": 8.5}
+
+    receiver = DeadlineContext.from_metadata(first_wire, clock=lambda: now[0] + 500)
+    nested_wire = receiver.child_metadata(transport_overhead_seconds=1.5)
+    assert nested_wire == {"remaining_timeout_seconds": 7.0}
+    assert ExpiryClass.DEADLINE.value != ExpiryClass.BUDGET.value
+    assert ExpiryClass.DEADLINE.value != ExpiryClass.CANCELLED.value
+    assert run_scenario() == run_scenario()
 
 
 @pytest.mark.parametrize("value", [float("inf"), float("nan")])

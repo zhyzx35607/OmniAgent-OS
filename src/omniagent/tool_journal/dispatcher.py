@@ -134,9 +134,7 @@ class JournalDispatcher:
                 if remaining is not None and (
                     accepts_kwargs or "deadline_remaining_seconds" in signature.parameters
                 ):
-                    kwargs["deadline_remaining_seconds"] = child_deadline.remaining_metadata()[
-                        "remaining_timeout_seconds"
-                    ]
+                    kwargs["deadline_remaining_seconds"] = child_deadline.remaining_seconds()
             except (TypeError, ValueError):
                 if at_most_once_supported:
                     kwargs["idempotency_key"] = idempotency_key
