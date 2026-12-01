@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import argparse
 import json
+from pathlib import Path
 
+from .eval import EvalArena, load_suite, render_markdown
+from .eval.arena import compare_results
 from .router import LLMRouter, MockProvider
 from .trace import EventLedger
 
@@ -21,7 +24,14 @@ def main() -> None:
     replay = sub.add_parser("replay")
     replay.add_argument("run_id")
     replay.add_argument("--store", default="omniagent.sqlite")
-    sub.add_parser("eval")
+    evaluate = sub.add_parser("eval")
+    eval_sub = evaluate.add_subparsers(dest="eval_command", required=True)
+    eval_run = eval_sub.add_parser("run")
+    eval_run.add_argument("--suite", required=True)
+    eval_run.add_argument("--baseline")
+    eval_run.add_argument("--format", choices=("markdown", "json"), default="markdown")
+    eval_run.add_argument("--pass-k", type=int, default=1)
+    eval_run.add_argument("--output")
     args = parser.parse_args()
     if args.command == "run":
         ledger = EventLedger(args.trace)
@@ -41,5 +51,31 @@ def main() -> None:
             raise SystemExit("run has no replayable LLM event")
         output = LLMRouter({"mock": MockProvider()}).generate(events[-1].payload["prompt"])
         print(json.dumps({"matches": output == events[-1].payload["output"], "output": output}))
+    elif args.command == "eval":
+        suite = load_suite(args.suite)
+        router = LLMRouter({"mock": MockProvider()})
+
+        def agent(scenario):
+            prompt = str(scenario.get("input", ""))
+            output = router.generate(prompt)
+            return {
+                "output": output,
+                "input_tokens": len(prompt.split()),
+                "output_tokens": len(output.split()),
+                "tool_calls": [],
+            }
+
+        result = EvalArena(agent).run(suite, pass_k=args.pass_k)
+        comparison = compare_results(result, load_suite(args.baseline)) if args.baseline else None
+        if args.format == "json":
+            rendered = json.dumps(
+                {"result": result, "comparison": comparison}, indent=2, sort_keys=True
+            )
+        else:
+            rendered = render_markdown(result, comparison)
+        if args.output:
+            Path(args.output).write_text(rendered, encoding="utf-8")
+        else:
+            print(rendered, end="")
     else:
         print(json.dumps({"status": "ready", "providers": ["mock"]}))

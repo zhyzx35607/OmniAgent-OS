@@ -33,10 +33,21 @@ result = runtime.run(max_steps=1)
 omniagent run "Summarize the incident" --trace trace.sqlite
 omniagent trace --store trace.sqlite
 omniagent replay cli-run --store trace.sqlite
-omniagent eval
+omniagent eval run --suite examples/suite.json --format markdown
+omniagent eval run --suite examples/suite.json --baseline examples/baseline.json --format json
 ```
 
-The CLI uses an offline deterministic mock by default and requires no API credentials.
+The CLI uses an offline deterministic mock by default and requires no API credentials. Evaluation suites are JSON
+objects with a `name` and a non-empty `scenarios` array. Each scenario accepts `id`, `input`, `expected` (a required
+substring, list of substrings, or object values), and optional `expected_tools`. Agent responses are evaluated by
+`EvalArena` and may include `output`, `tool_calls`, `input_tokens`, and `output_tokens`. Pass@k is the fraction of
+scenarios with at least one successful attempt. Reports include tool-call accuracy, token totals, latency, and
+scenario-level regression details against an optional baseline.
+
+`omniagent.memory` provides a SQLite knowledge graph with bounded breadth-first multi-hop traversal, BM25-style
+lexical plus deterministic hashed-vector retrieval fused with reciprocal rank fusion, and sentence-level citation
+verification. `CitationVerifier` reports supported, contradicted, and unsupported claims; verification is a lexical
+evidence heuristic and should be calibrated for a specific corpus.
 
 ## Checks
 
