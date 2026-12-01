@@ -1,0 +1,267 @@
+"""Streaming immutable artifact blobs with validated provenance references."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import tempfile
+import time
+from collections.abc import Iterable, Iterator, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, BinaryIO
+
+SCHEMA_VERSION = 1
+_DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
+_MEDIA_TYPE_RE = re.compile(r"^[\w!#$&^_.+-]+/[\w!#$&^_.+-]+(?:\s*;[^\r\n]+)?$")
+_CHUNK_SIZE = 1024 * 1024
+
+
+class ArtifactStoreError(Exception):
+    """Base class for artifact storage failures."""
+
+
+class IntegrityError(ArtifactStoreError):
+    """Stored bytes do not match their reference."""
+
+
+class SizeLimitError(ArtifactStoreError):
+    """The configured artifact size bound was exceeded."""
+
+
+@dataclass(frozen=True)
+class ArtifactRef:
+    """Portable versioned reference to an immutable artifact blob."""
+
+    digest: str
+    size: int
+    media_type: str
+    producer_run: str
+    provenance: Mapping[str, Any]
+    schema_version: int = SCHEMA_VERSION
+
+    def __post_init__(self) -> None:
+        if self.schema_version != SCHEMA_VERSION:
+            raise ValueError("unsupported artifact reference schema version")
+        if not isinstance(self.digest, str) or not _DIGEST_RE.fullmatch(self.digest):
+            raise ValueError("digest must be a sha256 digest")
+        if isinstance(self.size, bool) or not isinstance(self.size, int) or self.size < 0:
+            raise ValueError("size must be a non-negative integer")
+        if not isinstance(self.media_type, str) or not _MEDIA_TYPE_RE.fullmatch(self.media_type):
+            raise ValueError("invalid media type")
+        if not isinstance(self.producer_run, str) or not self.producer_run:
+            raise ValueError("producer run is required")
+        if not isinstance(self.provenance, Mapping):
+            raise ValueError("provenance must be an object")
+        try:
+            json.dumps(self.provenance, sort_keys=True, allow_nan=False)
+        except (TypeError, ValueError) as error:
+            raise ValueError("provenance must be finite JSON data") from error
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": self.schema_version,
+            "digest": self.digest,
+            "size": self.size,
+            "media_type": self.media_type,
+            "producer_run": self.producer_run,
+            "provenance": dict(self.provenance),
+        }
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> ArtifactRef:
+        required = {"schema_version", "digest", "size", "media_type", "producer_run", "provenance"}
+        if not isinstance(value, Mapping) or set(value) != required:
+            raise ValueError("invalid artifact reference fields")
+        return cls(**value)
+
+
+class FileArtifactStore:
+    """Filesystem blob store with streaming verification and atomic publication."""
+
+    def __init__(self, root: str | Path, *, max_artifact_bytes: int = 1 << 30) -> None:
+        if max_artifact_bytes < 0:
+            raise ValueError("max_artifact_bytes must be non-negative")
+        self.root = Path(root)
+        self.objects = self.root / "objects"
+        self.objects.mkdir(parents=True, exist_ok=True)
+        self.max_artifact_bytes = max_artifact_bytes
+
+    def _path(self, digest: str) -> Path:
+        if not _DIGEST_RE.fullmatch(digest):
+            raise ValueError("invalid artifact digest")
+        hex_digest = digest[7:]
+        return self.objects / hex_digest[:2] / hex_digest[2:]
+
+    def publish(
+        self,
+        source: BinaryIO | Iterable[bytes],
+        *,
+        media_type: str,
+        producer_run: str,
+        provenance: Mapping[str, Any],
+        max_bytes: int | None = None,
+    ) -> ArtifactRef:
+        """Write a binary stream to a temporary file, then atomically install by digest."""
+        limit = (
+            self.max_artifact_bytes
+            if max_bytes is None
+            else min(max_bytes, self.max_artifact_bytes)
+        )
+        if limit < 0:
+            raise ValueError("max_bytes must be non-negative")
+        # Reject bad reference metadata before consuming input or leaving an unreferenced blob.
+        ArtifactRef("sha256:" + "0" * 64, 0, media_type, producer_run, provenance)
+        fd, temporary = tempfile.mkstemp(dir=self.root, prefix=".artifact-")
+        digest = hashlib.sha256()
+        size = 0
+        try:
+            with os.fdopen(fd, "wb") as output:
+                chunks = _chunks(source)
+                for chunk in chunks:
+                    if not isinstance(chunk, bytes):
+                        raise TypeError("artifact streams must yield bytes")
+                    size += len(chunk)
+                    if size > limit:
+                        raise SizeLimitError("artifact exceeds configured size limit")
+                    digest.update(chunk)
+                    output.write(chunk)
+                output.flush()
+                os.fsync(output.fileno())
+            digest_id = "sha256:" + digest.hexdigest()
+            target = self._path(digest_id)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                os.link(temporary, target)
+            except FileExistsError:
+                self._verify_file(target, digest_id, size)
+            _fsync_dir(target.parent)
+            return ArtifactRef(digest_id, size, media_type, producer_run, dict(provenance))
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+
+    def open(self, reference: ArtifactRef, *, chunk_size: int = _CHUNK_SIZE) -> Iterator[bytes]:
+        """Yield bytes while checking length and digest when the iterator is exhausted."""
+        if chunk_size < 1:
+            raise ValueError("chunk_size must be positive")
+        path = self._path(reference.digest)
+        digest = hashlib.sha256()
+        size = 0
+        try:
+            with path.open("rb") as stream:
+                while True:
+                    chunk = stream.read(chunk_size)
+                    if not chunk:
+                        break
+                    size += len(chunk)
+                    if size > self.max_artifact_bytes or size > reference.size:
+                        raise IntegrityError("artifact size exceeds reference")
+                    digest.update(chunk)
+                    yield chunk
+        except FileNotFoundError as error:
+            raise ArtifactStoreError("artifact blob not found") from error
+        if size != reference.size:
+            raise IntegrityError("artifact length does not match reference")
+        if "sha256:" + digest.hexdigest() != reference.digest:
+            raise IntegrityError("artifact digest does not match reference")
+
+    def inspect_orphans(self, references: Iterable[ArtifactRef] = ()) -> list[str]:
+        """Return sorted stored digests absent from the supplied reference set."""
+        referenced = {ref.digest[7:] for ref in references}
+        present = {
+            f"{path.parent.name}{path.name}"
+            for path in self.objects.glob("[0-9a-f][0-9a-f]/*")
+            if path.is_file()
+        }
+        return ["sha256:" + value for value in sorted(present - referenced)]
+
+    def _verify_file(self, path: Path, expected_digest: str, expected_size: int) -> None:
+        digest = hashlib.sha256()
+        size = 0
+        with path.open("rb") as stream:
+            while chunk := stream.read(_CHUNK_SIZE):
+                size += len(chunk)
+                if size > self.max_artifact_bytes:
+                    raise IntegrityError("existing artifact exceeds configured size limit")
+                digest.update(chunk)
+        if size != expected_size or "sha256:" + digest.hexdigest() != expected_digest:
+            raise IntegrityError("content-address collision or corrupt existing blob")
+
+
+class ArtifactRunContext:
+    """Run identity adapter that resolves inputs and records published references."""
+
+    def __init__(
+        self,
+        store: FileArtifactStore,
+        run_id: str,
+        *,
+        event_sink: Any = None,
+        input_references: Mapping[str, ArtifactRef] | None = None,
+    ) -> None:
+        if not run_id:
+            raise ValueError("run_id is required")
+        self.store = store
+        self.run_id = run_id
+        self.event_sink = event_sink
+        self.input_references = dict(input_references or {})
+        self.outputs: list[ArtifactRef] = []
+
+    def resolve(self, name: str) -> Iterator[bytes]:
+        try:
+            reference = self.input_references[name]
+        except KeyError as error:
+            raise KeyError(f"unknown artifact input: {name}") from error
+        return self.store.open(reference)
+
+    def publish(
+        self,
+        source: BinaryIO | Iterable[bytes],
+        *,
+        media_type: str,
+        provenance: Mapping[str, Any],
+        max_bytes: int | None = None,
+    ) -> ArtifactRef:
+        stable_provenance = {**provenance, "producer_run": self.run_id}
+        reference = self.store.publish(
+            source,
+            media_type=media_type,
+            producer_run=self.run_id,
+            provenance=stable_provenance,
+            max_bytes=max_bytes,
+        )
+        self.outputs.append(reference)
+        if self.event_sink is not None:
+            event = {
+                "run_id": self.run_id,
+                "kind": "artifact.created",
+                "timestamp": time.time(),
+                "payload": {
+                    "artifact_id": reference.digest,
+                    "artifact_ref": reference.to_dict(),
+                },
+            }
+            if callable(self.event_sink):
+                self.event_sink(event)
+            else:
+                self.event_sink.append(event)
+        return reference
+
+
+def _chunks(source: BinaryIO | Iterable[bytes]) -> Iterator[bytes]:
+    if hasattr(source, "read"):
+        stream = source  # type: ignore[assignment]
+        while chunk := stream.read(_CHUNK_SIZE):
+            yield chunk
+    else:
+        yield from source
+
+
+def _fsync_dir(path: Path) -> None:
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
