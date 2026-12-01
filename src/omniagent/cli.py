@@ -43,6 +43,11 @@ def main() -> None:
     distributed_sub = distributed.add_subparsers(dest="distributed_command", required=True)
     demo = distributed_sub.add_parser("demo")
     demo.add_argument("--store")
+    orchestration = sub.add_parser("orchestration")
+    orchestration_sub = orchestration.add_subparsers(dest="orchestration_command", required=True)
+    orchestration_run = orchestration_sub.add_parser("run")
+    orchestration_run.add_argument("--plan", required=True)
+    orchestration_run.add_argument("--store", required=True)
     memory = sub.add_parser("memory")
     memory_sub = memory.add_subparsers(dest="memory_command", required=True)
     memory_import = memory_sub.add_parser("import")
@@ -178,6 +183,19 @@ def main() -> None:
         from .distributed.demo import run_demo
 
         print(json.dumps(run_demo(args.store), indent=2, sort_keys=True))
+    elif args.command == "orchestration":
+        from .orchestration import AgentResult, Supervisor, load_plan
+
+        plan = load_plan(args.plan)
+
+        def synthetic(inputs, dependencies):
+            return AgentResult(True, {"value": inputs.get("value", "") or
+                                      ",".join(sorted(dependencies))},
+                               evidence=("synthetic://" + str(inputs.get("value", "task")),),
+                               tokens=int(inputs.get("tokens", 1)))
+
+        agents = {task.agent: synthetic for task in plan.tasks}
+        print(json.dumps(Supervisor(plan, agents, args.store).run(), sort_keys=True))
     elif args.command == "memory":
         from .memory import KnowledgeGraph
 

@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "run_id": "orchestration-demo",
+  "max_concurrency": 2,
+  "max_tokens": 10,
+  "max_cost": 5,
+  "tasks": [
+    {"task_id": "research-a", "agent": "research", "input": {"value": "A", "tokens": 2}},
+    {"task_id": "research-b", "agent": "research", "input": {"value": "B", "tokens": 2}},
+    {"task_id": "synthesis", "agent": "writer", "depends_on": ["research-a", "research-b"], "input": {"value": "combined", "tokens": 2}, "cost": 1}
+  ]
+}
