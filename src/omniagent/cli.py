@@ -13,6 +13,8 @@ from .eval.replay import evaluate_corpus, load_json
 from .router import LLMRouter, MockProvider
 from .trace import EventLedger, OTLPExporter, Span, SpanContext
 
+FORMAT_VERSION = 1
+
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="omniagent")
@@ -65,6 +67,18 @@ def main() -> None:
     orchestration_run = orchestration_sub.add_parser("run")
     orchestration_run.add_argument("--plan", required=True)
     orchestration_run.add_argument("--store", required=True)
+    checkpoint = sub.add_parser("checkpoint")
+    checkpoint_sub = checkpoint.add_subparsers(dest="checkpoint_command", required=True)
+    checkpoint_create = checkpoint_sub.add_parser("create")
+    checkpoint_create.add_argument("--store", required=True)
+    checkpoint_create.add_argument("--plan")
+    checkpoint_inspect = checkpoint_sub.add_parser("inspect")
+    checkpoint_inspect.add_argument("digest")
+    checkpoint_inspect.add_argument("--store", required=True)
+    checkpoint_recover = checkpoint_sub.add_parser("recover")
+    checkpoint_recover.add_argument("digest")
+    checkpoint_recover.add_argument("--store", required=True)
+    checkpoint_recover.add_argument("--plan", required=True)
     memory = sub.add_parser("memory")
     memory_sub = memory.add_subparsers(dest="memory_command", required=True)
     memory_import = memory_sub.add_parser("import")
@@ -285,6 +299,38 @@ def main() -> None:
 
         agents = {task.agent: synthetic for task in plan.tasks}
         print(json.dumps(Supervisor(plan, agents, args.store).run(), sort_keys=True))
+    elif args.command == "checkpoint":
+        from .checkpoints import Checkpoint, CheckpointStore, TaskCheckpoint, plan_recovery
+        from .checkpoints.core import graph_fingerprint, task_fingerprint
+        from .orchestration import TaskState, load_plan
+
+        store = CheckpointStore(args.store)
+        if args.checkpoint_command == "create":
+            if args.plan:
+                plan = load_plan(args.plan)
+            else:
+                from .orchestration import OrchestrationPlan, TaskSpec
+
+                plan = OrchestrationPlan(1, "synthetic-recovery", (
+                    TaskSpec("collect", "research", input={"query": "sources"}),
+                    TaskSpec("analyze", "analyst", ("collect",), {"mode": "brief"}),
+                    TaskSpec("report", "writer", ("analyze",), {"format": "markdown"}),
+                ))
+                plan.validate()
+            checkpoint = Checkpoint(FORMAT_VERSION, plan.run_id, graph_fingerprint(plan), tuple(
+                TaskCheckpoint(task.task_id,
+                               TaskState.SUCCEEDED.value if index == 0 else
+                               TaskState.PENDING.value,
+                               task_fingerprint(task), tuple(task.depends_on),
+                               (f"artifact://{task.task_id}/result",) if index == 0 else ())
+                for index, task in enumerate(plan.tasks)))
+            print(json.dumps({"digest": store.put(checkpoint)}, sort_keys=True))
+        elif args.checkpoint_command == "inspect":
+            print(json.dumps(store.get(args.digest).to_dict(), sort_keys=True))
+        else:
+            saved = store.get(args.digest)
+            print(json.dumps(plan_recovery(saved, load_plan(args.plan)).to_dict(),
+                             sort_keys=True))
     elif args.command == "memory":
         from .memory import KnowledgeGraph
 
