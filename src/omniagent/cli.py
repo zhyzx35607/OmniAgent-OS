@@ -203,6 +203,9 @@ def main() -> None:
     sandbox_jsonl = sandbox_sub.add_parser("jsonl")
     sandbox_jsonl.add_argument("--policy", required=True)
     sandbox_jsonl.add_argument("--input", default="-")
+    broker_cli = sub.add_parser("sandbox-broker")
+    broker_cli.add_argument("demo", choices=("demo",))
+    broker_cli.add_argument("--workspace")
     args = parser.parse_args()
     if args.command == "run-state":
         from .run_state import Projection, load_jsonl
@@ -282,6 +285,10 @@ def main() -> None:
             Path(args.output).write_text(rendered, encoding="utf-8")
         else:
             print(rendered, end="")
+    elif args.command == "sandbox-broker":
+        from .sandbox_broker.demo import run_demo
+
+        print(run_demo(args.workspace), end="")
     elif args.command == "trace-merge":
         from .distributed_tracing import load_segments, merge_segments
 
