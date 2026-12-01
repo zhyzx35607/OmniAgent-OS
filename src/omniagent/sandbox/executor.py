@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import resource
 import selectors
 import shutil
 import signal
@@ -252,10 +253,12 @@ class LocalExecutionBackend:
         requested_env = dict(request.environment)
         def receipt(status, code, decision, exit_status=None, **kwargs):
             reason = kwargs.pop("reason", "")
-            usage = {"wall_seconds": time.monotonic() - started,
-                     "output_bytes": len(kwargs.get("stdout", "").encode()) +
-                     len(kwargs.get("stderr", "").encode()),
-                     "output_truncated": kwargs.get("output_truncated", False)}
+            usage = kwargs.pop("resource_usage", None) or {
+                "wall_seconds": time.monotonic() - started,
+                "output_bytes": len(kwargs.get("stdout", "").encode())
+                + len(kwargs.get("stderr", "").encode()),
+                "output_truncated": kwargs.get("output_truncated", False),
+            }
             return ExecutionReceipt(
                 request.run_id,
                 status,
@@ -319,9 +322,11 @@ class LocalExecutionBackend:
         except (OSError, ValueError) as exc:
             return receipt(ExecutionStatus.LAUNCH_FAILURE, FailureCode.LAUNCH_FAILURE,
                            {"allowed": True}, reason=str(exc))
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
         stdout, stderr, timed_out, truncated, cancelled, output_limited = self._collect(
             process, effective, cancellation
         )
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
         out = stdout.decode("utf-8", errors="replace")
         err = stderr.decode("utf-8", errors="replace")
         if timed_out:
@@ -350,10 +355,11 @@ class LocalExecutionBackend:
                 FailureCode.EXITED,
                 "command returned nonzero status",
             )
+        usage = _measured_usage(stdout, stderr, before, after)
         return receipt(status, code, {"allowed": True, "paths": [p.path for p in requests],
                                       "environment": sorted(requested_env)},
                        process.returncode, stdout=out, stderr=err,
-                       output_truncated=truncated, reason=reason)
+                       output_truncated=truncated, reason=reason, resource_usage=usage)
 
     async def execute_async(
         self,
@@ -566,7 +572,9 @@ class SubprocessExecutor:
                 duration_seconds=time.monotonic() - started,
                 reason=str(exc),
             )
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
         stdout, stderr, timed_out, truncated, output_limited = self._collect(process, profile)
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
         if timed_out:
             status = ExecutionStatus.TIMEOUT
             reason = "wall-clock deadline exceeded; process group terminated"
@@ -591,8 +599,7 @@ class SubprocessExecutor:
             reason,
             decision.to_dict() if decision else {},
             reason,
-            {"wall_seconds": time.monotonic() - started,
-             "output_bytes": len(stdout) + len(stderr), "output_truncated": truncated},
+            _measured_usage(stdout, stderr, before, after, truncated),
         )
 
     @staticmethod
@@ -719,3 +726,17 @@ class SubprocessExecutor:
 def audit_json(result: ExecutionResult) -> str:
     """Serialize a stable machine-readable execution audit record."""
     return json.dumps(result.to_dict(), sort_keys=True)
+
+
+def _measured_usage(stdout, stderr, before, after, truncated=False):
+    """Return kernel child resource counters in documented units."""
+    cpu_ns = max(0, int((after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime)
+                        * 1_000_000_000))
+    peak_kib = max(0, after.ru_maxrss)
+    return {
+        "cpu_ns": cpu_ns,
+        "memory_bytes": peak_kib * 1024,
+        "output_bytes": len(stdout) + len(stderr),
+        "subprocess_count": 1,
+        "output_truncated": truncated,
+    }
