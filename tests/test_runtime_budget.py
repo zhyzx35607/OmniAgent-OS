@@ -42,6 +42,13 @@ def test_nested_exhaustion_is_attributed_and_cancels_descendants():
     assert any(event.kind == "run.budget_exhausted" for event in root.events)
 
 
+def test_invalid_child_owner_does_not_consume_fanout_budget():
+    root = BudgetTree("run", limits(child_agents=1))
+    with pytest.raises(ValueError, match="owner must be non-empty"):
+        root.child("", limits())
+    assert root.snapshot().consumed["child_agents"] == 0
+
+
 def test_scenario_bounds_fanout_and_reports_exhaustion_deterministically():
     scenario = {
         "run_id": "seed-1",

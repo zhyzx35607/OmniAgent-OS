@@ -116,6 +116,8 @@ class BudgetTree:
 
     def child(self, owner: str, limits: BudgetLimits) -> BudgetTree:
         self.cancellation.raise_if_cancelled()
+        if not owner:
+            raise ValueError("owner must be non-empty")
         with self._root._lock:
             if owner in self._children:
                 raise ValueError(f"duplicate child owner {owner!r}")
