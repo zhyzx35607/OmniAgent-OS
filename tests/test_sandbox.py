@@ -128,6 +128,46 @@ def test_subprocess_timeout_kills_process_group(tmp_path):
         raise AssertionError("timed-out child process survived cleanup")
 
 
+def test_subprocess_output_limit_terminates_and_reports_usage(tmp_path):
+    profile = SandboxProfile(
+        str(tmp_path), timeout_seconds=3, output_bytes=32, require_isolation=False
+    )
+    result = SubprocessExecutor().execute(
+        (sys.executable, "-c", "import time; print('x' * 100000, flush=True); time.sleep(30)"),
+        profile=profile,
+    )
+    assert result.status == ExecutionStatus.RESOURCE_EXHAUSTED
+    assert result.termination_reason == "output limit exceeded"
+    assert result.resource_usage["output_bytes"] <= 32
+    assert result.output_truncated
+
+
+def test_subprocess_deadline_kills_descendant_after_parent_exits(tmp_path):
+    pid_file = tmp_path / "orphan.pid"
+    command = (
+        sys.executable,
+        "-c",
+        "import subprocess; "
+        f"child=subprocess.Popen(['sleep','30']); "
+        f"open({str(pid_file)!r},'w').write(str(child.pid))",
+    )
+    profile = SandboxProfile(
+        str(tmp_path), timeout_seconds=0.2, output_bytes=32, require_isolation=False
+    )
+    result = SubprocessExecutor().execute(command, profile=profile)
+    assert result.status == ExecutionStatus.TIMEOUT
+    child_pid = int(pid_file.read_text())
+    deadline = time.monotonic() + 1
+    while time.monotonic() < deadline:
+        try:
+            os.kill(child_pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.02)
+    else:
+        raise AssertionError("descendant holding output pipes survived deadline")
+
+
 def test_local_backend_cannot_read_file_outside_filesystem_grants(tmp_path):
     bwrap = shutil.which("bwrap")
     if not bwrap:

@@ -79,6 +79,8 @@ class ExecutionResult:
     output_truncated: bool = False
     reason: str = ""
     policy: dict[str, object] = field(default_factory=dict)
+    termination_reason: str = ""
+    resource_usage: dict[str, float | int | bool] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, object]:
         result = asdict(self)
@@ -207,6 +209,7 @@ class ExecutionReceipt:
     stderr: str = ""
     output_truncated: bool = False
     reason: str = ""
+    termination_reason: str = ""
 
     def to_dict(self) -> dict[str, object]:
         result = asdict(self)
@@ -244,12 +247,22 @@ class LocalExecutionBackend:
         workspace = guard.workspace
         requested_env = dict(request.environment)
         def receipt(status, code, decision, exit_status=None, **kwargs):
+            reason = kwargs.pop("reason", "")
             usage = {"wall_seconds": time.monotonic() - started,
                      "output_bytes": len(kwargs.get("stdout", "").encode()) +
                      len(kwargs.get("stderr", "").encode()),
                      "output_truncated": kwargs.get("output_truncated", False)}
-            return ExecutionReceipt(request.run_id, status, code, decision, usage,
-                                    exit_status, **kwargs)
+            return ExecutionReceipt(
+                request.run_id,
+                status,
+                code,
+                decision,
+                usage,
+                exit_status,
+                reason=reason,
+                termination_reason=reason,
+                **kwargs,
+            )
 
         if not policy.allow_subprocess:
             return receipt(ExecutionStatus.POLICY_DENIED, FailureCode.POLICY_DENIED,
@@ -302,7 +315,7 @@ class LocalExecutionBackend:
         except (OSError, ValueError) as exc:
             return receipt(ExecutionStatus.LAUNCH_FAILURE, FailureCode.LAUNCH_FAILURE,
                            {"allowed": True}, reason=str(exc))
-        stdout, stderr, timed_out, truncated, cancelled = self._collect(
+        stdout, stderr, timed_out, truncated, cancelled, output_limited = self._collect(
             process, effective, cancellation
         )
         out = stdout.decode("utf-8", errors="replace")
@@ -311,15 +324,15 @@ class LocalExecutionBackend:
             status, code, reason = (
                 ExecutionStatus.TIMEOUT,
                 FailureCode.TIMEOUT,
-                "wall-clock deadline exceeded",
+                "wall-clock deadline exceeded; process group terminated",
             )
         elif cancelled:
             status, code, reason = (
                 ExecutionStatus.EXITED,
                 FailureCode.CANCELLED,
-                "execution cancelled",
+                "execution cancelled; process group terminated",
             )
-        elif truncated and not timed_out:
+        elif output_limited:
             status, code, reason = (
                 ExecutionStatus.RESOURCE_EXHAUSTED,
                 FailureCode.OUTPUT_LIMIT,
@@ -347,13 +360,13 @@ class LocalExecutionBackend:
             selector.register(stream, selectors.EVENT_READ)
         deadline = time.monotonic() + profile.timeout_seconds
         total = 0
-        truncated = timed_out = cancelled = False
+        truncated = timed_out = cancelled = output_limited = False
         while selector.get_map():
             if cancellation is not None and getattr(cancellation, "is_set", lambda: False)():
                 cancelled = True
                 cls._kill_group(process)
             remaining = deadline - time.monotonic()
-            if remaining <= 0 and process.poll() is None:
+            if remaining <= 0:
                 timed_out = True
                 cls._kill_group(process)
                 for stream in tuple(captured):
@@ -373,6 +386,16 @@ class LocalExecutionBackend:
                 captured[key.fileobj].extend(data[:keep])
                 total += keep
                 truncated |= keep < len(data)
+                if keep < len(data):
+                    output_limited = True
+                    cls._kill_group(process)
+                    for stream in tuple(captured):
+                        if stream in selector.get_map():
+                            selector.unregister(stream)
+                            stream.close()
+                    break
+            if output_limited:
+                break
             if process.poll() is not None and not events:
                 for key in list(selector.get_map().values()):
                     try:
@@ -388,6 +411,12 @@ class LocalExecutionBackend:
                         captured[key.fileobj].extend(data[:keep])
                         total += keep
                         truncated |= keep < len(data)
+                        if keep < len(data):
+                            output_limited = True
+                            cls._kill_group(process)
+                            break
+                if output_limited:
+                    break
         process.wait()
         selector.close()
         cls._last_cancelled = cancelled
@@ -397,6 +426,7 @@ class LocalExecutionBackend:
             timed_out,
             truncated,
             cancelled,
+            output_limited,
         )
 
     @staticmethod
@@ -503,11 +533,11 @@ class SubprocessExecutor:
                 duration_seconds=time.monotonic() - started,
                 reason=str(exc),
             )
-        stdout, stderr, timed_out, truncated = self._collect(process, profile)
+        stdout, stderr, timed_out, truncated, output_limited = self._collect(process, profile)
         if timed_out:
             status = ExecutionStatus.TIMEOUT
-            reason = "execution timed out"
-        elif truncated and not timed_out:
+            reason = "wall-clock deadline exceeded; process group terminated"
+        elif output_limited:
             status, reason = ExecutionStatus.RESOURCE_EXHAUSTED, "output limit exceeded"
         elif process.returncode in (-signal.SIGXCPU, -signal.SIGKILL) and (
             profile.cpu_seconds or profile.memory_bytes
@@ -527,6 +557,9 @@ class SubprocessExecutor:
             truncated,
             reason,
             decision.to_dict() if decision else {},
+            reason,
+            {"wall_seconds": time.monotonic() - started,
+             "output_bytes": len(stdout) + len(stderr), "output_truncated": truncated},
         )
 
     @staticmethod
@@ -547,7 +580,7 @@ class SubprocessExecutor:
     @classmethod
     def _collect(
         cls, process: subprocess.Popen[bytes], profile: SandboxProfile
-    ) -> tuple[bytes, bytes, bool, bool]:
+    ) -> tuple[bytes, bytes, bool, bool, bool]:
         selector = selectors.DefaultSelector()
         captured = {process.stdout: bytearray(), process.stderr: bytearray()}
         for stream in captured:
@@ -555,7 +588,7 @@ class SubprocessExecutor:
             os.set_blocking(stream.fileno(), False)
             selector.register(stream, selectors.EVENT_READ)
         deadline = time.monotonic() + profile.timeout_seconds
-        total, truncated, timed_out = 0, False, False
+        total, truncated, timed_out, output_limited = 0, False, False, False
         while selector.get_map():
             remaining = deadline - time.monotonic()
             if remaining <= 0:
@@ -574,6 +607,12 @@ class SubprocessExecutor:
                 captured[key.fileobj].extend(data[:keep])
                 total += keep
                 truncated |= keep < len(data)
+                if keep < len(data):
+                    output_limited = True
+                    cls._kill_group(process)
+                    break
+            if output_limited:
+                break
             if process.poll() is not None and not events:
                 # Drain remaining pipe bytes before closing their descriptors.
                 for key in list(selector.get_map().values()):
@@ -590,6 +629,12 @@ class SubprocessExecutor:
                         captured[key.fileobj].extend(data[:keep])
                         total += keep
                         truncated |= keep < len(data)
+                        if keep < len(data):
+                            output_limited = True
+                            cls._kill_group(process)
+                            break
+                if output_limited:
+                    break
         process.wait()
         selector.close()
         return (
@@ -597,6 +642,7 @@ class SubprocessExecutor:
             bytes(captured[process.stderr]),
             timed_out,
             truncated,
+            output_limited,
         )
 
     @staticmethod
