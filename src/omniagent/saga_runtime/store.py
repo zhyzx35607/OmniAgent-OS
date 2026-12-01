@@ -42,6 +42,8 @@ class SagaLog:
         with self.path.open(encoding="utf-8") as stream:
             for line_number, line in enumerate(stream, 1):
                 try:
+                    if not line.endswith("\n"):
+                        raise ValueError("incomplete event line")
                     if len(line.encode("utf-8")) > MAX_JSON_BYTES:
                         raise ValueError("event exceeds size limit")
                     event = json.loads(line)
@@ -55,12 +57,14 @@ class SagaLog:
             self.state = self.replay()
             event = {"version": 1, "sequence": self.state["sequence"] + 1,
                      "kind": kind, "data": data}
+            candidate = json.loads(json.dumps(self.state))
+            self._apply(candidate, event)
             line = canonical(event) + "\n"
             with self.path.open("a", encoding="utf-8") as stream:
                 stream.write(line)
                 stream.flush()
                 os.fsync(stream.fileno())
-            self._apply(self.state, event)
+            self.state = candidate
             return event
 
     @staticmethod
