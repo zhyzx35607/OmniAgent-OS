@@ -60,6 +60,10 @@ def main() -> None:
     scheduler_simulate = scheduler_sub.add_parser("simulate")
     scheduler_simulate.add_argument("--spec", required=True)
     scheduler_simulate.add_argument("--output")
+    run_state = sub.add_parser("run-state")
+    run_state.add_argument("events", help="versioned event JSONL")
+    run_state.add_argument("--snapshot", help="load or write a projection snapshot")
+    run_state.add_argument("--task", help="return one task projection")
     evaluate = sub.add_parser("eval")
     eval_sub = evaluate.add_subparsers(dest="eval_command", required=True)
     eval_run = eval_sub.add_parser("run")
@@ -173,7 +177,38 @@ def main() -> None:
     sandbox_jsonl.add_argument("--policy", required=True)
     sandbox_jsonl.add_argument("--input", default="-")
     args = parser.parse_args()
-    if args.command == "dag-replay":
+    if args.command == "run-state":
+        from .run_state import Projection, load_jsonl
+
+        projection = Projection()
+        diagnostics = []
+        if args.snapshot and Path(args.snapshot).exists():
+            try:
+                projection = Projection.from_snapshot(
+                    json.loads(Path(args.snapshot).read_text(encoding="utf-8"))
+                )
+            except (OSError, json.JSONDecodeError, TypeError, ValueError) as error:
+                diagnostics.append({"code": "INVALID_SNAPSHOT", "detail": str(error)})
+        events, parse_diagnostics = load_jsonl(args.events)
+        diagnostics.extend(parse_diagnostics)
+        for event in events:
+            projection.apply(event)
+        diagnostics.extend(projection.diagnostics)
+        state = projection.state.to_dict() if projection.state else None
+        if args.task:
+            task = state["tasks"].get(args.task) if state else None
+            result = {"task": task, "diagnostics": diagnostics}
+        else:
+            result = {"state": state, "diagnostics": diagnostics}
+        if args.snapshot and state is not None:
+            Path(args.snapshot).write_text(
+                json.dumps(projection.snapshot(), sort_keys=True, separators=(",", ":")) + "\n",
+                encoding="utf-8",
+            )
+        print(json.dumps(result, sort_keys=True, separators=(",", ":")))
+        if diagnostics:
+            raise SystemExit(1)
+    elif args.command == "dag-replay":
         from .dag_execution.replay import replay_jsonl
 
         print(json.dumps(replay_jsonl(args.events), indent=2, sort_keys=True))
