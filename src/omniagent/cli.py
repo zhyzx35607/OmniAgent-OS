@@ -100,6 +100,8 @@ def main() -> None:
     demo = distributed_sub.add_parser("demo")
     demo.add_argument("--store")
     demo.add_argument("--seed", type=int, default=0)
+    lease_replay = distributed_sub.add_parser("replay")
+    lease_replay.add_argument("events", help="versioned worker-event JSONL file")
     execution = sub.add_parser("execution")
     execution_sub = execution.add_subparsers(dest="execution_command", required=True)
     execution_sub.add_parser("replay")
@@ -524,9 +526,14 @@ def main() -> None:
         else:
             print(rendered, end="")
     elif args.command == "distributed":
-        from .distributed.demo import run_demo
+        if args.distributed_command == "replay":
+            from .distributed.replay import replay_jsonl
 
-        print(json.dumps(run_demo(args.store, seed=args.seed), indent=2, sort_keys=True))
+            print(json.dumps(replay_jsonl(args.events), indent=2, sort_keys=True))
+        else:
+            from .distributed.demo import run_demo
+
+            print(json.dumps(run_demo(args.store, seed=args.seed), indent=2, sort_keys=True))
     elif args.command == "execution":
         from .execution.replay import run_replay
 

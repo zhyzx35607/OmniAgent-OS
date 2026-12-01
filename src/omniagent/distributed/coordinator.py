@@ -96,7 +96,9 @@ class Coordinator:
                     fence=payload.get("fence", payload["attempt"]),
                 )
             elif kind == "worker.heartbeat":
-                if task.get("status") == "leased" and task.get("worker_id") == payload["worker_id"]:
+                if (task.get("status") == "leased"
+                        and task.get("worker_id") == payload["worker_id"]
+                        and task.get("fence") == payload.get("fence")):
                     task["lease_until"] = payload["lease_until"]
             elif kind == "lease.expired":
                 task.update(status="pending", worker_id=None, lease_until=None)
@@ -233,7 +235,8 @@ class Coordinator:
             return False
         lease_until = now + self.lease_seconds
         self._append(
-            task_id, "worker.heartbeat", {"worker_id": worker_id, "lease_until": lease_until}
+            task_id, "worker.heartbeat", {"worker_id": worker_id, "fence": task["fence"],
+                                           "lease_until": lease_until}
         )
         self.state = self.replay()
         return True
@@ -249,7 +252,10 @@ class Coordinator:
         if not task or task["idempotency_key"] != key:
             return False
         if task["status"] == "completed":
-            return task.get("committed_worker_id") == worker_id and task["result"] == result
+            if (task.get("committed_worker_id") == worker_id and task["result"] == result
+                    and (fence is None or fence == task.get("fence"))):
+                return True
+            return False
         if (
             task["status"] != "leased"
             or task["worker_id"] != worker_id
