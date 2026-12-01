@@ -31,6 +31,11 @@ class Message:
             raise ValueError(f"unsupported protocol version: {value['version']}")
         if not isinstance(value["payload"], dict):
             raise ValueError("message payload must be an object")
+        if value["kind"] not in {"register", "claim", "assignment", "heartbeat", "renew",
+                                 "result", "complete"}:
+            raise ValueError("unsupported protocol message kind")
+        if not value["task_id"] or not value["idempotency_key"]:
+            raise ValueError("task_id and idempotency_key are required")
         return cls(**value)
 
 

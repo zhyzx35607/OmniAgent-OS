@@ -61,3 +61,26 @@ def test_fault_injection_demo_restarts_and_replays(tmp_path):
     assert result["committed_result_count"] == 1
     assert result["replay_matches"]
     assert "lease.expired" in result["event_kinds"]
+
+
+def test_fencing_capabilities_and_dependencies_survive_recovery(tmp_path):
+    store = tmp_path / "fenced.sqlite"
+    coordinator = Coordinator(store, lease_seconds=2)
+    coordinator.register_worker("limited", {"other"})
+    coordinator.register_worker("worker", {"math"})
+    coordinator.submit("first", {"operation": "add"}, capability="math")
+    coordinator.submit("second", {"operation": "add"}, depends_on=("first",))
+    assert coordinator.claim("limited", now=1) is None
+    old = coordinator.claim("worker", now=1)
+    assert old and old["fence"] == 1
+    assert coordinator.claim("worker", now=4)["fence"] == 2
+    assert not coordinator.commit("first", old["idempotency_key"], "worker", 1,
+                                  now=4, fence=old["fence"])
+    resumed = Coordinator(store)
+    assert resumed.claim("worker", now=5) is None
+    current = resumed.state["first"]
+    assert current["fence"] == 2
+    assert resumed.commit("first", current["idempotency_key"], "worker", 1,
+                          now=5, fence=2)
+    dependent = resumed.claim("worker", now=6)
+    assert dependent and dependent["task_id"] == "second"

@@ -6,8 +6,16 @@ import hashlib
 import json
 import sqlite3
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+
+@dataclass(frozen=True)
+class Worker:
+    worker_id: str
+    capabilities: frozenset[str]
+    metadata: dict[str, Any]
 
 
 class Coordinator:
@@ -74,6 +82,8 @@ class Coordinator:
                     spec=payload["spec"],
                     idempotency_key=payload["idempotency_key"],
                     trace_context=payload.get("trace_context"),
+                    depends_on=payload.get("depends_on", []), capability=payload.get("capability"),
+                    budget=payload.get("budget", {}), handoff=payload.get("handoff"),
                     status="pending",
                     attempts=0,
                 )
@@ -83,6 +93,7 @@ class Coordinator:
                     worker_id=payload["worker_id"],
                     lease_until=payload["lease_until"],
                     attempts=payload["attempt"],
+                    fence=payload.get("fence", payload["attempt"]),
                 )
             elif kind == "worker.heartbeat":
                 if task.get("status") == "leased" and task.get("worker_id") == payload["worker_id"]:
@@ -106,7 +117,9 @@ class Coordinator:
         return state
 
     def submit(self, task_id: str, spec: dict[str, Any], idempotency_key: str | None = None,
-               trace_context: dict[str, str] | None = None) -> str:
+               trace_context: dict[str, str] | None = None, *,
+               depends_on: tuple[str, ...] = (), capability: str | None = None,
+               budget: dict[str, Any] | None = None, handoff: dict[str, Any] | None = None) -> str:
         key = (
             idempotency_key
             or hashlib.sha256(
@@ -118,7 +131,9 @@ class Coordinator:
             if current["idempotency_key"] != key or current["spec"] != spec:
                 raise ValueError(f"task {task_id} already exists with different contents")
             return key
-        payload: dict[str, Any] = {"spec": spec, "idempotency_key": key}
+        payload: dict[str, Any] = {"spec": spec, "idempotency_key": key,
+                                   "depends_on": list(depends_on), "capability": capability,
+                                   "budget": budget or {}, "handoff": handoff}
         if trace_context is not None:
             if not trace_context.get("trace_id") or not trace_context.get("span_id"):
                 raise ValueError("trace_context requires trace_id and span_id")
@@ -130,8 +145,37 @@ class Coordinator:
     def assign(self, worker_id: str, now: float | None = None) -> dict[str, Any] | None:
         now = time.time() if now is None else now
         self.state = self.replay()
+        return self.claim(worker_id, now=now)
+
+    def register_worker(self, worker_id: str, capabilities: set[str] | frozenset[str],
+                        metadata: dict[str, Any] | None = None) -> Worker:
+        if not worker_id or any(not item for item in capabilities):
+            raise ValueError("worker id and capabilities must be non-empty")
+        worker = Worker(worker_id, frozenset(capabilities), dict(metadata or {}))
+        self._append("_workers", "worker.registered", {
+            "worker_id": worker.worker_id, "capabilities": sorted(worker.capabilities),
+            "metadata": worker.metadata,
+        })
+        return worker
+
+    def workers(self) -> dict[str, Worker]:
+        result = {}
+        for event in self.events():
+            if event["kind"] == "worker.registered":
+                payload = event["payload"]
+                result[payload["worker_id"]] = Worker(
+                    payload["worker_id"], frozenset(payload["capabilities"]), payload["metadata"]
+                )
+        return result
+
+    def claim(self, worker_id: str, now: float | None = None) -> dict[str, Any] | None:
+        now = time.time() if now is None else now
+        self.state = self.replay()
+        worker = self.workers().get(worker_id)
         for task_id, task in self.state.items():
-            if task["status"] == "leased" and task["lease_until"] <= now:
+            if "status" not in task:
+                continue
+            if task.get("status") == "leased" and task["lease_until"] <= now:
                 self._append(
                     task_id,
                     "lease.expired",
@@ -139,33 +183,43 @@ class Coordinator:
                 )
                 task.update(status="pending", worker_id=None, lease_until=None)
         for task_id, task in self.state.items():
-            if task["status"] != "pending":
+            if task.get("status") != "pending":
                 continue
             attempt = task["attempts"] + 1
             if attempt > self.max_attempts:
                 self._append(task_id, "task.failed", {"error": "retry limit exceeded"})
                 task.update(status="failed", error="retry limit exceeded")
                 continue
+            if task.get("capability") and (
+                not worker or task["capability"] not in worker.capabilities
+            ):
+                continue
+            if any(self.state.get(dep, {}).get("status") != "completed"
+                   for dep in task.get("depends_on", [])):
+                continue
             lease_until = now + self.lease_seconds
+            fence = task.get("fence", 0) + 1
             self._append(
                 task_id,
                 "task.assigned",
-                {"worker_id": worker_id, "lease_until": lease_until, "attempt": attempt},
+                {"worker_id": worker_id, "lease_until": lease_until, "attempt": attempt,
+                 "fence": fence},
             )
-            task.update(
-                status="leased", worker_id=worker_id, lease_until=lease_until, attempts=attempt
-            )
+            task.update(status="leased", worker_id=worker_id, lease_until=lease_until,
+                        attempts=attempt, fence=fence)
             return {
                 "task_id": task_id,
                 "idempotency_key": task["idempotency_key"],
                 "spec": task["spec"],
                 "attempt": attempt,
+                "fence": fence,
                 "lease_until": lease_until,
                 "trace_context": task.get("trace_context"),
             }
         return None
 
-    def heartbeat(self, task_id: str, worker_id: str, now: float | None = None) -> bool:
+    def heartbeat(self, task_id: str, worker_id: str, now: float | None = None,
+                  fence: int | None = None) -> bool:
         now = time.time() if now is None else now
         self.state = self.replay()
         task = self.state.get(task_id)
@@ -173,6 +227,7 @@ class Coordinator:
             not task
             or task["status"] != "leased"
             or task["worker_id"] != worker_id
+            or (fence is not None and task.get("fence") != fence)
             or task["lease_until"] <= now
         ):
             return False
@@ -184,7 +239,8 @@ class Coordinator:
         return True
 
     def commit(
-        self, task_id: str, key: str, worker_id: str, result: Any, now: float | None = None
+        self, task_id: str, key: str, worker_id: str, result: Any, now: float | None = None,
+        fence: int | None = None,
     ) -> bool:
         now = time.time() if now is None else now
         encoded = json.dumps(result, sort_keys=True, separators=(",", ":"))
@@ -197,6 +253,7 @@ class Coordinator:
         if (
             task["status"] != "leased"
             or task["worker_id"] != worker_id
+            or (fence is not None and task.get("fence") != fence)
             or task["lease_until"] <= now
         ):
             return False

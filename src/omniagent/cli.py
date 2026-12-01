@@ -56,6 +56,7 @@ def main() -> None:
     distributed_sub = distributed.add_subparsers(dest="distributed_command", required=True)
     demo = distributed_sub.add_parser("demo")
     demo.add_argument("--store")
+    demo.add_argument("--seed", type=int, default=0)
     orchestration = sub.add_parser("orchestration")
     orchestration_sub = orchestration.add_subparsers(dest="orchestration_command", required=True)
     orchestration_run = orchestration_sub.add_parser("run")
@@ -235,7 +236,7 @@ def main() -> None:
     elif args.command == "distributed":
         from .distributed.demo import run_demo
 
-        print(json.dumps(run_demo(args.store), indent=2, sort_keys=True))
+        print(json.dumps(run_demo(args.store, seed=args.seed), indent=2, sort_keys=True))
     elif args.command == "orchestration":
         from .orchestration import AgentResult, Supervisor, load_plan
 
