@@ -117,10 +117,6 @@ def test_subprocess_timeout_kills_process_group(tmp_path):
     )
     outcome = SubprocessExecutor().execute(command, profile=profile)
     assert outcome.status == ExecutionStatus.TIMEOUT
-    deadline = time.monotonic() + 1
-    while not pid_file.exists() and time.monotonic() < deadline:
-        time.sleep(0.01)
-    assert pid_file.exists(), "child did not write its PID before timeout"
     child_pid = int(pid_file.read_text())
     deadline = time.monotonic() + 1
     while time.monotonic() < deadline:
