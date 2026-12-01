@@ -22,6 +22,7 @@ omniagent-worker-leases = "omniagent.worker_leases.scenario:main"
 omniagent-saga = "omniagent.saga_runtime.cli:main"
 omniagent-budget-ledger = "omniagent.budget_ledger.cli:main"
 omniagent-metering-replay = "omniagent.sandbox_metering.cli:main"
+omniagent-remote-execution = "omniagent.remote_execution.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/omniagent"]
