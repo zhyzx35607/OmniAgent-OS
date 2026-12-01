@@ -15,7 +15,6 @@ from .evaluation.scheduler import (
     ResourceBudget,
     compare_paired,
     load_cases,
-    read_jsonl,
     run_cases,
     run_record,
     write_jsonl,
@@ -83,6 +82,9 @@ def main() -> None:
     eval_compare.add_argument("--output")
     eval_report = eval_sub.add_parser("report")
     eval_report.add_argument("--comparison", required=True)
+    eval_trace = sub.add_parser("eval-trace")
+    eval_trace.add_argument("events", help="scenario and trace JSONL records")
+    eval_trace.add_argument("--output", help="report JSONL (default: stdout)")
     eval_schedule = eval_sub.add_parser("schedule")
     eval_schedule.add_argument("--cases", required=True)
     eval_schedule.add_argument("--variant", default="candidate")
@@ -232,6 +234,17 @@ def main() -> None:
                   if decision.record else None,
                   "value": decision.record.value if decision.record else None}
         print(json.dumps(output, sort_keys=True))
+    elif args.command == "eval-trace":
+        import sys
+
+        from .evaluation.harness import canonical_jsonl, evaluate_jsonl, read_jsonl
+
+        reports = evaluate_jsonl(read_jsonl(args.events))
+        rendered = canonical_jsonl(reports)
+        if args.output:
+            Path(args.output).write_text(rendered, encoding="utf-8")
+        else:
+            sys.stdout.write(rendered)
     elif args.command == "dag-replay":
         from .dag_execution.replay import replay_jsonl
 
