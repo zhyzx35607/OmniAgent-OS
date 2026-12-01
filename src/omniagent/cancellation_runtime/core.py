@@ -71,8 +71,15 @@ class CancellationToken:
 
     def child(self, *, deadline: DeadlineContext | None = None) -> CancellationToken:
         if deadline is not None and self.deadline is not None:
+            # Absolute monotonic timestamps are only comparable when they use
+            # the same clock. Rebase the shorter remaining duration onto the
+            # inherited clock before constructing the child context.
+            inherited_remaining = self.deadline.remaining_seconds()
+            requested_remaining = deadline.remaining_seconds()
             deadline = DeadlineContext(
-                min(deadline.expires_at, self.deadline.expires_at), deadline.clock
+                self.deadline.clock()
+                + min(inherited_remaining, requested_remaining),
+                self.deadline.clock,
             )
         return CancellationToken(deadline or self.deadline, self.clock, self)
 
@@ -112,6 +119,12 @@ class CancellationToken:
 
     async def wait(self) -> Cancellation:
         while not self.cancelled:
+            # A deadline is itself a cancellation source. Check it while
+            # waiting so active operations raced by await_or_cancel are
+            # interrupted even when they never reach another checkpoint.
+            if self.deadline is not None and self.deadline.expired:
+                self.cancel(CancellationReason.DEADLINE)
+                continue
             await asyncio.sleep(0.01)
         cancellation = self.cancellation
         assert cancellation is not None

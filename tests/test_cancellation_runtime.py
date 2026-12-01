@@ -8,6 +8,7 @@ from omniagent.cancellation_runtime import (
     CancellationReason,
     CancellationRequested,
     CancellationToken,
+    await_or_cancel,
     bounded_drain,
 )
 from omniagent.cancellation_runtime.scenario import run_scenario
@@ -52,6 +53,38 @@ def test_deadline_is_inherited_and_becomes_typed_cancellation() -> None:
         assert error.reason is CancellationReason.DEADLINE
     else:
         raise AssertionError("expired cancellation deadline did not raise")
+
+
+def test_deadline_interrupts_active_awaitable_and_child_rebases_clocks() -> None:
+    async def run() -> None:
+        parent_now = [100.0]
+        child_now = [5.0]
+        parent_deadline = DeadlineContext.after(4.0, clock=lambda: parent_now[0])
+        requested_deadline = DeadlineContext.after(2.0, clock=lambda: child_now[0])
+        parent = CancellationToken(deadline=parent_deadline)
+        child = parent.child(deadline=requested_deadline)
+        assert child.deadline is not None
+        assert child.deadline.clock is parent_deadline.clock
+        assert child.deadline.expires_at == 102.0
+
+        entered = asyncio.Event()
+
+        async def active() -> None:
+            entered.set()
+            await asyncio.Event().wait()
+
+        operation = asyncio.create_task(await_or_cancel(active(), child))
+        await entered.wait()
+        child_now[0] = 7.0
+        parent_now[0] = 102.0
+        try:
+            await asyncio.wait_for(operation, timeout=0.2)
+        except CancellationRequested as error:
+            assert error.reason is CancellationReason.DEADLINE
+        else:
+            raise AssertionError("deadline did not interrupt active awaitable")
+
+    asyncio.run(run())
 
 
 def test_bounded_drain_reports_late_result_and_is_repeatable() -> None:
