@@ -58,8 +58,29 @@ def main() -> None:
     memory_history.add_argument("subject")
     memory_history.add_argument("--predicate")
     memory_history.add_argument("--store", default="memory.sqlite")
+    policy = sub.add_parser("policy")
+    policy_sub = policy.add_subparsers(dest="policy_command", required=True)
+    policy_validate = policy_sub.add_parser("validate")
+    policy_validate.add_argument("file")
+    policy_explain = policy_sub.add_parser("explain")
+    policy_explain.add_argument("file")
+    policy_explain.add_argument("tool")
+    policy_explain.add_argument("--capability", action="append", default=[])
+    policy_explain.add_argument("--run-id", default="cli")
     args = parser.parse_args()
-    if args.command == "run":
+    if args.command == "policy":
+        from .policy import Policy, evaluate
+
+        loaded = Policy.load(args.file)
+        if args.policy_command == "validate":
+            print(json.dumps({"valid": True, "rules": len(loaded.rules)}, sort_keys=True))
+        else:
+            result = evaluate(loaded, tool=args.tool, capabilities=set(args.capability),
+                              run_id=args.run_id)
+            print(json.dumps(result.to_dict(), sort_keys=True))
+            if not result.allowed:
+                raise SystemExit(1)
+    elif args.command == "run":
         ledger = EventLedger(args.trace)
         rid = "cli-run"
         output = LLMRouter({"mock": MockProvider()}).generate(args.prompt)
