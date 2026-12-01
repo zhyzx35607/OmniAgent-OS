@@ -10,6 +10,16 @@ from .eval import EvalArena, load_suite, render_markdown
 from .eval.arena import compare_results
 from .eval.replay import compare_runs as compare_replay_runs
 from .eval.replay import evaluate_corpus, load_json
+from .evaluation.scheduler import (
+    EvaluationOutcome,
+    ResourceBudget,
+    compare_paired,
+    load_cases,
+    read_jsonl,
+    run_cases,
+    run_record,
+    write_jsonl,
+)
 from .router import LLMRouter, MockProvider
 from .trace import EventLedger, OTLPExporter, Span, SpanContext
 
@@ -62,6 +72,16 @@ def main() -> None:
     eval_compare.add_argument("--output")
     eval_report = eval_sub.add_parser("report")
     eval_report.add_argument("--comparison", required=True)
+    eval_schedule = eval_sub.add_parser("schedule")
+    eval_schedule.add_argument("--cases", required=True)
+    eval_schedule.add_argument("--variant", default="candidate")
+    eval_schedule.add_argument("--run-id", default="run")
+    eval_schedule.add_argument("--max-tokens", required=True, type=int)
+    eval_schedule.add_argument("--max-time-ms", default=2_147_483_647, type=int)
+    eval_schedule.add_argument("--concurrency", default=1, type=int)
+    eval_schedule.add_argument("--baseline")
+    eval_schedule.add_argument("--output")
+    eval_schedule.add_argument("--jsonl-output")
     distributed = sub.add_parser("distributed")
     distributed_sub = distributed.add_subparsers(dest="distributed_command", required=True)
     demo = distributed_sub.add_parser("demo")
@@ -241,6 +261,46 @@ def main() -> None:
         output = LLMRouter({"mock": MockProvider()}).generate(events[-1].payload["prompt"])
         print(json.dumps({"matches": output == events[-1].payload["output"], "output": output}))
     elif args.command == "eval":
+        if args.eval_command == "schedule":
+            cases = load_cases(args.cases)
+            fixtures = {record["id"]: record for record in read_jsonl(args.cases)
+                        if record.get("type") == "case"}
+
+            def fixture_runner(case):
+                record = fixtures[case.id]
+                supplied = record.get("outcome")
+                if supplied is not None:
+                    return EvaluationOutcome(bool(supplied.get("passed", False)),
+                                             float(supplied.get("score", 0)),
+                                             int(supplied.get("tokens", case.token_estimate)),
+                                             int(supplied.get("duration_ms",
+                                                              case.time_estimate_ms)),
+                                             supplied.get("details", {}))
+                return EvaluationOutcome(True, 1.0, case.token_estimate,
+                                         case.time_estimate_ms, {"seed": record.get("seed", 0)})
+
+            budget = ResourceBudget(args.max_tokens, args.max_time_ms, args.concurrency)
+            run = run_cases(cases, fixture_runner, variant=args.variant, run_id=args.run_id,
+                            budget=budget)
+            result = run_record(run)
+            output = {"run": result, "comparison": None}
+            if args.baseline:
+                baseline_records = read_jsonl(args.baseline)
+                if len(baseline_records) != 1 or baseline_records[0].get("type") != "run":
+                    raise SystemExit("baseline JSONL must contain exactly one run record")
+                output["comparison"] = compare_paired(result, baseline_records[0])
+            rendered = json.dumps(output, indent=2, sort_keys=True)
+            if args.jsonl_output:
+                records = [result]
+                if output["comparison"] is not None:
+                    records.append({"schema_version": 1, "type": "comparison",
+                                   **output["comparison"]})
+                write_jsonl(args.jsonl_output, records)
+            if args.output:
+                Path(args.output).write_text(rendered + "\n", encoding="utf-8")
+            else:
+                print(rendered)
+            return
         if args.eval_command == "corpus":
             result = evaluate_corpus(args.cases, args.traces)
             rendered = json.dumps(result, indent=2, sort_keys=True)
