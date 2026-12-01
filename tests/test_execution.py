@@ -11,6 +11,7 @@ from omniagent.execution import (
     WorkerHeartbeat,
 )
 from omniagent.execution.replay import run_replay
+from omniagent.fair_scheduler import AdmissionConfig, FairAdmissionScheduler
 
 
 @pytest.mark.parametrize(
@@ -60,3 +61,15 @@ def test_model_rejects_unsupported_version():
                           "fence": 0})
     with pytest.raises(ValueError, match="unsupported execution model version"):
         Task.decode(encoded)
+
+
+def test_coordinator_cancellation_and_completion_release_admission_capacity():
+    scheduler = FairAdmissionScheduler(AdmissionConfig(1))
+    coordinator = LeaseCoordinator(InMemoryExecutionStore())
+    coordinator.admit_run(scheduler, "cancelled", "tenant", 0)
+    coordinator.admit_run(scheduler, "next", "tenant", 0)
+    decisions = coordinator.cancel_run(scheduler, "cancelled", 1)
+    assert "next" in scheduler.running
+    assert any(item["type"] == "admission" and item["run_id"] == "next" for item in decisions)
+    coordinator.complete_run(scheduler, "next", 2)
+    assert not scheduler.running

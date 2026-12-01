@@ -9,6 +9,11 @@ from typing import Any
 from .models import Completion, Lease, Task, WorkerHeartbeat
 from .store import Persistence
 
+try:
+    from ..fair_scheduler import FairAdmissionScheduler
+except ImportError:  # pragma: no cover - package is part of this distribution
+    FairAdmissionScheduler = Any  # type: ignore[misc,assignment]
+
 
 class LeaseCoordinator:
     def __init__(self, store: Persistence, *, lease_seconds: float = 10.0) -> None:
@@ -16,6 +21,21 @@ class LeaseCoordinator:
             raise ValueError("lease_seconds must be positive")
         self.store = store
         self.lease_seconds = lease_seconds
+
+    def admit_run(self, scheduler: FairAdmissionScheduler, run_id: str, tenant: str,
+                  now: float, cost: float = 1.0) -> list[dict[str, Any]]:
+        """Submit a run to shared admission control before acquiring execution capacity."""
+        return scheduler.submit(run_id, tenant, now, cost)
+
+    def cancel_run(self, scheduler: FairAdmissionScheduler, run_id: str,
+                   now: float) -> list[dict[str, Any]]:
+        """Release its shared slot immediately when runtime cancellation is observed."""
+        return scheduler.cancel(run_id, now)
+
+    def complete_run(self, scheduler: FairAdmissionScheduler, run_id: str,
+                     now: float) -> list[dict[str, Any]]:
+        """Release its shared slot after execution completion is committed."""
+        return scheduler.complete(run_id, now)
 
     def submit(
         self, task_id: str, payload: dict[str, Any], idempotency_key: str | None = None

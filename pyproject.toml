@@ -17,6 +17,7 @@ omniagent = "omniagent.cli:main"
 omniagent-sandbox-broker = "omniagent.sandbox_broker.demo:main"
 omniagent-syscalls = "omniagent.sandbox_syscalls.cli:main"
 omniagent-deadline-scenario = "omniagent.deadline_runtime.scenario:main"
+omniagent-fair-scheduler = "omniagent.fair_scheduler.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/omniagent"]
