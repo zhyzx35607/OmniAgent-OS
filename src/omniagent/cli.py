@@ -8,6 +8,8 @@ from pathlib import Path
 
 from .eval import EvalArena, load_suite, render_markdown
 from .eval.arena import compare_results
+from .eval.replay import compare_runs as compare_replay_runs
+from .eval.replay import evaluate_corpus, load_json
 from .router import LLMRouter, MockProvider
 from .trace import EventLedger, OTLPExporter, Span, SpanContext
 
@@ -39,6 +41,17 @@ def main() -> None:
     eval_run.add_argument("--format", choices=("markdown", "json"), default="markdown")
     eval_run.add_argument("--pass-k", type=int, default=1)
     eval_run.add_argument("--output")
+    eval_corpus = eval_sub.add_parser("corpus")
+    eval_corpus.add_argument("--cases", required=True)
+    eval_corpus.add_argument("--traces", required=True)
+    eval_corpus.add_argument("--output")
+    eval_compare = eval_sub.add_parser("compare")
+    eval_compare.add_argument("--current", required=True)
+    eval_compare.add_argument("--baseline", required=True)
+    eval_compare.add_argument("--threshold", action="append", default=[], metavar="METRIC=VALUE")
+    eval_compare.add_argument("--output")
+    eval_report = eval_sub.add_parser("report")
+    eval_report.add_argument("--comparison", required=True)
     distributed = sub.add_parser("distributed")
     distributed_sub = distributed.add_subparsers(dest="distributed_command", required=True)
     demo = distributed_sub.add_parser("demo")
@@ -154,6 +167,46 @@ def main() -> None:
         output = LLMRouter({"mock": MockProvider()}).generate(events[-1].payload["prompt"])
         print(json.dumps({"matches": output == events[-1].payload["output"], "output": output}))
     elif args.command == "eval":
+        if args.eval_command == "corpus":
+            result = evaluate_corpus(args.cases, args.traces)
+            rendered = json.dumps(result, indent=2, sort_keys=True)
+            if args.output:
+                Path(args.output).write_text(rendered + "\n", encoding="utf-8")
+            else:
+                print(rendered)
+            return
+        if args.eval_command == "compare":
+            thresholds = {}
+            for entry in args.threshold:
+                try:
+                    name, value = entry.split("=", 1)
+                    thresholds[name] = float(value)
+                except ValueError as error:
+                    message = f"invalid threshold {entry!r}, expected METRIC=VALUE"
+                    raise SystemExit(message) from error
+            comparison = compare_replay_runs(load_json(args.current), load_json(args.baseline),
+                                             thresholds)
+            rendered = json.dumps(comparison, indent=2, sort_keys=True)
+            if args.output:
+                Path(args.output).write_text(rendered + "\n", encoding="utf-8")
+            else:
+                print(rendered)
+            if comparison["regressed"]:
+                raise SystemExit(1)
+            return
+        if args.eval_command == "report":
+            comparison = load_json(args.comparison)
+            lines = ["REGRESSION" if comparison.get("regressed") else "PASS"]
+            lines.extend(
+                f"{item['case_id']}: {item['kind']}" +
+                (f" ({item['metric']} +{item['delta']} > {item['threshold']})"
+                 if item["kind"] == "threshold_exceeded" else "")
+                for item in comparison.get("diagnostics", [])
+            )
+            print("\n".join(lines))
+            if comparison.get("regressed"):
+                raise SystemExit(1)
+            return
         suite = load_suite(args.suite)
         router = LLMRouter({"mock": MockProvider()})
 

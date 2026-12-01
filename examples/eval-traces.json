@@ -1,0 +1,9 @@
+{
+  "name": "synthetic-traces",
+  "traces": {
+    "lookup-good": [
+      {"sequence": 1, "kind": "tool.called", "timestamp": 10.0, "payload": {"tool": "lookup", "input_tokens": 3}},
+      {"sequence": 2, "kind": "llm.completed", "timestamp": 10.25, "end_time": 10.5, "payload": {"output": "Complete", "output_tokens": 4}}
+    ]
+  }
+}

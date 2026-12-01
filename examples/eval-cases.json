@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "name": "synthetic-regression",
+  "cases": [
+    {
+      "schema_version": 1,
+      "id": "lookup-task",
+      "trace_id": "lookup-good",
+      "task": {"input": "Find the status"},
+      "expected": {"contains": ["complete"], "tools": ["lookup"]},
+      "metrics": {"latency_ms": 1000, "total_tokens": 20},
+      "provenance": {"revision": "synthetic-v1"}
+    }
+  ]
+}
