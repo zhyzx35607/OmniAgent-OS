@@ -22,7 +22,7 @@ from .evaluation.scheduler import (
 from .router import LLMRouter, MockProvider
 from .trace import EventLedger, OTLPExporter, Span, SpanContext
 
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 
 
 def main() -> None:

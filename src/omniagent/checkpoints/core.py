@@ -12,7 +12,7 @@ from typing import Any
 
 from ..orchestration import OrchestrationPlan, TaskState
 
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 DEFAULT_MAX_PAYLOAD_BYTES = 4 * 1024 * 1024
 
 
@@ -41,6 +41,7 @@ class Checkpoint:
     state: dict[str, Any] | None = None
     pending_work: tuple[str, ...] = ()
     budget_counters: dict[str, int | float] | None = None
+    tool_outcomes: dict[str, Any] | None = None
 
     def validate(self) -> None:
         if self.format_version != FORMAT_VERSION:
@@ -51,6 +52,8 @@ class Checkpoint:
             raise ValueError("checkpoint event cursor must be a non-negative integer")
         if self.state is not None and not isinstance(self.state, dict):
             raise ValueError("checkpoint state must be an object")
+        if self.tool_outcomes is not None and not isinstance(self.tool_outcomes, dict):
+            raise ValueError("tool outcomes must be an object")
         if any(not isinstance(item, str) or not item for item in self.pending_work):
             raise ValueError("pending work entries must be non-empty strings")
         if self.budget_counters is not None:
@@ -64,7 +67,13 @@ class Checkpoint:
             ):
                 raise ValueError("budget counters must contain non-negative numbers")
         try:
-            _canonical({"state": self.state, "budget_counters": self.budget_counters})
+            _canonical(
+                {
+                    "state": self.state,
+                    "budget_counters": self.budget_counters,
+                    "tool_outcomes": self.tool_outcomes,
+                }
+            )
         except (TypeError, ValueError) as error:
             raise ValueError("checkpoint state must contain bounded JSON values") from error
         task_ids = [task.task_id for task in self.tasks]
@@ -96,6 +105,7 @@ class Checkpoint:
             "state": self.state,
             "pending_work": list(self.pending_work),
             "budget_counters": self.budget_counters,
+            "tool_outcomes": self.tool_outcomes,
         }
 
     @classmethod
@@ -111,18 +121,22 @@ class Checkpoint:
             "event_cursor",
             "state",
         }
+        v2_required = required | {"pending_work", "budget_counters"}
         if type(version) is int and version == 1 and set(data) == required:
-            # Version 1 did not distinguish pending work or budget counters.
+            # Version 1 did not distinguish pending work, budgets, or tool outcomes.
             data = {
                 **data,
                 "format_version": FORMAT_VERSION,
                 "pending_work": [],
                 "budget_counters": None,
             }
+            data["tool_outcomes"] = None
+        elif type(version) is int and version == 2 and set(data) == v2_required:
+            data = {**data, "format_version": FORMAT_VERSION, "tool_outcomes": None}
         elif (
             type(version) is not int
             or version != FORMAT_VERSION
-            or set(data) != required | {"pending_work", "budget_counters"}
+            or set(data) != v2_required | {"tool_outcomes"}
         ):
             if type(version) is int and version > FORMAT_VERSION:
                 raise ValueError(f"unsupported checkpoint format version {version}")
@@ -178,6 +192,7 @@ class Checkpoint:
             data["state"],
             tuple(data["pending_work"]),
             data["budget_counters"],
+            data["tool_outcomes"],
         )
         result.validate()
         return result
@@ -343,6 +358,11 @@ class CheckpointStore:
                     os.link(temporary, target)
                 except FileExistsError:
                     pass
+                directory_fd = os.open(self.root, os.O_RDONLY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
             finally:
                 os.unlink(temporary)
         self._index(digest)
@@ -352,9 +372,10 @@ class CheckpointStore:
         if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
             raise ValueError("invalid checkpoint digest")
         target = self.root / f"{digest}.json"
-        if target.stat().st_size > self.max_payload_bytes:
+        with target.open("rb") as stream:
+            payload = stream.read(self.max_payload_bytes + 1)
+        if len(payload) > self.max_payload_bytes:
             raise ValueError("checkpoint payload exceeds configured size limit")
-        payload = target.read_bytes()
         if hashlib.sha256(payload).hexdigest() != digest:
             raise ValueError("checkpoint content hash mismatch")
         try:
@@ -396,6 +417,11 @@ class CheckpointStore:
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(temporary, self.index_path)
+            directory_fd = os.open(self.root, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
         finally:
             if os.path.exists(temporary):
                 os.unlink(temporary)

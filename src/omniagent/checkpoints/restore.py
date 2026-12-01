@@ -56,6 +56,7 @@ class RestoreCoordinator:
         states = dict(checkpoint.state or {})
         states["pending_work"] = list(checkpoint.pending_work)
         states["budget_counters"] = dict(checkpoint.budget_counters or {})
+        tool_outcomes = dict(checkpoint.tool_outcomes or {})
         tasks = {item.task_id: item for item in checkpoint.tasks}
         committed_after_cursor: set[str] = set()
         # Completed events after the snapshot are authoritative commits. Never dispatch them again.
@@ -72,6 +73,18 @@ class RestoreCoordinator:
                     if not isinstance(outputs, dict):
                         raise ValueError("checkpoint outputs state must be an object")
                     outputs[task_id] = event.payload["output"]
+                    counters = states["budget_counters"]
+                    for name in ("tokens", "cost"):
+                        amount = event.payload.get(name, 0)
+                        if isinstance(amount, (int, float)) and not isinstance(amount, bool):
+                            counters[name] = counters.get(name, 0) + amount
+            elif event.kind in {"tool.completed", "tool.succeeded"}:
+                key = event.payload.get("idempotency_key") or event.payload.get("invocation_id")
+                if isinstance(key, str) and key:
+                    if key in tool_outcomes:
+                        raise ValueError(f"duplicate committed tool event for {key}")
+                    tool_outcomes[key] = event.payload.get("result")
+        states["tool_outcomes"] = tool_outcomes
         committed = set(states.get("committed_tasks", [])) | committed_after_cursor
         states["committed_tasks"] = sorted(committed)
         available = set(states.get("artifact_refs", []))
@@ -86,7 +99,7 @@ class RestoreCoordinator:
         return RestoreResult(
             recovery,
             states,
-            len(events),
+            sum(event.sequence > checkpoint.event_cursor for event in events),
             (f"restored_cursor={checkpoint.event_cursor}", f"event_log_length={len(events)}"),
         )
 
@@ -98,6 +111,7 @@ class RestoreCoordinator:
         *,
         pending_work: tuple[str, ...] = (),
         budget_counters: dict[str, int | float] | None = None,
+        tool_outcomes: dict[str, Any] | None = None,
     ) -> str:
         events = self.ledger.events(plan.run_id)
         checkpoint = Checkpoint(
@@ -109,5 +123,6 @@ class RestoreCoordinator:
             state,
             pending_work,
             budget_counters,
+            tool_outcomes,
         )
         return self.store.put(checkpoint)

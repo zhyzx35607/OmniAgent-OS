@@ -137,7 +137,7 @@ def test_restore_reconciles_committed_events_without_rerunning(tmp_path):
             TaskCheckpoint("c", "pending", task_fingerprint(plan.tasks[2]), ("b",)),
         ),
         pending_work=("b", "c"),
-        budget_counters={"tokens": 2, "cost": 1},
+        budget_counters={"tokens": 0, "cost": 0},
     )
     store = CheckpointStore(tmp_path / "checkpoints")
     digest = store.put(checkpoint)
@@ -146,6 +146,62 @@ def test_restore_reconciles_committed_events_without_rerunning(tmp_path):
     assert result.state["outputs"]["a"] == {"x": 1}
     assert result.state["pending_work"] == ["b", "c"]
     assert result.state["budget_counters"] == {"tokens": 2, "cost": 1}
+
+
+def test_restore_replays_post_checkpoint_tool_result_without_dispatch(tmp_path):
+    from omniagent.trace import EventLedger
+
+    plan = interrupted_plan()
+    ledger = EventLedger(tmp_path / "events.sqlite")
+    ledger.append(
+        "run",
+        "tool.completed",
+        1,
+        {"idempotency_key": "charge:1", "result": {"receipt": "r-1"}},
+    )
+    checkpoint = Checkpoint(
+        FORMAT_VERSION,
+        plan.run_id,
+        graph_fingerprint(plan),
+        tuple(
+            TaskCheckpoint(t.task_id, "pending", task_fingerprint(t), t.depends_on)
+            for t in plan.tasks
+        ),
+        tool_outcomes={"charge:0": {"receipt": "r-0"}},
+    )
+    store = CheckpointStore(tmp_path / "checkpoints")
+    digest = store.put(checkpoint)
+    restored = RestoreCoordinator(store, ledger).restore(digest, plan)
+    assert restored.state["tool_outcomes"] == {
+        "charge:0": {"receipt": "r-0"},
+        "charge:1": {"receipt": "r-1"},
+    }
+    assert restored.replayed_events == 1
+    assert "a" in restored.recovery.rerunnable
+
+
+def test_checkpoint_v2_migrates_without_losing_payload(tmp_path):
+    plan = interrupted_plan()
+    task = TaskCheckpoint("a", "pending", task_fingerprint(plan.tasks[0]), ())
+    v2 = Checkpoint(
+        FORMAT_VERSION,
+        plan.run_id,
+        graph_fingerprint(plan),
+        (task,),
+        state={"outputs": {"a": {}}},
+        pending_work=("a",),
+        budget_counters={"tokens": 3},
+    ).to_dict()
+    v2["format_version"] = 2
+    v2.pop("tool_outcomes")
+    v2["tasks"][0]["dependencies"] = []
+    v2["tasks"][0]["artifact_refs"] = []
+    migrated = Checkpoint.from_dict(v2)
+    assert migrated.format_version == FORMAT_VERSION
+    assert migrated.state == {"outputs": {"a": {}}}
+    assert migrated.pending_work == ("a",)
+    assert migrated.budget_counters == {"tokens": 3}
+    assert migrated.tool_outcomes is None
 
 
 def test_restore_rejects_stale_cursor_and_run_mismatch(tmp_path):
