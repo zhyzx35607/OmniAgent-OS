@@ -33,6 +33,7 @@ def test_resume_retry_failure_and_budget(tmp_path):
     first = Supervisor(plan, {"x": agent}, tmp_path / "run.sqlite").run()
     assert first["execution_order"] == ["a", "a"]
     assert first["states"]["b"] == "pending" and first["budget_exhausted"]
-    resumed = Supervisor(plan, {"x": agent}, tmp_path / "run.sqlite").run()
+    resumed_plan = OrchestrationPlan(1, "r", plan.tasks, max_concurrency=1, max_tokens=4)
+    resumed = Supervisor(resumed_plan, {"x": agent}, tmp_path / "run.sqlite").run()
     assert resumed["states"]["a"] == "succeeded"
-    assert resumed["states"]["b"] == "pending"
+    assert resumed["states"]["b"] == "succeeded"

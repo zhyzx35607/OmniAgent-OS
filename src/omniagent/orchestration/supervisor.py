@@ -144,9 +144,13 @@ class Supervisor:
                 spent_tokens += payload["tokens"]
                 spent_cost += payload["cost"]
             elif event.kind == "task.failed":
-                attempts[payload["task_id"]] = payload["attempt"]
+                task_id = payload["task_id"]
+                attempts[task_id] = payload["attempt"]
+                # Budget exhaustion pauses work rather than consuming an agent attempt.
+                if payload.get("error", {}).get("type") == "budget_exhausted":
+                    attempts[task_id] = max(0, attempts[task_id] - 1)
                 if payload.get("terminal"):
-                    state[payload["task_id"]] = TaskState.FAILED
+                    state[task_id] = TaskState.FAILED
         order = []
         accounted = sum(1 for event in events
                         if event.kind in {"task.completed", "task.failed"})
@@ -219,9 +223,11 @@ class Supervisor:
                                         "tokens": result.tokens, "cost": result.cost + task.cost,
                                         "handoff": handoff.to_dict()})
                 else:
-                    terminal = attempts[task_id] >= task.max_attempts
                     budget_failure = (result.ok or spent_tokens + result.tokens
                                       > self.plan.max_tokens)
+                    if budget_failure:
+                        attempts[task_id] -= 1
+                    terminal = attempts[task_id] >= task.max_attempts
                     if budget_failure:
                         stopped = True
                     if terminal:
