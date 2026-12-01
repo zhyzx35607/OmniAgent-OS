@@ -8,6 +8,7 @@ import re
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import datetime
 
 TOKEN_RE = re.compile(r"[\w]+", re.UNICODE)
 
@@ -18,6 +19,10 @@ class RetrievalResult:
     text: str
     score: float
     sources: tuple[str, ...]
+    valid_from: str | None = None
+    valid_to: str | None = None
+    observed_at: str | None = None
+    source: str | None = None
 
 
 def _tokens(text: str) -> list[str]:
@@ -59,21 +64,58 @@ class HybridRetriever:
             raise ValueError("dimensions must be at least 8")
         self.dimensions = dimensions
         self.documents: dict[str, str] = {}
+        self.metadata: dict[str, dict[str, str | None]] = {}
         for doc_id, text in documents:
             self.add(doc_id, text)
 
-    def add(self, doc_id: str, text: str) -> None:
+    def add(self, doc_id: str, text: str, *, valid_from: str | None = None,
+            valid_to: str | None = None, observed_at: str | None = None,
+            source: str | None = None) -> None:
         if not doc_id or doc_id in self.documents:
             raise ValueError("document id must be non-empty and unique")
         self.documents[doc_id] = text
+        self.metadata[doc_id] = {"valid_from": valid_from, "valid_to": valid_to,
+                                  "observed_at": observed_at, "source": source}
 
-    def search(self, query: str, *, limit: int = 10, rrf_k: int = 60) -> list[RetrievalResult]:
+    def search(
+        self, query: str, *, limit: int = 10, rrf_k: int = 60,
+        as_of: str | datetime | None = None,
+        observed_as_of: str | datetime | None = None,
+        interval: tuple[str | datetime, str | datetime] | None = None,
+    ) -> list[RetrievalResult]:
         if limit < 1:
             raise ValueError("limit must be positive")
         if not self.documents or not _tokens(query):
             return []
+        def normalized(value: str | datetime | None) -> str | None:
+            if value is None:
+                return None
+            return value.isoformat() if isinstance(value, datetime) else value
+
+        valid_time, observed_time = normalized(as_of), normalized(observed_as_of)
+        start, end = (
+            (normalized(interval[0]), normalized(interval[1]))
+            if interval
+            else (None, None)
+        )
+
+        def eligible(doc_id: str) -> bool:
+            meta = self.metadata[doc_id]
+            if valid_time and ((meta["valid_from"] and meta["valid_from"] > valid_time) or
+                               (meta["valid_to"] and meta["valid_to"] < valid_time)):
+                return False
+            if observed_time and meta["observed_at"] and meta["observed_at"] > observed_time:
+                return False
+            if start and end and ((meta["valid_to"] and meta["valid_to"] < start) or
+                                  (meta["valid_from"] and meta["valid_from"] > end)):
+                return False
+            return True
+
+        candidates = {key: text for key, text in self.documents.items() if eligible(key)}
+        if not candidates:
+            return []
         query_terms = Counter(_tokens(query))
-        docs = {key: Counter(_tokens(value)) for key, value in self.documents.items()}
+        docs = {key: Counter(_tokens(value)) for key, value in candidates.items()}
         avg_len = sum(sum(doc.values()) for doc in docs.values()) / len(docs)
         lexical_scores = {}
         for doc_id, terms in docs.items():
@@ -85,16 +127,16 @@ class HybridRetriever:
                 denominator = frequency + 1.2 * (1 - 0.75 + 0.75 * length / max(avg_len, 1))
                 score += idf * frequency * 2.2 / denominator
             lexical_scores[doc_id] = score
-        lexical = sorted(self.documents, key=lambda key: (-lexical_scores[key], key))
+        lexical = sorted(candidates, key=lambda key: (-lexical_scores[key], key))
         query_vector = _vector(query, self.dimensions)
         dense_scores = {
             key: sum(
                 a * b
                 for a, b in zip(query_vector, _vector(text, self.dimensions), strict=True)
             )
-            for key, text in self.documents.items()
+            for key, text in candidates.items()
         }
-        dense = sorted(self.documents, key=lambda key: (-dense_scores[key], key))
+        dense = sorted(candidates, key=lambda key: (-dense_scores[key], key))
         fused = reciprocal_rank_fusion((lexical, dense), k=rrf_k)
         lexical_rank = {doc_id: rank for rank, doc_id in enumerate(lexical, 1)}
         dense_rank = {doc_id: rank for rank, doc_id in enumerate(dense, 1)}
@@ -104,6 +146,7 @@ class HybridRetriever:
                 self.documents[doc_id],
                 score,
                 ("bm25", "hashed_vector"),
+                **self.metadata[doc_id],
             )
             for doc_id, score in fused[:limit]
             if lexical_rank[doc_id] and dense_rank[doc_id]

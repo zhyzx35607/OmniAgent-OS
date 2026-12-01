@@ -1,0 +1,4 @@
+[
+  {"subject":"city","predicate":"capital_of","object":"country","observed_at":"2020-01-01","valid_from":"1900-01-01","source":"historical-atlas","properties":{"claim":"Paris is the capital of France"}},
+  {"subject":"city","predicate":"capital_of","object":"country-new","observed_at":"2024-01-01","valid_from":"1900-01-01","source":"current-atlas","supersedes":1,"properties":{"claim":"Paris remains the capital of France"}}
+]

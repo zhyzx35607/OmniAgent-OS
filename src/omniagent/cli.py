@@ -36,6 +36,21 @@ def main() -> None:
     distributed_sub = distributed.add_subparsers(dest="distributed_command", required=True)
     demo = distributed_sub.add_parser("demo")
     demo.add_argument("--store")
+    memory = sub.add_parser("memory")
+    memory_sub = memory.add_subparsers(dest="memory_command", required=True)
+    memory_import = memory_sub.add_parser("import")
+    memory_import.add_argument("file")
+    memory_import.add_argument("--store", default="memory.sqlite")
+    memory_query = memory_sub.add_parser("query")
+    memory_query.add_argument("subject")
+    memory_query.add_argument("--predicate")
+    memory_query.add_argument("--as-of")
+    memory_query.add_argument("--observed-as-of")
+    memory_query.add_argument("--store", default="memory.sqlite")
+    memory_history = memory_sub.add_parser("history")
+    memory_history.add_argument("subject")
+    memory_history.add_argument("--predicate")
+    memory_history.add_argument("--store", default="memory.sqlite")
     args = parser.parse_args()
     if args.command == "run":
         ledger = EventLedger(args.trace)
@@ -85,5 +100,23 @@ def main() -> None:
         from .distributed.demo import run_demo
 
         print(json.dumps(run_demo(args.store), indent=2, sort_keys=True))
+    elif args.command == "memory":
+        from .memory import KnowledgeGraph
+
+        graph = KnowledgeGraph(args.store)
+        if args.memory_command == "import":
+            records = json.loads(Path(args.file).read_text(encoding="utf-8"))
+            for record in records:
+                for entity_id in (record["subject"], record["object"]):
+                    graph.add_entity(entity_id, entity_id)
+                graph.assert_fact(**record)
+            print(json.dumps({"imported": len(records)}))
+        elif args.memory_command == "query":
+            records = graph.query_assertions(subject=args.subject, predicate=args.predicate,
+                                             as_of=args.as_of, observed_as_of=args.observed_as_of)
+            print(json.dumps([record.__dict__ for record in records], indent=2))
+        else:
+            print(json.dumps([record.__dict__ for record in graph.assertion_history(
+                args.subject, args.predicate)], indent=2))
     else:
         print(json.dumps({"status": "ready", "providers": ["mock"]}))

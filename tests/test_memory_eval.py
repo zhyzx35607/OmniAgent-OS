@@ -1,3 +1,5 @@
+import sqlite3
+
 from omniagent.eval import EvalArena
 from omniagent.eval.arena import compare_results
 from omniagent.memory import (
@@ -66,3 +68,63 @@ def test_eval_metrics_and_regression_diff_are_deterministic():
     assert result["pass_at_k"] == 0.5
     assert result["tool_call_accuracy"] == 0.5
     assert diff["regressions"] == ["bad"]
+
+
+def test_temporal_assertions_observation_validity_supersession_and_migration(tmp_path):
+    path = tmp_path / "legacy.sqlite"
+    legacy = sqlite3.connect(path)
+    legacy.executescript(
+        "CREATE TABLE entities (id TEXT PRIMARY KEY, label TEXT NOT NULL, "
+        "properties TEXT NOT NULL);"
+        "CREATE TABLE relations (source TEXT NOT NULL, target TEXT NOT NULL, "
+        "predicate TEXT NOT NULL, properties TEXT NOT NULL, PRIMARY KEY(source,target,predicate));"
+        "INSERT INTO entities VALUES ('person','Person','{}');"
+        "INSERT INTO entities VALUES ('old','Old','{}');"
+        "INSERT INTO relations VALUES ('person','old','lives_in','{}');"
+    )
+    legacy.commit()
+    legacy.close()
+    graph = KnowledgeGraph(path)
+    graph.add_entity("new", "New")
+    old = graph.assert_fact("person", "lives_in", "old", observed_at="2024-03-01",
+                            valid_from="2024-01-01", valid_to="2024-12-31", source="email")
+    new = graph.assert_fact("person", "lives_in", "new", observed_at="2024-06-01",
+                            valid_from="2024-04-01", source="interview", supersedes=old.id)
+    assert [fact.id for fact in graph.query_assertions(subject="person", as_of="2024-04-01",
+                                                        observed_as_of="2024-04-01")] == [old.id]
+    current = graph.query_assertions(subject="person", as_of="2024-04-01")
+    assert [fact.id for fact in current] == [new.id]
+    assert [fact.id for fact in graph.query_assertions(
+        subject="person", interval=("2024-12-31", "2025-01-01"))] == [new.id]
+    assert [fact.id for fact in graph.assertion_history("person")] == [old.id, new.id]
+    graph.close()
+    reopened = KnowledgeGraph(path)
+    assert reopened.connection.execute("SELECT version FROM schema_version").fetchone()[0] == 1
+    assert reopened.get_entity("person") is not None
+    reopened.close()
+
+
+def test_temporal_traversal_and_retrieval_filter_before_ranking():
+    graph = KnowledgeGraph()
+    graph.add_entity("a", "A")
+    graph.add_entity("past", "Past")
+    graph.add_entity("current", "Current")
+    graph.assert_fact("a", "related", "past", observed_at="2020-01-01",
+                      valid_from="2019-01-01", valid_to="2020-12-31")
+    graph.assert_fact("a", "related", "current", observed_at="2022-01-01",
+                      valid_from="2021-01-01")
+    assert [entity.id for entity, _ in graph.traverse_temporal("a", as_of="2020-12-31")] == ["past"]
+    retriever = HybridRetriever()
+    retriever.add("old", "Paris is the capital of France", valid_to="2020-12-31",
+                  observed_at="2019-01-01", source="archive")
+    retriever.add("new", "Paris is the capital of France", valid_from="2021-01-01",
+                  observed_at="2022-01-01", source="gazette")
+    assert [item.id for item in retriever.search("capital France")] == ["new", "old"]
+    result = retriever.search("capital France", as_of="2020-12-31")[0]
+    assert (result.id, result.source, result.valid_to) == ("old", "archive", "2020-12-31")
+    assert (
+        retriever.search(
+            "capital France", as_of="2020-12-31", observed_as_of="2018-01-01"
+        )
+        == []
+    )
