@@ -1,0 +1,146 @@
+from __future__ import annotations
+
+import asyncio
+import threading
+from typing import Any
+
+from omniagent.cancellation_runtime import (
+    CancellationReason,
+    CancellationRequested,
+    CancellationToken,
+    bounded_drain,
+)
+from omniagent.cancellation_runtime.scenario import run_scenario
+from omniagent.deadline_runtime import DeadlineContext
+from omniagent.orchestration import OrchestrationPlan, Supervisor, TaskSpec
+from omniagent.run_state import Event as RunEvent
+from omniagent.run_state import Projection
+from omniagent.tool_journal import JournalDispatcher, JsonlJournal
+
+
+def test_nested_propagation_is_typed_and_idempotent() -> None:
+    parent = CancellationToken()
+    child = parent.child()
+    grandchild = child.child()
+
+    assert parent.cancel(CancellationReason.SHUTDOWN, "operator request")
+    assert not parent.cancel(CancellationReason.FAILURE)
+    child_cancellation = child.cancellation
+    grandchild_cancellation = grandchild.cancellation
+    assert child_cancellation is not None
+    assert grandchild_cancellation is not None
+    assert child_cancellation.reason is CancellationReason.SHUTDOWN
+    assert grandchild_cancellation.reason is CancellationReason.SHUTDOWN
+    try:
+        grandchild.check()
+    except CancellationRequested as error:
+        assert error.reason is CancellationReason.SHUTDOWN
+    else:
+        raise AssertionError("cancelled checkpoint did not raise")
+
+
+def test_deadline_is_inherited_and_becomes_typed_cancellation() -> None:
+    now = [4.0]
+    deadline = DeadlineContext.after(2.0, clock=lambda: now[0])
+    parent = CancellationToken(deadline=deadline)
+    child = parent.child()
+    assert child.deadline is deadline
+    now[0] = 6.0
+    try:
+        child.check()
+    except CancellationRequested as error:
+        assert error.reason is CancellationReason.DEADLINE
+    else:
+        raise AssertionError("expired cancellation deadline did not raise")
+
+
+def test_bounded_drain_reports_late_result_and_is_repeatable() -> None:
+    first = run_scenario()
+    assert first == run_scenario()
+    assert first["reason"] == "requested"
+    assert first["idempotent"]
+    assert first["drain_pending"] == ["queued"]
+    assert {event["kind"] for event in first["events"]} >= {
+        "task.cancelled", "cancellation.drain_started", "cancellation.drain_finished",
+        "task.late_result",
+    }
+
+
+def test_bounded_drain_validates_grace_and_cancels_remaining_tasks() -> None:
+    async def run() -> None:
+        token = CancellationToken()
+        task = asyncio.create_task(asyncio.Event().wait())
+        result = await bounded_drain({"active": task}, token, 0)
+        assert result.pending == ("active",)
+        assert task.cancelled()
+
+    asyncio.run(run())
+
+
+def test_supervisor_propagates_cancellation_and_records_terminal_outcome(tmp_path) -> None:
+    entered = threading.Event()
+    token = CancellationToken()
+
+    def agent(inputs, dependencies, cancellation):
+        entered.set()
+        while True:
+            cancellation.check()
+
+    plan = OrchestrationPlan(1, "cancel-run", (TaskSpec("agent-task", "agent"),))
+    supervisor = Supervisor(plan, {"agent": agent}, tmp_path / "cancel.sqlite",
+                            cancellation=token, drain_grace_seconds=0.01)
+    result_holder: dict[str, Any] = {}
+    runner = threading.Thread(target=lambda: result_holder.setdefault("result", supervisor.run()))
+    runner.start()
+    assert entered.wait(timeout=1)
+    token.cancel(CancellationReason.SHUTDOWN, "test shutdown")
+    runner.join(timeout=1)
+
+    assert not runner.is_alive()
+    assert result_holder["result"]["states"]["agent-task"] == "cancelled"
+    events = supervisor.ledger.events("cancel-run")
+    assert any(event.kind == "run.cancelled" and
+               event.payload["reason"] == "shutdown" for event in events)
+    assert any(event.kind == "cancellation.drain_finished" for event in events)
+    projection = Projection()
+    for event in events:
+        if event.kind in {
+            "run.started", "run.cancelled", "task.started", "task.cancelled",
+            "task.late_result", "cancellation.drain_started", "cancellation.drain_finished",
+        }:
+            assert projection.apply(RunEvent("cancel-run", event.kind, event.timestamp,
+                                             str(event.sequence), event.payload))
+    assert projection.state is not None
+    assert projection.state.status == "cancelled"
+    assert projection.state.tasks["agent-task"].status == "cancelled"
+
+
+def test_tool_dispatch_stops_active_awaitable_and_journals_reason(tmp_path) -> None:
+    async def run() -> None:
+        token = CancellationToken()
+        dispatcher = JournalDispatcher(JsonlJournal(tmp_path / "tool.jsonl"))
+        entered = asyncio.Event()
+
+        async def handler(payload, *, cancellation_token):
+            entered.set()
+            await cancellation_token.wait()
+
+        invocation = asyncio.create_task(
+            dispatcher.invoke("tool", {}, handler, idempotency_key="cancel-key",
+                              cancellation=token)
+        )
+        await entered.wait()
+        token.cancel(CancellationReason.SHUTDOWN, "shutdown")
+        try:
+            await invocation
+        except CancellationRequested as error:
+            assert error.reason is CancellationReason.SHUTDOWN
+        except asyncio.CancelledError:
+            pass
+        else:
+            raise AssertionError("cancelled tool call returned")
+        state = next(iter(dispatcher.journal.states().values()))
+        assert state.state.value == "cancelled"
+        assert state.error == "shutdown"
+
+    asyncio.run(run())

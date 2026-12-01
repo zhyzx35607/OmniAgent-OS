@@ -11,6 +11,11 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from omniagent.cancellation_runtime import (
+    CancellationRequested,
+    CancellationToken,
+    await_or_cancel,
+)
 from omniagent.deadline_runtime import DeadlineContext
 
 from .model import MAX_RESULT_BYTES, InvocationState, JournalEvent, payload_digest
@@ -36,7 +41,10 @@ class JournalDispatcher:
         at_most_once_supported: bool = False,
         deadline: DeadlineContext | None = None,
         transport_overhead_seconds: float = 0.0,
+        cancellation: CancellationToken | None = None,
     ) -> Any:
+        if cancellation is not None:
+            await cancellation.checkpoint()
         # Reject stale work before journal state changes or invoking user code.
         if deadline is not None:
             child_deadline = deadline.child(transport_overhead_seconds=transport_overhead_seconds)
@@ -131,16 +139,24 @@ class JournalDispatcher:
                 )
                 if at_most_once_supported:
                     kwargs["idempotency_key"] = idempotency_key
+                if cancellation is not None and (
+                    accepts_kwargs or "cancellation_token" in signature.parameters
+                ):
+                    kwargs["cancellation_token"] = cancellation
                 if remaining is not None and (
                     accepts_kwargs or "deadline_remaining_seconds" in signature.parameters
                 ):
+                    assert child_deadline is not None
                     kwargs["deadline_remaining_seconds"] = child_deadline.remaining_seconds()
             except (TypeError, ValueError):
                 if at_most_once_supported:
                     kwargs["idempotency_key"] = idempotency_key
             result = handler(payload, **kwargs)
             if inspect.isawaitable(result):
-                result = await result
+                result = (await await_or_cancel(result, cancellation)
+                          if cancellation is not None else await result)
+            elif cancellation is not None:
+                await cancellation.checkpoint()
             if child_deadline is not None:
                 # A response that arrives after expiry is unusable even if the
                 # remote operation completed; journal recovery treats it as uncertain.
@@ -173,9 +189,14 @@ class JournalDispatcher:
                 )
             )
             return result
-        except asyncio.CancelledError:
+        except (asyncio.CancelledError, CancellationRequested) as exc:
             current = self.journal.states()[invocation_id]
             if current.state == InvocationState.DISPATCHING:
+                reason = (
+                    cancellation.cancellation.reason.value
+                    if cancellation is not None and cancellation.cancellation
+                    else getattr(getattr(exc, "reason", None), "value", "cancelled")
+                )
                 self.journal.append(
                     JournalEvent(
                         invocation_id,
@@ -184,6 +205,7 @@ class JournalDispatcher:
                         digest,
                         InvocationState.CANCELLED,
                         _now(),
+                        error=reason,
                     )
                 )
             raise

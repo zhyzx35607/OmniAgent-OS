@@ -12,7 +12,9 @@ EVENT_VERSION = 1
 SNAPSHOT_VERSION = 1
 KNOWN_KINDS = {"run.started", "run.completed", "run.failed", "run.cancelled",
                "run.budget_exhausted", "task.started",
-               "task.completed", "task.failed", "artifact.created"}
+               "task.completed", "task.failed", "task.cancelled", "task.late_result",
+               "artifact.created", "cancellation.drain_started",
+               "cancellation.drain_finished"}
 
 
 def canonical_json(value: Any) -> str:
@@ -130,7 +132,9 @@ class Projection:
                        "run.budget_exhausted": ("running", "cancelled"),
                        "task.started": ("pending", "running"),
                        "task.completed": ("running", "completed"),
-                       "task.failed": ("running", "failed")}
+                       "task.failed": ("running", "failed"),
+                       "task.cancelled": ("running", "cancelled"),
+                       "task.late_result": ("cancelled", "cancelled")}
         if event.kind.startswith("run."):
             expected, target = next_status[event.kind]
             if state.status != expected:
@@ -140,11 +144,20 @@ class Projection:
             state.status = target
             if event.kind in {"run.cancelled", "run.budget_exhausted"}:
                 state.outcome = {"kind": event.kind, **event.payload}
+        elif event.kind.startswith("cancellation."):
+            pass
         else:
+            assert isinstance(task_id, str) and task_id
             task = state.tasks.setdefault(task_id, TaskState(task_id))
             if event.kind.startswith("task."):
                 expected, target = next_status[event.kind]
-                if task.status != expected:
+                valid_cancel = event.kind == "task.cancelled" and task.status in {
+                    "pending", "running"
+                }
+                valid_retry = (event.kind == "task.started" and task.status == "failed"
+                               and isinstance(event.payload.get("attempt"), int)
+                               and event.payload["attempt"] > 1)
+                if task.status != expected and not valid_cancel and not valid_retry:
                     detail = f"task {task_id} transition {task.status} -> {target} is invalid"
                     self._diagnose("INVALID_TRANSITION", event, detail)
                     if task.status == "pending":
@@ -152,7 +165,7 @@ class Projection:
                     return False
                 task.status = target
                 task.updated_at = event.timestamp
-                if target == "failed":
+                if target in {"failed", "cancelled"}:
                     task.error = str(event.payload.get("error", ""))
             elif event.kind == "artifact.created":
                 artifact_id = event.payload.get("artifact_id")
