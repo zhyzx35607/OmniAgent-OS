@@ -55,6 +55,11 @@ def main() -> None:
     replay.add_argument("--store", default="omniagent.sqlite")
     dag_replay = sub.add_parser("dag-replay")
     dag_replay.add_argument("events", help="JSONL file containing a graph and task events")
+    scheduler = sub.add_parser("scheduler")
+    scheduler_sub = scheduler.add_subparsers(dest="scheduler_command", required=True)
+    scheduler_simulate = scheduler_sub.add_parser("simulate")
+    scheduler_simulate.add_argument("--spec", required=True)
+    scheduler_simulate.add_argument("--output")
     evaluate = sub.add_parser("eval")
     eval_sub = evaluate.add_subparsers(dest="eval_command", required=True)
     eval_run = eval_sub.add_parser("run")
@@ -167,6 +172,14 @@ def main() -> None:
         from .dag_execution.replay import replay_jsonl
 
         print(json.dumps(replay_jsonl(args.events), indent=2, sort_keys=True))
+    elif args.command == "scheduler":
+        from .scheduler import simulate_file
+
+        rendered = simulate_file(args.spec).canonical_json()
+        if args.output:
+            Path(args.output).write_text(rendered, encoding="utf-8")
+        else:
+            print(rendered, end="")
     elif args.command == "trace-merge":
         from .distributed_tracing import load_segments, merge_segments
 
