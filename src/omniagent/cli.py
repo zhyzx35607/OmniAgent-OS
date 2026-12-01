@@ -215,6 +215,14 @@ def main() -> None:
     broker_cli = sub.add_parser("sandbox-broker")
     broker_cli.add_argument("demo", choices=("demo",))
     broker_cli.add_argument("--workspace")
+    sandbox_policy = sub.add_parser("sandbox-policy")
+    sandbox_policy_sub = sandbox_policy.add_subparsers(dest="sandbox_policy_command", required=True)
+    for action in ("validate", "compile"):
+        command = sandbox_policy_sub.add_parser(action)
+        command.add_argument("file")
+    policy_evaluate = sandbox_policy_sub.add_parser("evaluate")
+    policy_evaluate.add_argument("file")
+    policy_evaluate.add_argument("request", help="JSON request file or - for stdin")
     args = parser.parse_args()
     if args.command == "run-state":
         from .run_state import Projection, load_jsonl
@@ -431,6 +439,32 @@ def main() -> None:
                 record = backend.execute(request, policy).to_dict()
                 record["scenario"] = label
                 print(json.dumps(record, sort_keys=True))
+    elif args.command == "sandbox-policy":
+        import sys
+
+        from .sandbox_policy import Policy, PolicyError, compile_policy, evaluate
+
+        try:
+            loaded = Policy.load(args.file)
+            if args.sandbox_policy_command == "validate":
+                result = {"valid": True, "version": loaded.version, "rules": len(loaded.rules)}
+            elif args.sandbox_policy_command == "compile":
+                result = compile_policy(loaded)
+            else:
+                source = sys.stdin if args.request == "-" else Path(args.request).open()
+                try:
+                    request = json.load(source)
+                finally:
+                    if source is not sys.stdin:
+                        source.close()
+                decision = evaluate(loaded, request)
+                result = decision.to_dict()
+            print(json.dumps(result, sort_keys=True, indent=2))
+            if args.sandbox_policy_command == "evaluate" and not result["allowed"]:
+                raise SystemExit(1)
+        except (PolicyError, json.JSONDecodeError, OSError) as exc:
+            print(json.dumps({"valid": False, "error": str(exc)}, sort_keys=True))
+            raise SystemExit(2) from exc
     elif args.command == "policy":
         from .policy import Policy, evaluate
 
