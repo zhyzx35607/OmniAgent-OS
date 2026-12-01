@@ -59,6 +59,8 @@ def main() -> None:
     scheduler_simulate = scheduler_sub.add_parser("simulate")
     scheduler_simulate.add_argument("--spec", required=True)
     scheduler_simulate.add_argument("--output")
+    runtime_budget = sub.add_parser("runtime-budget")
+    runtime_budget.add_argument("scenario", help="deterministic run-budget scenario JSON")
     run_state = sub.add_parser("run-state")
     run_state.add_argument("events", help="versioned event JSONL")
     run_state.add_argument("--snapshot", help="load or write a projection snapshot")
@@ -224,7 +226,11 @@ def main() -> None:
     policy_evaluate.add_argument("file")
     policy_evaluate.add_argument("request", help="JSON request file or - for stdin")
     args = parser.parse_args()
-    if args.command == "run-state":
+    if args.command == "runtime-budget":
+        from .runtime_budget.scenario import run_scenario_file
+
+        print(run_scenario_file(args.scenario), end="")
+    elif args.command == "run-state":
         from .run_state import Projection, load_jsonl
 
         projection = Projection()

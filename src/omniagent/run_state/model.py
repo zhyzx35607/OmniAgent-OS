@@ -10,7 +10,8 @@ from typing import Any
 
 EVENT_VERSION = 1
 SNAPSHOT_VERSION = 1
-KNOWN_KINDS = {"run.started", "run.completed", "run.failed", "task.started",
+KNOWN_KINDS = {"run.started", "run.completed", "run.failed", "run.cancelled",
+               "run.budget_exhausted", "task.started",
                "task.completed", "task.failed", "artifact.created"}
 
 
@@ -74,13 +75,14 @@ class RunState:
     updated_at: float | None = None
     last_order: tuple[float, int, str] | None = None
     seen: dict[str, str] = field(default_factory=dict)
+    outcome: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {"run_id": self.run_id, "status": self.status,
                 "tasks": {key: self.tasks[key].to_dict() for key in sorted(self.tasks)},
                 "artifacts": self.artifacts, "updated_at": self.updated_at,
                 "last_order": list(self.last_order) if self.last_order else None,
-                "seen": self.seen}
+                "seen": self.seen, "outcome": self.outcome}
 
 
 class Projection:
@@ -124,6 +126,8 @@ class Projection:
         next_status = {"run.started": ("pending", "running"),
                        "run.completed": ("running", "completed"),
                        "run.failed": ("running", "failed"),
+                       "run.cancelled": ("running", "cancelled"),
+                       "run.budget_exhausted": ("running", "cancelled"),
                        "task.started": ("pending", "running"),
                        "task.completed": ("running", "completed"),
                        "task.failed": ("running", "failed")}
@@ -134,6 +138,8 @@ class Projection:
                                f"run transition {state.status} -> {target} is invalid")
                 return False
             state.status = target
+            if event.kind in {"run.cancelled", "run.budget_exhausted"}:
+                state.outcome = {"kind": event.kind, **event.payload}
         else:
             task = state.tasks.setdefault(task_id, TaskState(task_id))
             if event.kind.startswith("task."):
@@ -195,7 +201,7 @@ class Projection:
         last = raw.get("last_order")
         state = RunState(raw["run_id"], raw["status"], tasks, list(raw["artifacts"]),
                          raw.get("updated_at"), tuple(last) if last else None,
-                         dict(raw.get("seen", {})))
+                         dict(raw.get("seen", {})), raw.get("outcome"))
         return cls(state)
 
 

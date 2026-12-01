@@ -43,3 +43,16 @@ def test_snapshot_integrity_is_checked():
     snapshot["state"]["status"] = "failed"
     with pytest.raises(ValueError, match="integrity"):
         Projection.from_snapshot(snapshot)
+
+
+def test_budget_exhaustion_is_a_terminal_attributed_lifecycle_outcome():
+    projection = Projection()
+    assert projection.apply(event("run.started", "1", 1))
+    assert projection.apply(event("run.budget_exhausted", "2", 2,
+                                  owner="agent-a", limit="model_tokens", requested=12,
+                                  remaining=4))
+    assert projection.state.status == "cancelled"
+    assert projection.state.outcome == {
+        "kind": "run.budget_exhausted", "owner": "agent-a", "limit": "model_tokens",
+        "requested": 12, "remaining": 4,
+    }
