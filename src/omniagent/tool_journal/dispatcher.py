@@ -11,6 +11,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from omniagent.deadline_runtime import DeadlineContext
+
 from .model import MAX_RESULT_BYTES, InvocationState, JournalEvent, payload_digest
 from .store import JsonlJournal
 
@@ -32,7 +34,16 @@ class JournalDispatcher:
         idempotency_key: str,
         invocation_id: str | None = None,
         at_most_once_supported: bool = False,
+        deadline: DeadlineContext | None = None,
+        transport_overhead_seconds: float = 0.0,
     ) -> Any:
+        # Reject stale work before journal state changes or invoking user code.
+        if deadline is not None:
+            child_deadline = deadline.child(transport_overhead_seconds=transport_overhead_seconds)
+            remaining = child_deadline.ensure_live()
+        else:
+            child_deadline = None
+            remaining = None
         digest = payload_digest(payload)
         existing = next(
             (
@@ -109,12 +120,31 @@ class JournalDispatcher:
                 )
             )
         try:
-            if at_most_once_supported:
-                result = handler(payload, idempotency_key=idempotency_key)
-            else:
-                result = handler(payload)
+            kwargs: dict[str, Any] = {}
+            if child_deadline is not None:
+                remaining = child_deadline.ensure_live()
+            try:
+                signature = inspect.signature(handler)
+                accepts_kwargs = any(
+                    parameter.kind == inspect.Parameter.VAR_KEYWORD
+                    for parameter in signature.parameters.values()
+                )
+                if at_most_once_supported:
+                    kwargs["idempotency_key"] = idempotency_key
+                if remaining is not None and (
+                    accepts_kwargs or "deadline_remaining_seconds" in signature.parameters
+                ):
+                    kwargs["deadline_remaining_seconds"] = remaining
+            except (TypeError, ValueError):
+                if at_most_once_supported:
+                    kwargs["idempotency_key"] = idempotency_key
+            result = handler(payload, **kwargs)
             if inspect.isawaitable(result):
                 result = await result
+            if child_deadline is not None:
+                # A response that arrives after expiry is unusable even if the
+                # remote operation completed; journal recovery treats it as uncertain.
+                child_deadline.ensure_live()
             try:
                 encoded_result = json.dumps(
                     result,

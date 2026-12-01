@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from omniagent.deadline_runtime import DeadlineContext, DeadlineExceeded
 from omniagent.tool_journal import JournalDispatcher, JsonlJournal
 from omniagent.tool_journal.model import InvocationState, JournalEvent, payload_digest
 
@@ -126,3 +127,55 @@ def test_replay_summary_is_deterministic_and_redacted(tmp_path, capsys):
     assert first == second
     assert "private-value" not in first
     assert JsonlJournal(path).recovery_plan()[0]["action"] == "manual_resolution"
+
+
+def test_deadline_rejects_before_dispatch_and_propagates_remaining_time(tmp_path):
+    journal = JsonlJournal(tmp_path / "deadline.jsonl")
+    dispatcher = JournalDispatcher(journal)
+    now = [10.0]
+    context = DeadlineContext.after(3.0, clock=lambda: now[0])
+    seen = []
+
+    def handler(payload, *, deadline_remaining_seconds):
+        seen.append(deadline_remaining_seconds)
+        return payload
+
+    assert (
+        asyncio.run(
+            dispatcher.invoke(
+                "tool",
+                {},
+                handler,
+                idempotency_key="ok",
+                deadline=context,
+                transport_overhead_seconds=1.0,
+            )
+        )
+        == {}
+    )
+    assert seen == [2.0]
+    now[0] = 13.0
+    with pytest.raises(DeadlineExceeded):
+        asyncio.run(
+            dispatcher.invoke("tool", {}, handler, idempotency_key="expired", deadline=context)
+        )
+    assert seen == [2.0]
+    assert "expired" not in [state.idempotency_key for state in journal.states().values()]
+
+
+def test_late_tool_response_is_rejected_and_left_uncertain(tmp_path):
+    journal = JsonlJournal(tmp_path / "late.jsonl")
+    dispatcher = JournalDispatcher(journal)
+    now = [0.0]
+    context = DeadlineContext.after(1.0, clock=lambda: now[0])
+
+    async def handler(payload):
+        now[0] = 1.0
+        return {"stale": True}
+
+    with pytest.raises(DeadlineExceeded):
+        asyncio.run(
+            dispatcher.invoke("tool", {}, handler, idempotency_key="late", deadline=context)
+        )
+    state = next(iter(journal.states().values()))
+    assert state.state == InvocationState.UNCERTAIN

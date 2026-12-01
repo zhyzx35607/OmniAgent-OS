@@ -5,7 +5,8 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from .protocol import Message, message
+from ..deadline_runtime import DeadlineContext, DeadlineExceeded
+from .protocol import Message, bounded_remaining_timeout_seconds, message
 
 
 def execute(spec: dict[str, Any]) -> Any:
@@ -24,10 +25,49 @@ def worker_main() -> None:
     if assignment.kind != "assignment":
         raise ValueError("worker expected assignment message")
     worker_id = assignment.worker_id or "worker"
+    remaining = assignment.payload.get("remaining_timeout_seconds")
+    deadline = None
+    if remaining is not None:
+        try:
+            deadline = DeadlineContext.after(bounded_remaining_timeout_seconds(remaining))
+            deadline.ensure_live()
+        except DeadlineExceeded:
+            print(
+                message(
+                    "result",
+                    assignment.task_id,
+                    assignment.idempotency_key,
+                    worker_id,
+                    error="deadline expired before dispatch",
+                    error_class="deadline_exceeded",
+                ).encode(),
+                flush=True,
+            )
+            return
     result = execute(assignment.payload["spec"])
+    if deadline is not None:
+        try:
+            deadline.ensure_live()
+        except DeadlineExceeded:
+            print(
+                message(
+                    "result",
+                    assignment.task_id,
+                    assignment.idempotency_key,
+                    worker_id,
+                    error="deadline exceeded before response",
+                    error_class="deadline_exceeded",
+                ).encode(),
+                flush=True,
+            )
+            return
     print(
         message(
-            "result", assignment.task_id, assignment.idempotency_key, worker_id, result=result,
+            "result",
+            assignment.task_id,
+            assignment.idempotency_key,
+            worker_id,
+            result=result,
             trace_context=assignment.payload.get("trace_context"),
         ).encode(),
         flush=True,
