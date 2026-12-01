@@ -46,13 +46,19 @@ class ToolSandbox:
 
     def execute(
         self, name: str, arguments: dict[str, Any], *, capabilities: set[str], timeout: float = 5.0,
-        run_id: str = "default", resources: ResourceRequest | None = None
+        run_id: str = "default", resources: ResourceRequest | None = None,
+        context: dict[str, str] | None = None,
     ) -> Any:
         if name not in self.tools:
             raise PolicyDenied(f"tool unavailable: {name}")
         tool = self.tools[name]
+        requested = resources or ResourceRequest(timeout=timeout)
+        if resources is not None and resources.timeout == 0:
+            requested = ResourceRequest(resources.cpu, resources.memory_mb, timeout)
+        timeout = min(timeout, requested.timeout)
+        requested = ResourceRequest(requested.cpu, requested.memory_mb, timeout)
         decision = (evaluate(self.policy, tool=name, capabilities=capabilities, run_id=run_id,
-                             resources=resources)
+                             resources=requested, context=context)
                     if self.policy else None)
         permitted = (decision.allowed if decision else tool.capability in capabilities and not (
             name in self.rules and tool.capability not in self.rules[name]

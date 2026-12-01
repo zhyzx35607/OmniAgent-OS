@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -44,6 +45,7 @@ class PolicyRule:
     reason: str = ""
     filesystem: tuple[FilesystemCapability, ...] = ()
     network: tuple[NetworkCapability, ...] = ()
+    context: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -62,7 +64,7 @@ class Policy:
         for raw in data["rules"]:
             if not isinstance(raw, dict) or set(raw) - {
                 "effect", "tools", "capabilities", "run_id", "resources", "reason",
-                "filesystem", "network",
+                "filesystem", "network", "context",
             }:
                 raise ValueError("invalid rule fields")
             effect = raw.get("effect")
@@ -70,17 +72,23 @@ class Policy:
                 raise ValueError("effect must be allow, deny, or grant")
             tools, caps = raw.get("tools", ["*"]), raw.get("capabilities", [])
             resources = raw.get("resources", {})
+            context = raw.get("context", {})
             if (not isinstance(tools, list) or not all(isinstance(x, str) for x in tools)
                     or not isinstance(caps, list) or not all(isinstance(x, str) for x in caps)
-                    or not isinstance(resources, dict)):
+                    or not isinstance(resources, dict) or not isinstance(context, dict)
+                    or not all(isinstance(k, str) and isinstance(v, str)
+                               for k, v in context.items())):
                 raise ValueError("tools, capabilities, and resources have invalid types")
-            if any(not isinstance(v, (int, float)) or isinstance(v, bool) or v < 0
-                   for v in resources.values()):
-                raise ValueError("resource limits must be nonnegative numbers")
+            if any(key not in ("cpu", "memory_mb", "timeout") for key in resources):
+                raise ValueError("unknown resource limit")
+            if any(not isinstance(v, (int, float)) or isinstance(v, bool)
+                   or not math.isfinite(v) or v < 0 for v in resources.values()):
+                raise ValueError("resource limits must be finite nonnegative numbers")
             filesystem = _filesystem(raw.get("filesystem", []))
             network = _network(raw.get("network", []))
             rules.append(PolicyRule(effect, tuple(tools), tuple(caps), raw.get("run_id"),
-                                    resources, str(raw.get("reason", "")), filesystem, network))
+                                    resources, str(raw.get("reason", "")), filesystem, network,
+                                    context))
         if len(rules) > max_rules:
             raise ValueError("policy exceeds max_rules")
         return cls(tuple(rules), max_rules)
@@ -164,16 +172,25 @@ def evaluate(
     max_evaluations: int = 1000,
     filesystem: tuple[FilesystemCapability, ...] = (),
     network: tuple[NetworkCapability, ...] = (),
+    context: dict[str, str] | None = None,
 ) -> Decision:
     """Scan at most ``max_evaluations`` rules in order; unmatched requests are denied."""
     if max_evaluations < 0:
         raise ValueError("max_evaluations must be nonnegative")
     resources = resources or ResourceRequest()
+    context = context or {}
+    requested = asdict(resources)
+    if any(not isinstance(value, (int, float)) or isinstance(value, bool)
+           or not math.isfinite(value) or value < 0 for value in requested.values()):
+        raise ValueError("resource requests must be finite nonnegative numbers")
     trace = []
     for index, rule in enumerate(policy.rules[:max_evaluations]):
         if tool not in rule.tools and "*" not in rule.tools:
             continue
         if rule.run_id is not None and rule.run_id != run_id:
+            continue
+        if rule.context and any(context.get(key) != value for key, value in rule.context.items()):
+            trace.append(f"rule {index}: run context mismatch")
             continue
         if rule.capabilities and not set(rule.capabilities).issubset(capabilities):
             trace.append(f"rule {index}: missing required capabilities")
@@ -181,11 +198,12 @@ def evaluate(
         if not _capabilities_match(rule, filesystem, network):
             trace.append(f"rule {index}: missing typed capabilities")
             continue
-        requested = asdict(resources)
         exceeded = [key for key, limit in rule.resources.items()
                     if key in requested and requested[key] > limit]
         if exceeded:
-            trace.append(f"rule {index}: resource limit exceeded: {','.join(sorted(exceeded))}")
+            detail = ",".join(f"{key} requested={requested[key]} limit={rule.resources[key]}"
+                               for key in sorted(exceeded))
+            trace.append(f"rule {index}: resource limit exceeded: {detail}")
             continue
         allowed = rule.effect in ("allow", "grant")
         trace.append(f"rule {index}: {rule.effect}" + (f" ({rule.reason})" if rule.reason else ""))
@@ -193,4 +211,7 @@ def evaluate(
                         tuple(trace))
     if len(policy.rules) > max_evaluations:
         trace.append("evaluation bound reached")
-    return Decision(False, "deny", None, "no matching allow rule", tuple(trace))
+    reason = "no matching allow rule"
+    if trace and trace[-1].startswith("rule "):
+        reason = trace[-1]
+    return Decision(False, "deny", None, reason, tuple(trace))
