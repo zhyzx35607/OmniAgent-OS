@@ -1,13 +1,22 @@
 import json
+from pathlib import Path
 
 import pytest
 
 from omniagent.policy_replay import (
     DecisionRecord,
     PolicySnapshot,
-    replay,
+    RecordedPolicy,
+    ReplayError,
+    ThresholdRoutePolicy,
+    compare,
     replay_diff,
     stable_json,
+)
+from omniagent.policy_replay import load_jsonl as load_events
+from omniagent.policy_replay import replay_events as replay_events
+from omniagent.policy_replay import (
+    replay_records as replay,
 )
 
 
@@ -63,3 +72,47 @@ def test_malformed_record_and_version_mismatch_fail_closed():
         replay([record()], snapshot("v2", [{"effect": "allow"}]))
     with pytest.raises(ValueError, match="reason must be a string"):
         snapshot("v1", [{"effect": "allow", "reason": 4}])
+
+FIXTURE = Path(__file__).parents[1] / "examples/policy-replay.jsonl"
+
+
+def test_replay_and_candidate_comparison_are_deterministic():
+    events = load_events(FIXTURE)
+    reports = [json.dumps(replay_events(events, RecordedPolicy()), sort_keys=True)
+               for _ in range(2)]
+    assert reports[0] == reports[1]
+    comparison = compare(events, RecordedPolicy(), ThresholdRoutePolicy(6))
+    assert comparison["first_divergence"]["decision_id"] == "route-002"
+    assert comparison["first_divergence"]["fields"][0]["field"] == "decision.target"
+
+
+def test_schema_version_and_duplicate_ids_have_explicit_errors():
+    events = load_events(FIXTURE)
+    events[0]["schema_version"] = 99
+    with pytest.raises(ReplayError, match="unsupported replay schema_version"):
+        replay_events(events, RecordedPolicy())
+
+    events = load_events(FIXTURE)
+    events[2]["decision_id"] = events[1]["decision_id"]
+    with pytest.raises(ReplayError, match="duplicate decision_id"):
+        replay_events(events, RecordedPolicy())
+
+
+def test_first_divergence_attributes_state_and_config(tmp_path):
+    events = load_events(FIXTURE)
+    events[2]["state"]["load"] = 3
+    path = tmp_path / "bounded.jsonl"
+    path.write_text("\n".join(json.dumps(event) for event in events), encoding="utf-8")
+    assert load_events(path) == events
+
+    class Changed:
+        policy_id = "changed"
+
+        def decide(self, kind, state, config):
+            return {"target": "safe"}
+
+    report = replay_events(events, Changed())
+    assert report["first_divergence"]["decision_id"] == "route-001"
+    assert report["first_divergence"]["state_id"] == "state-001"
+    assert report["first_divergence"]["config_id"] == "router-v1"
+

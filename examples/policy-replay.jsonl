@@ -1,0 +1,3 @@
+{"type":"header","schema_version":1,"replay_id":"routing-regression-001","config":{"config_id":"router-v1","route":{"threshold":10,"preferred":"fast","fallback":"safe"}}}
+{"type":"decision","decision_id":"route-001","kind":"route","state":{"state_id":"state-001","load":4,"recorded_decision":{"target":"fast"}},"expected":{"target":"fast"}}
+{"type":"decision","decision_id":"route-002","kind":"route","state":{"state_id":"state-002","load":8,"recorded_decision":{"target":"safe"}},"expected":{"target":"safe"}}
