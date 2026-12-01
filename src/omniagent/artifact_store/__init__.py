@@ -6,7 +6,9 @@ from .store import (
     ArtifactStoreError,
     FileArtifactStore,
     IntegrityError,
+    QuotaExceededError,
     SizeLimitError,
+    UnauthorizedArtifactError,
 )
 
 __all__ = [
@@ -15,5 +17,7 @@ __all__ = [
     "ArtifactStoreError",
     "FileArtifactStore",
     "IntegrityError",
+    "QuotaExceededError",
     "SizeLimitError",
+    "UnauthorizedArtifactError",
 ]

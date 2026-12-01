@@ -7,6 +7,7 @@ import json
 import os
 import re
 import tempfile
+import threading
 import time
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
@@ -31,6 +32,14 @@ class SizeLimitError(ArtifactStoreError):
     """The configured artifact size bound was exceeded."""
 
 
+class QuotaExceededError(SizeLimitError):
+    """The run-scoped storage quota would be exceeded."""
+
+
+class UnauthorizedArtifactError(ArtifactStoreError):
+    """The caller is not authorized to resolve the requested run artifact."""
+
+
 @dataclass(frozen=True)
 class ArtifactRef:
     """Portable versioned reference to an immutable artifact blob."""
@@ -39,6 +48,7 @@ class ArtifactRef:
     size: int
     media_type: str
     producer_run: str
+    run_scope: str
     provenance: Mapping[str, Any]
     schema_version: int = SCHEMA_VERSION
 
@@ -53,6 +63,8 @@ class ArtifactRef:
             raise ValueError("invalid media type")
         if not isinstance(self.producer_run, str) or not self.producer_run:
             raise ValueError("producer run is required")
+        if not isinstance(self.run_scope, str) or not self.run_scope:
+            raise ValueError("run scope is required")
         if not isinstance(self.provenance, Mapping):
             raise ValueError("provenance must be an object")
         try:
@@ -67,27 +79,36 @@ class ArtifactRef:
             "size": self.size,
             "media_type": self.media_type,
             "producer_run": self.producer_run,
+            "run_scope": self.run_scope,
             "provenance": dict(self.provenance),
         }
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> ArtifactRef:
         required = {"schema_version", "digest", "size", "media_type", "producer_run", "provenance"}
-        if not isinstance(value, Mapping) or set(value) != required:
+        allowed = required | {"run_scope"}
+        if not isinstance(value, Mapping) or set(value) not in (required, allowed):
             raise ValueError("invalid artifact reference fields")
-        return cls(**value)
+        data = dict(value)
+        data.setdefault("run_scope", data["producer_run"])
+        return cls(**data)
 
 
 class FileArtifactStore:
     """Filesystem blob store with streaming verification and atomic publication."""
 
-    def __init__(self, root: str | Path, *, max_artifact_bytes: int = 1 << 30) -> None:
-        if max_artifact_bytes < 0:
+    def __init__(self, root: str | Path, *, max_artifact_bytes: int = 1 << 30,
+                 max_run_bytes: int = 1 << 34) -> None:
+        if max_artifact_bytes < 0 or max_run_bytes < 0:
             raise ValueError("max_artifact_bytes must be non-negative")
         self.root = Path(root)
         self.objects = self.root / "objects"
         self.objects.mkdir(parents=True, exist_ok=True)
         self.max_artifact_bytes = max_artifact_bytes
+        self.max_run_bytes = max_run_bytes
+        self._quota_lock = threading.RLock()
+        self._run_usage: dict[str, int] = {}
+        self._run_digests: dict[str, set[str]] = {}
 
     def _path(self, digest: str) -> Path:
         if not _DIGEST_RE.fullmatch(digest):
@@ -103,6 +124,7 @@ class FileArtifactStore:
         producer_run: str,
         provenance: Mapping[str, Any],
         max_bytes: int | None = None,
+        run_scope: str | None = None,
     ) -> ArtifactRef:
         """Write a binary stream to a temporary file, then atomically install by digest."""
         limit = (
@@ -113,7 +135,8 @@ class FileArtifactStore:
         if limit < 0:
             raise ValueError("max_bytes must be non-negative")
         # Reject bad reference metadata before consuming input or leaving an unreferenced blob.
-        ArtifactRef("sha256:" + "0" * 64, 0, media_type, producer_run, provenance)
+        scope = run_scope or producer_run
+        ArtifactRef("sha256:" + "0" * 64, 0, media_type, producer_run, scope, provenance)
         fd, temporary = tempfile.mkstemp(dir=self.root, prefix=".artifact-")
         digest = hashlib.sha256()
         size = 0
@@ -133,19 +156,49 @@ class FileArtifactStore:
             digest_id = "sha256:" + digest.hexdigest()
             target = self._path(digest_id)
             target.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                os.link(temporary, target)
-            except FileExistsError:
-                self._verify_file(target, digest_id, size)
-            _fsync_dir(target.parent)
-            return ArtifactRef(digest_id, size, media_type, producer_run, dict(provenance))
+            with self._quota_lock:
+                prior_usage = self._run_usage.get(scope, 0)
+                run_digests = self._run_digests.setdefault(scope, set())
+                # Rebuild this run's accounting from its durable reference manifest.
+                manifest = self.root / "runs" / hashlib.sha256(scope.encode()).hexdigest()
+                manifest.parent.mkdir(parents=True, exist_ok=True)
+                if not run_digests and manifest.exists():
+                    run_digests.update(manifest.read_text().splitlines())
+                    prior_usage = sum(self._path(item).stat().st_size for item in run_digests)
+                    self._run_usage[scope] = prior_usage
+                already_recorded = digest_id in run_digests
+                charge = 0 if already_recorded else size
+                if prior_usage + charge > self.max_run_bytes:
+                    raise QuotaExceededError("run artifact quota exceeded")
+                try:
+                    os.link(temporary, target)
+                except FileExistsError:
+                    self._verify_file(target, digest_id, size)
+                _fsync_dir(target.parent)
+                if not already_recorded:
+                    run_digests.add(digest_id)
+                    self._run_usage[scope] = prior_usage + size
+                    temporary_manifest = manifest.with_name(manifest.name + ".tmp")
+                    manifest_text = "".join(item + "\n" for item in sorted(run_digests))
+                    temporary_manifest.write_text(manifest_text)
+                    with temporary_manifest.open("rb") as manifest_stream:
+                        os.fsync(manifest_stream.fileno())
+                    os.replace(temporary_manifest, manifest)
+                    _fsync_dir(manifest.parent)
+            return ArtifactRef(digest_id, size, media_type, producer_run, scope, dict(provenance))
         finally:
             Path(temporary).unlink(missing_ok=True)
 
-    def open(self, reference: ArtifactRef, *, chunk_size: int = _CHUNK_SIZE) -> Iterator[bytes]:
+    def open(self, reference: ArtifactRef, *, chunk_size: int = _CHUNK_SIZE,
+             authorized_runs: Iterable[str] | None = None) -> Iterator[bytes]:
         """Yield bytes while checking length and digest when the iterator is exhausted."""
         if chunk_size < 1:
             raise ValueError("chunk_size must be positive")
+        if authorized_runs is not None and reference.run_scope not in set(authorized_runs):
+            raise UnauthorizedArtifactError("artifact run scope is not authorized")
+        manifest = self.root / "runs" / hashlib.sha256(reference.run_scope.encode()).hexdigest()
+        if manifest.exists() and reference.digest not in manifest.read_text().splitlines():
+            raise UnauthorizedArtifactError("artifact is not registered in its run scope")
         path = self._path(reference.digest)
         digest = hashlib.sha256()
         size = 0
@@ -176,6 +229,18 @@ class FileArtifactStore:
             if path.is_file()
         }
         return ["sha256:" + value for value in sorted(present - referenced)]
+
+    def audit(self) -> list[dict[str, Any]]:
+        """Verify every stored object and return deterministic JSON-compatible records."""
+        records = []
+        for path in sorted(self.objects.glob("[0-9a-f][0-9a-f]/*")):
+            if not path.is_file():
+                continue
+            digest_id = "sha256:" + path.parent.name + path.name
+            size = path.stat().st_size
+            self._verify_file(path, digest_id, size)
+            records.append({"digest": digest_id, "size": size, "status": "ok"})
+        return records
 
     def _verify_file(self, path: Path, expected_digest: str, expected_size: int) -> None:
         digest = hashlib.sha256()

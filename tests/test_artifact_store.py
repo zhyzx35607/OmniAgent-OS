@@ -11,7 +11,9 @@ from omniagent.artifact_store import (
     ArtifactRunContext,
     FileArtifactStore,
     IntegrityError,
+    QuotaExceededError,
     SizeLimitError,
+    UnauthorizedArtifactError,
 )
 
 
@@ -76,3 +78,33 @@ def test_competing_writers_publish_one_valid_blob_and_orphan_scan(tmp_path):
         io.BytesIO(b"other"), media_type="text/plain", producer_run="r", provenance={}
     )
     assert store.inspect_orphans(references[:1]) == [another.digest]
+
+
+def test_quota_persists_across_reopen_and_authorization_is_run_scoped(tmp_path):
+    store = FileArtifactStore(tmp_path, max_artifact_bytes=20, max_run_bytes=5)
+    reference = store.publish(
+        io.BytesIO(b"12345"), media_type="text/plain", producer_run="r", provenance={},
+    )
+    with pytest.raises(QuotaExceededError):
+        store.publish(io.BytesIO(b"x"), media_type="text/plain", producer_run="r", provenance={})
+    reopened = FileArtifactStore(tmp_path, max_artifact_bytes=20, max_run_bytes=5)
+    with pytest.raises(QuotaExceededError):
+        reopened.publish(
+            io.BytesIO(b"x"), media_type="text/plain", producer_run="r", provenance={},
+        )
+    with pytest.raises(UnauthorizedArtifactError):
+        b"".join(reopened.open(reference, authorized_runs=["other"]))
+    assert b"".join(reopened.open(reference, authorized_runs=["r"])) == b"12345"
+
+
+def test_interrupted_stream_leaves_no_published_object_or_temp_file(tmp_path):
+    store = FileArtifactStore(tmp_path)
+
+    def broken_stream():
+        yield b"partial"
+        raise OSError("stream interrupted")
+
+    with pytest.raises(OSError, match="interrupted"):
+        store.publish(broken_stream(), media_type="text/plain", producer_run="r", provenance={})
+    assert list(store.objects.glob("**/*")) == []
+    assert list(tmp_path.glob(".artifact-*")) == []

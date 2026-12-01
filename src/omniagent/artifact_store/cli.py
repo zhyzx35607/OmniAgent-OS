@@ -1,0 +1,60 @@
+"""Deterministic JSONL interface for local artifact exchange."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+from .store import ArtifactRef, FileArtifactStore
+
+
+def _json_line(value: Any) -> None:
+    print(json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="omniagent-artifacts")
+    parser.add_argument("--store", required=True)
+    commands = parser.add_subparsers(dest="command", required=True)
+    put = commands.add_parser("put")
+    put.add_argument("--media-type", required=True)
+    put.add_argument("--producer-run", required=True)
+    put.add_argument("--run-scope")
+    put.add_argument("--provenance", default="{}")
+    get = commands.add_parser("get")
+    get.add_argument("--reference", required=True)
+    get.add_argument("--output", required=True)
+    get.add_argument("--authorize-run", action="append")
+    resolve = commands.add_parser("resolve")
+    resolve.add_argument("--reference", required=True)
+    commands.add_parser("audit")
+    args = parser.parse_args(argv)
+    store = FileArtifactStore(args.store)
+
+    if args.command == "put":
+        provenance = json.loads(args.provenance)
+        reference = store.publish(
+            sys.stdin.buffer, media_type=args.media_type, producer_run=args.producer_run,
+            provenance=provenance, run_scope=args.run_scope,
+        )
+        _json_line({"ok": True, "reference": reference.to_dict()})
+    elif args.command == "resolve":
+        reference = ArtifactRef.from_dict(json.loads(Path(args.reference).read_text()))
+        _json_line({"ok": True, "reference": reference.to_dict()})
+    elif args.command == "get":
+        reference = ArtifactRef.from_dict(json.loads(Path(args.reference).read_text()))
+        with Path(args.output).open("wb") as output:
+            for chunk in store.open(reference, authorized_runs=args.authorize_run):
+                output.write(chunk)
+        _json_line({"ok": True, "digest": reference.digest, "size": reference.size,
+                    "output": args.output})
+    else:
+        _json_line({"ok": True, "artifacts": store.audit()})
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
