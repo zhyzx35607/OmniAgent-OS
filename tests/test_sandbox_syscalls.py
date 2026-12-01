@@ -5,7 +5,7 @@ import sys
 
 import pytest
 
-from omniagent.sandbox_syscalls import Request, SyscallPolicy, evaluate
+from omniagent.sandbox_syscalls import DecisionLedger, Request, SyscallPolicy, evaluate
 
 
 def test_path_traversal_and_deny_precedence():
@@ -77,6 +77,35 @@ def test_policy_and_request_reject_oversized_or_malformed_documents():
         SyscallPolicy.loads(b" " * (1_048_577))
     with pytest.raises(ValueError):
         Request.from_dict({"version": 2, "run_id": "r", "operation": "read", "path": "/tmp/x"})
+
+
+def test_ledger_appends_redacted_records_with_stable_run_correlation():
+    request = Request.from_dict(
+        {
+            "version": 1,
+            "run_id": "audit-run",
+            "operation": "spawn",
+            "arguments": ["private-value"],
+        }
+    )
+    decision = evaluate(SyscallPolicy.from_dict({"version": 1}), request)
+    ledger = DecisionLedger("audit-run")
+    record = ledger.append(request, decision)
+    assert record.sequence == 1
+    assert ledger.records == (record,)
+    assert record.to_dict()["redacted"] == {
+        "arguments": "<redacted>",
+        "count": 1,
+        "bytes": len("private-value"),
+    }
+    with pytest.raises(ValueError, match="run_id mismatch"):
+        ledger.append(
+            Request.from_dict({"version": 1, "run_id": "other-run", "operation": "spawn"}),
+            evaluate(
+                SyscallPolicy.from_dict({"version": 1}),
+                Request.from_dict({"version": 1, "run_id": "other-run", "operation": "spawn"}),
+            ),
+        )
 
 
 def test_cli_rejects_policy_and_requests_both_using_stdin():

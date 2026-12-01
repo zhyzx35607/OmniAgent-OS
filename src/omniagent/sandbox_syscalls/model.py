@@ -51,7 +51,13 @@ class Request:
             value.get("run_id"),
             value.get("operation"),
         )
-        if version != VERSION or not isinstance(run_id, str) or not _RUN_ID.fullmatch(run_id):
+        if (
+            not isinstance(version, int)
+            or isinstance(version, bool)
+            or version != VERSION
+            or not isinstance(run_id, str)
+            or not _RUN_ID.fullmatch(run_id)
+        ):
             raise ValueError("unsupported version or invalid run_id")
         if operation not in ("read", "write", "execute", "spawn", "signal", "wait"):
             raise ValueError("unsupported syscall operation")
@@ -121,7 +127,11 @@ class SyscallPolicy:
             "max_rules",
         }:
             raise ValueError("invalid policy fields")
-        if value.get("version") != VERSION:
+        if (
+            not isinstance(value.get("version"), int)
+            or isinstance(value.get("version"), bool)
+            or value.get("version") != VERSION
+        ):
             raise ValueError("unsupported policy version")
         fs, process, limits = (
             value.get("filesystem", []),
@@ -154,7 +164,7 @@ class SyscallPolicy:
             if (
                 not isinstance(path, str)
                 or not path.startswith("/")
-                or ".." in PurePosixPath(path).parts
+                or _canonical_path(path) != path
             ):
                 raise ValueError("filesystem rule path must be absolute and traversal-free")
             if access not in ("read", "write") or effect not in (
@@ -329,3 +339,38 @@ class DecisionRecord:
                 "bytes": self.argument_bytes,
             },
         }
+
+
+class DecisionLedger:
+    """In-memory append-only decision history scoped to one stable run ID."""
+
+    def __init__(self, run_id: str) -> None:
+        if not isinstance(run_id, str) or not _RUN_ID.fullmatch(run_id):
+            raise ValueError("invalid run_id")
+        self.run_id = run_id
+        self._records: list[DecisionRecord] = []
+
+    def append(self, request: Request, decision: Decision) -> DecisionRecord:
+        if request.run_id != self.run_id or decision.run_id != self.run_id:
+            raise ValueError("ledger run_id mismatch")
+        if (
+            decision.request_digest
+            != hashlib.sha256(
+                json.dumps(
+                    request.to_dict(), sort_keys=True, separators=(",", ":"), ensure_ascii=False
+                ).encode("utf-8")
+            ).hexdigest()
+        ):
+            raise ValueError("decision does not correspond to request")
+        record = DecisionRecord(
+            sequence=len(self._records) + 1,
+            decision=decision,
+            argument_count=len(request.arguments),
+            argument_bytes=sum(len(arg.encode("utf-8")) for arg in request.arguments),
+        )
+        self._records.append(record)
+        return record
+
+    @property
+    def records(self) -> tuple[DecisionRecord, ...]:
+        return tuple(self._records)

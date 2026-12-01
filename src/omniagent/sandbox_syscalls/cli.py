@@ -6,7 +6,7 @@ import argparse
 import json
 import sys
 
-from .model import MAX_DOCUMENT_BYTES, DecisionRecord, Request, SyscallPolicy, evaluate
+from .model import MAX_DOCUMENT_BYTES, DecisionLedger, Request, SyscallPolicy, evaluate
 
 
 def main() -> None:
@@ -27,20 +27,19 @@ def main() -> None:
     else:
         source = open(args.input, "rb")
     try:
-        sequence = 0
+        ledgers: dict[str, DecisionLedger] = {}
         while True:
             line = source.readline(MAX_DOCUMENT_BYTES + 1)
             if not line:
                 break
-            sequence += 1
             if len(line) > MAX_DOCUMENT_BYTES:
                 raise ValueError("fixture line exceeds size limit")
             if not line.strip():
                 continue
             item = Request.from_dict(json.loads(line))
+            ledger = ledgers.setdefault(item.run_id, DecisionLedger(item.run_id))
             decision = evaluate(policy, item)
-            args_bytes = sum(len(arg.encode("utf-8")) for arg in item.arguments)
-            record = DecisionRecord(sequence, decision, len(item.arguments), args_bytes)
+            record = ledger.append(item, decision)
             print(json.dumps(record.to_dict(), sort_keys=True, separators=(",", ":")))
     finally:
         if source is not sys.stdin.buffer:
