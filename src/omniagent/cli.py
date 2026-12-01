@@ -101,7 +101,8 @@ def main() -> None:
     demo.add_argument("--store")
     demo.add_argument("--seed", type=int, default=0)
     lease_replay = distributed_sub.add_parser("replay")
-    lease_replay.add_argument("events", help="versioned worker-event JSONL file")
+    lease_replay.add_argument("events", nargs="?", help="versioned worker-event JSONL file")
+    lease_replay.add_argument("--store", help="replay the coordinator SQLite event log")
     execution = sub.add_parser("execution")
     execution_sub = execution.add_subparsers(dest="execution_command", required=True)
     execution_sub.add_parser("replay")
@@ -527,9 +528,18 @@ def main() -> None:
             print(rendered, end="")
     elif args.command == "distributed":
         if args.distributed_command == "replay":
-            from .distributed.replay import replay_jsonl
+            if args.store:
+                from .distributed import Coordinator
 
-            print(json.dumps(replay_jsonl(args.events), indent=2, sort_keys=True))
+                coordinator = Coordinator(args.store)
+                print(json.dumps({"events": coordinator.events(), "tasks": coordinator.state},
+                                 indent=2, sort_keys=True))
+            else:
+                if not args.events:
+                    parser.error("distributed replay requires events or --store")
+                from .distributed.replay import replay_jsonl
+
+                print(json.dumps(replay_jsonl(args.events), indent=2, sort_keys=True))
         else:
             from .distributed.demo import run_demo
 

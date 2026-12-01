@@ -1,5 +1,7 @@
 import json
+import sys
 
+from omniagent.cli import main
 from omniagent.distributed import Coordinator, Message
 from omniagent.distributed.demo import run_demo
 from omniagent.distributed.protocol import message
@@ -84,3 +86,32 @@ def test_fencing_capabilities_and_dependencies_survive_recovery(tmp_path):
                           now=5, fence=2)
     dependent = resumed.claim("worker", now=6)
     assert dependent and dependent["task_id"] == "second"
+
+
+def test_versioned_event_log_replays_through_cli_and_rejects_stale_fence(
+    tmp_path, capsys, monkeypatch
+):
+    store = tmp_path / "versioned.sqlite"
+    coordinator = Coordinator(store, lease_seconds=2)
+    key = coordinator.submit("task", {"operation": "add"})
+    old_claim = coordinator.claim("worker-a", now=10)
+    assert old_claim and coordinator.heartbeat("task", "worker-a", now=11,
+                                               fence=old_claim["fence"])
+    new_claim = coordinator.claim("worker-b", now=14)
+    assert new_claim and new_claim["fence"] == old_claim["fence"] + 1
+    assert not coordinator.commit("task", key, "worker-a", 41, now=14,
+                                  fence=old_claim["fence"])
+    assert coordinator.commit("task", key, "worker-b", 42, now=15,
+                              fence=new_claim["fence"])
+    assert all(event["payload"]["version"] == 1 for event in coordinator.events())
+
+    monkeypatch.setattr(sys, "argv", ["omniagent", "distributed", "replay", "--store",
+                                       str(store)])
+    main()
+    replayed = json.loads(capsys.readouterr().out)
+    assert replayed["tasks"]["task"]["result"] == 42
+    assert replayed["tasks"]["task"]["fence"] == new_claim["fence"]
+    assert [event["kind"] for event in replayed["events"]] == [
+        "task.submitted", "task.assigned", "worker.heartbeat", "lease.expired",
+        "task.assigned", "task.result_committed",
+    ]

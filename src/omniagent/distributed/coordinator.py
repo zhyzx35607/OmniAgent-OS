@@ -6,7 +6,7 @@ import hashlib
 import json
 import sqlite3
 import time
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +16,31 @@ class Worker:
     worker_id: str
     capabilities: frozenset[str]
     metadata: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class TaskClaim:
+    task_id: str
+    worker_id: str
+    fence: int
+    attempt: int
+    expires_at: float
+    schema_version: int = 1
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class Lease:
+    task_id: str
+    worker_id: str
+    fence: int
+    expires_at: float
+    schema_version: int = 1
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
 
 
 class Coordinator:
@@ -44,15 +69,17 @@ class Coordinator:
         db.execute("PRAGMA busy_timeout=30000")
         return db
 
-    def _append(self, task_id: str, kind: str, payload: dict[str, Any]) -> None:
+    def _append(self, task_id: str, kind: str, payload: dict[str, Any],
+                timestamp: float | None = None) -> None:
         with self._connect() as db:
             db.execute(
                 "INSERT INTO events(task_id, kind, timestamp, payload) VALUES (?, ?, ?, ?)",
                 (
                     task_id,
                     kind,
-                    time.time(),
-                    json.dumps(payload, sort_keys=True, separators=(",", ":")),
+                    time.time() if timestamp is None else timestamp,
+                    json.dumps({"version": 1, **payload}, sort_keys=True,
+                               separators=(",", ":")),
                 ),
             )
 
@@ -77,6 +104,8 @@ class Coordinator:
         for event in self.events():
             task = state.setdefault(event["task_id"], {})
             kind, payload = event["kind"], event["payload"]
+            if payload.get("version") != 1:
+                raise ValueError(f"unsupported event version for {kind}")
             if kind == "task.submitted":
                 task.update(
                     spec=payload["spec"],
@@ -88,23 +117,55 @@ class Coordinator:
                     attempts=0,
                 )
             elif kind == "task.assigned":
+                fence = payload.get("fence")
+                attempt = payload.get("attempt")
+                claim, lease = payload.get("task_claim"), payload.get("lease")
+                if (task.get("status") != "pending" or not isinstance(fence, int)
+                        or fence <= task.get("fence", 0)
+                        or attempt != task.get("attempts", 0) + 1
+                        or event["timestamp"] >= payload["lease_until"]
+                        or not isinstance(claim, dict) or not isinstance(lease, dict)
+                        or claim.get("schema_version") != 1
+                        or lease.get("schema_version") != 1
+                        or claim.get("fence") != fence or lease.get("fence") != fence
+                        or claim.get("worker_id") != payload["worker_id"]
+                        or lease.get("worker_id") != payload["worker_id"]
+                        or claim.get("task_id") != event["task_id"]
+                        or lease.get("task_id") != event["task_id"]
+                        or claim.get("expires_at") != payload["lease_until"]
+                        or lease.get("expires_at") != payload["lease_until"]):
+                    raise ValueError("invalid task claim event")
                 task.update(
                     status="leased",
                     worker_id=payload["worker_id"],
                     lease_until=payload["lease_until"],
                     attempts=payload["attempt"],
-                    fence=payload.get("fence", payload["attempt"]),
+                    fence=fence,
                 )
             elif kind == "worker.heartbeat":
                 if (task.get("status") == "leased"
                         and task.get("worker_id") == payload["worker_id"]
-                        and task.get("fence") == payload.get("fence")):
+                        and task.get("fence") == payload.get("fence")
+                        and event["timestamp"] < task["lease_until"]
+                        and payload["lease_until"] > task["lease_until"]):
                     task["lease_until"] = payload["lease_until"]
+                else:
+                    raise ValueError("invalid lease renewal event")
             elif kind == "lease.expired":
+                if (task.get("status") != "leased"
+                        or task.get("fence") != payload.get("fence")
+                        or event["timestamp"] < task["lease_until"]):
+                    raise ValueError("invalid lease expiry event")
                 task.update(status="pending", worker_id=None, lease_until=None)
             elif kind == "task.cancelled":
                 task.update(status="cancelled", worker_id=None, lease_until=None)
             elif kind == "task.result_committed":
+                if (task.get("status") != "leased"
+                        or task.get("worker_id") != payload.get("worker_id")
+                        or task.get("fence") != payload.get("fence")
+                        or task.get("idempotency_key") != payload.get("idempotency_key")
+                        or event["timestamp"] >= task["lease_until"]):
+                    raise ValueError("invalid result commit event")
                 task.update(
                     status="completed",
                     result=payload["result"],
@@ -181,7 +242,8 @@ class Coordinator:
                 self._append(
                     task_id,
                     "lease.expired",
-                    {"worker_id": task["worker_id"], "attempt": task["attempts"]},
+                    {"worker_id": task["worker_id"], "attempt": task["attempts"],
+                     "fence": task["fence"]}, now,
                 )
                 task.update(status="pending", worker_id=None, lease_until=None)
         for task_id, task in self.state.items():
@@ -201,11 +263,14 @@ class Coordinator:
                 continue
             lease_until = now + self.lease_seconds
             fence = task.get("fence", 0) + 1
+            claim = TaskClaim(task_id, worker_id, fence, attempt, lease_until)
+            lease = Lease(task_id, worker_id, fence, lease_until)
             self._append(
                 task_id,
                 "task.assigned",
                 {"worker_id": worker_id, "lease_until": lease_until, "attempt": attempt,
-                 "fence": fence},
+                 "fence": fence, "task_claim": claim.to_dict(), "lease": lease.to_dict()},
+                now,
             )
             task.update(status="leased", worker_id=worker_id, lease_until=lease_until,
                         attempts=attempt, fence=fence)
@@ -236,7 +301,7 @@ class Coordinator:
         lease_until = now + self.lease_seconds
         self._append(
             task_id, "worker.heartbeat", {"worker_id": worker_id, "fence": task["fence"],
-                                           "lease_until": lease_until}
+                                           "lease_until": lease_until}, now
         )
         self.state = self.replay()
         return True
@@ -277,7 +342,8 @@ class Coordinator:
                     "task.result_committed",
                     now,
                     json.dumps(
-                        {"result": result, "idempotency_key": key, "worker_id": worker_id},
+                        {"version": 1, "result": result, "idempotency_key": key,
+                         "worker_id": worker_id, "fence": task["fence"]},
                         sort_keys=True,
                         separators=(",", ":"),
                     ),
