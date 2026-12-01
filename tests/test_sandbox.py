@@ -3,6 +3,8 @@ import shutil
 import sys
 import time
 
+import pytest
+
 from omniagent.sandbox import (
     ExecutionStatus,
     SandboxProfile,
@@ -12,9 +14,13 @@ from omniagent.sandbox import (
 
 def test_namespace_denies_host_filesystem_and_limits_process(tmp_path):
     if not shutil.which("bwrap"):
-        return
+        pytest.skip("bubblewrap is not installed")
     executor = SubprocessExecutor()
     profile = SandboxProfile(str(tmp_path), timeout_seconds=3, output_bytes=32)
+    probe = executor.execute([sys.executable, "-c", "pass"], profile=profile)
+    if probe.status != ExecutionStatus.SUCCESS:
+        pytest.skip(f"bubblewrap cannot create an isolated namespace: {probe.reason}")
+
     denied_profile = SandboxProfile(str(tmp_path), timeout_seconds=3, output_bytes=512)
     denied = executor.execute(
         [sys.executable, "-c", "open('/etc/passwd').read()"], profile=denied_profile
