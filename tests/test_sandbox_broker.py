@@ -1,3 +1,4 @@
+import shutil
 import sys
 import threading
 
@@ -62,6 +63,21 @@ def test_allow_executes_only_in_workspace_and_returns_bounded_output(tmp_path):
     assert broker.decisions[-1].kind is DecisionKind.ALLOW
     assert broker.decisions[-1].reason_code is ReasonCode.ALLOWED
     assert list(tmp_path.iterdir()) == [workspace]
+
+
+def test_subprocess_cannot_read_host_file_outside_workspace(tmp_path):
+    if not shutil.which("bwrap"):
+        return
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("host-secret-sentinel")
+    broker = SandboxBroker(policy(workspace))
+    result = broker.execute(request(workspace, command=(sys.executable, "-c",
+                                f"import pathlib; p=pathlib.Path({str(outside)!r}); "
+                                "print('blocked' if not p.exists() else p.read_text())")))
+    assert result.returncode == 0
+    assert "host-secret-sentinel" not in result.stdout
 
 
 def test_policy_deny_precedes_process_start(tmp_path):

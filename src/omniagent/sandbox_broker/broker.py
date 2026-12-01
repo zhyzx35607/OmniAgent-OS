@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import selectors
+import shutil
 import signal
 import subprocess
 import threading
@@ -36,19 +37,19 @@ class ExecutionResult:
 
 
 class LocalBackend:
-    """Unprivileged process runner with deterministic env and enforced output/deadline bounds.
-
-    This backend confines its working directory and broker-mediated capabilities. It is not an
-    OS syscall sandbox: subprocesses must be treated as trusted with respect to ambient host I/O.
-    """
+    """Bubblewrap-isolated runner with deterministic env and output/deadline bounds."""
 
     def execute(self, request: ExecutionRequest, *, cancelled: threading.Event | None = None
                 ) -> ExecutionResult:
         root = canonical_root(request.workspace)
+        bwrap = shutil.which("bwrap")
+        if bwrap is None:
+            return ExecutionResult(request.run_id, 127, "", "bubblewrap is required for isolation")
         env = {"PATH": os.defpath, "LANG": "C", "LC_ALL": "C"}
+        command = _bubblewrap_command(bwrap, root, request.command)
         try:
             process = subprocess.Popen(
-                request.command, cwd=root, env=env, stdin=subprocess.DEVNULL,
+                command, cwd=root, env=env, stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
             )
         except OSError as exc:
@@ -111,6 +112,19 @@ def _terminate(process: subprocess.Popen[bytes]) -> None:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+
+
+def _bubblewrap_command(bwrap: str, root: Path, command: tuple[str, ...]) -> tuple[str, ...]:
+    args = [bwrap, "--die-with-parent", "--new-session", "--unshare-pid", "--unshare-uts",
+            "--unshare-net", "--as-pid-1", "--ro-bind", "/usr", "/usr"]
+    for runtime_path in ("/bin", "/lib", "/lib64", "/etc/alternatives"):
+        if Path(runtime_path).exists():
+            args.extend(("--ro-bind", runtime_path, runtime_path))
+    args.extend(("--proc", "/proc", "--dev", "/dev"))
+    if root not in (Path("/"), Path("/proc"), Path("/dev")):
+        args.extend(("--bind", str(root), str(root)))
+    args.extend(("--chdir", str(root), "--", *command))
+    return tuple(args)
 
 
 class SandboxBroker:
