@@ -115,7 +115,8 @@ class DecisionRecord:
 
 def normalize_destination(value: str) -> tuple[str, str, int]:
     parsed = urlsplit(value)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username:
+    if (parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname
+            or parsed.username or parsed.password or parsed.fragment):
         raise ValueError("network destination must be an http(s) URL without credentials")
     scheme = parsed.scheme.lower()
     host = parsed.hostname.rstrip(".").lower()
@@ -136,3 +137,10 @@ def contained(root: Path, value: str) -> Path:
     except ValueError as exc:
         raise PermissionError("path outside workspace") from exc
     return resolved
+
+
+def canonical_root(value: str) -> Path:
+    root = Path(value).resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("workspace must be an existing directory")
+    return root

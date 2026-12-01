@@ -69,3 +69,51 @@ def test_policy_deny_precedes_process_start(tmp_path):
     result = broker.execute(request(tmp_path))
     assert result.returncode is None
     assert broker.decisions[0].reason_code is ReasonCode.NO_POLICY
+
+
+def test_directory_grant_and_audit_log_are_append_only(tmp_path):
+    workspace = tmp_path / "workspace"
+    (workspace / "nested").mkdir(parents=True)
+    log = tmp_path / "decisions.jsonl"
+    configured = policy(workspace)
+    broker = SandboxBroker(Policy(
+        filesystem=(FilesystemCapability("nested", read=True),),
+        processes=configured.processes, network=configured.network, limits=configured.limits,
+    ), decision_log=log)
+    allowed = request(workspace, paths=(FilesystemCapability("nested/file", read=True),))
+    denied = request(workspace, paths=(FilesystemCapability("nested/file", write=True),),
+                     run_id="denied")
+    broker.execute(allowed)
+    first = log.read_bytes()
+    broker.execute(denied)
+    second = log.read_bytes()
+    assert second.startswith(first) and second.count(b"\n") == 2
+    assert broker.decisions[0].kind is DecisionKind.ALLOW
+    assert broker.decisions[1].reason_code is ReasonCode.CAPABILITY_DENIED
+
+
+def test_running_process_cancellation_reaches_child(tmp_path):
+    broker = SandboxBroker(policy(tmp_path))
+    cancellation = threading.Event()
+    timer = threading.Timer(0.05, cancellation.set)
+    timer.start()
+    try:
+        result = broker.execute(request(tmp_path, command=(sys.executable, "-c",
+                                                           "import time; time.sleep(10)")),
+                                cancellation=cancellation)
+    finally:
+        timer.cancel()
+    assert result.cancelled
+    assert broker.decisions[-1].reason_code is ReasonCode.CANCELLED
+
+
+def test_timeout_and_output_limits_are_enforced(tmp_path):
+    broker = SandboxBroker(policy(tmp_path))
+    timed_out = request(tmp_path, command=(sys.executable, "-c", "import time; time.sleep(3)"),
+                        limits=ResourceLimits(wall_seconds=0.1, output_bytes=64))
+    assert broker.execute(timed_out).limited
+    noisy = request(tmp_path, command=(sys.executable, "-c", "print('x' * 1000)"))
+    output = broker.execute(noisy)
+    assert output.limited and len(output.stdout.encode()) <= 64
+    assert [item.reason_code for item in broker.decisions[-2:]] == [
+        ReasonCode.RESOURCE_LIMIT, ReasonCode.RESOURCE_LIMIT]
