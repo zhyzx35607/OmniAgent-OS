@@ -73,6 +73,7 @@ class Coordinator:
                 task.update(
                     spec=payload["spec"],
                     idempotency_key=payload["idempotency_key"],
+                    trace_context=payload.get("trace_context"),
                     status="pending",
                     attempts=0,
                 )
@@ -104,7 +105,8 @@ class Coordinator:
                 )
         return state
 
-    def submit(self, task_id: str, spec: dict[str, Any], idempotency_key: str | None = None) -> str:
+    def submit(self, task_id: str, spec: dict[str, Any], idempotency_key: str | None = None,
+               trace_context: dict[str, str] | None = None) -> str:
         key = (
             idempotency_key
             or hashlib.sha256(
@@ -116,7 +118,12 @@ class Coordinator:
             if current["idempotency_key"] != key or current["spec"] != spec:
                 raise ValueError(f"task {task_id} already exists with different contents")
             return key
-        self._append(task_id, "task.submitted", {"spec": spec, "idempotency_key": key})
+        payload: dict[str, Any] = {"spec": spec, "idempotency_key": key}
+        if trace_context is not None:
+            if not trace_context.get("trace_id") or not trace_context.get("span_id"):
+                raise ValueError("trace_context requires trace_id and span_id")
+            payload["trace_context"] = dict(trace_context)
+        self._append(task_id, "task.submitted", payload)
         self.state = self.replay()
         return key
 
@@ -154,6 +161,7 @@ class Coordinator:
                 "spec": task["spec"],
                 "attempt": attempt,
                 "lease_until": lease_until,
+                "trace_context": task.get("trace_context"),
             }
         return None
 

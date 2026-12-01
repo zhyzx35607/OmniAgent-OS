@@ -39,6 +39,7 @@ def _start_worker(assignment: dict[str, Any], worker_id: str) -> subprocess.Pope
             spec=assignment["spec"],
             attempt=assignment["attempt"],
             lease_until=assignment["lease_until"],
+            trace_context=assignment.get("trace_context"),
         ).encode()
         + "\n"
     )
@@ -51,7 +52,7 @@ def _start_worker(assignment: dict[str, Any], worker_id: str) -> subprocess.Pope
 def run_demo(store: str | Path | None = None) -> dict[str, Any]:
     temporary = tempfile.TemporaryDirectory() if store is None else None
     path = Path(store) if store else Path(temporary.name) / "distributed.sqlite"
-    coordinator = Coordinator(path, lease_seconds=0.3, max_attempts=3)
+    coordinator = Coordinator(path, lease_seconds=1.0, max_attempts=3)
     key = coordinator.submit(
         "graph-node-1", {"operation": "sleep_add", "value": 20, "add": 22, "delay": 3}
     )
@@ -62,8 +63,8 @@ def run_demo(store: str | Path | None = None) -> dict[str, Any]:
     worker.send_signal(signal.SIGKILL)
     worker.wait(timeout=3)
 
-    time.sleep(0.35)
-    coordinator = Coordinator(path, lease_seconds=0.3, max_attempts=3)
+    time.sleep(1.05)
+    coordinator = Coordinator(path, lease_seconds=1.0, max_attempts=3)
     second = coordinator.assign("worker-b")
     if second is None:
         raise RuntimeError("recovered coordinator did not reassign expired task")

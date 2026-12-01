@@ -27,7 +27,8 @@ def worker_main() -> None:
     result = execute(assignment.payload["spec"])
     print(
         message(
-            "result", assignment.task_id, assignment.idempotency_key, worker_id, result=result
+            "result", assignment.task_id, assignment.idempotency_key, worker_id, result=result,
+            trace_context=assignment.payload.get("trace_context"),
         ).encode(),
         flush=True,
     )

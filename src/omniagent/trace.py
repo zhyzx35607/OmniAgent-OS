@@ -120,6 +120,8 @@ class OTLPExporter:
         self.queue: deque[Span] = deque(maxlen=queue_size)
         self.dropped = 0
         self.failures = 0
+        self.exported = 0
+        self.attempted = 0
         self.timeout = timeout
         self.filter = PrivacyFilter(sensitive_fields)
         self._condition = threading.Condition()
@@ -132,6 +134,7 @@ class OTLPExporter:
             if self._closed:
                 raise RuntimeError("exporter is shut down")
             for span in spans:
+                self.attempted += 1
                 if len(self.queue) == self.queue.maxlen:
                     self.queue.popleft()
                     self.dropped += 1
@@ -176,6 +179,8 @@ class OTLPExporter:
                 response.read()
                 if response.status >= 300:
                     self.failures += len(spans)
+                else:
+                    self.exported += len(spans)
         except (OSError, urllib.error.URLError):
             self.failures += len(spans)
 
@@ -196,7 +201,8 @@ class OTLPExporter:
             self._closed = True
             self._condition.notify_all()
         self._thread.join()
-        return {"dropped_spans": self.dropped, "redactions": self.filter.redactions,
+        return {"attempted_spans": self.attempted, "exported_spans": self.exported,
+                "dropped_spans": self.dropped, "redactions": self.filter.redactions,
                 "export_failures": self.failures}
 
 

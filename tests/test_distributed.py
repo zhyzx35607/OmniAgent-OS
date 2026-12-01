@@ -35,6 +35,24 @@ def test_expired_lease_replay_and_single_committed_result(tmp_path):
     assert [event["sequence"] for event in recovered.events()] == list(range(1, 6))
 
 
+def test_trace_context_survives_lease_replay_and_worker_protocol(tmp_path):
+    context = {"trace_id": "a" * 32, "span_id": "b" * 16}
+    coordinator = Coordinator(tmp_path / "trace.sqlite")
+    coordinator.submit("task", {"operation": "add", "value": 1, "add": 2},
+                       trace_context=context)
+    assignment = coordinator.assign("worker")
+    assert assignment["trace_context"] == context
+    assert Coordinator(tmp_path / "trace.sqlite").state["task"]["trace_context"] == context
+    wire = message("assignment", "task", assignment["idempotency_key"], "worker",
+                   spec=assignment["spec"], trace_context=assignment["trace_context"])
+    decoded = Message.decode(wire.encode())
+    assert decoded.payload["trace_context"] == context
+    result = message("result", decoded.task_id, decoded.idempotency_key, decoded.worker_id,
+                     result=3, trace_context=decoded.payload["trace_context"])
+    assert Message.decode(result.encode()).payload["trace_context"] == context
+    assert Coordinator(tmp_path / "trace.sqlite").assign("other") is None
+
+
 def test_fault_injection_demo_restarts_and_replays(tmp_path):
     result = run_demo(tmp_path / "demo.sqlite")
     assert result["status"] == "completed"

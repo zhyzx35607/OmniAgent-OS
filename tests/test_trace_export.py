@@ -1,7 +1,9 @@
 import json
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
+from omniagent.cli import main
 from omniagent.trace import (
     OTLPExporter,
     Span,
@@ -70,3 +72,18 @@ def test_export_queue_is_bounded():
     exporter.export([Span(SpanContext("a" * 32, f"{i:016x}"), "x", 0, 0) for i in range(4)])
     report = exporter.shutdown()
     assert report["dropped_spans"] == 3
+
+
+def test_export_cli_reports_counts_drops_redactions_and_failures(tmp_path, monkeypatch, capsys):
+    from omniagent.trace import EventLedger
+
+    ledger = EventLedger(tmp_path / "events.sqlite")
+    for index in range(3):
+        ledger.append("run", "agent", index, {"prompt": "SECRET", "agent.name": "worker"})
+    monkeypatch.setattr(sys, "argv", ["omniagent", "export", "run", "--store",
+                                      str(tmp_path / "events.sqlite"), "--endpoint",
+                                      "http://127.0.0.1:1", "--queue-size", "1"])
+    main()
+    report = json.loads(capsys.readouterr().out)
+    assert report == {"attempted_spans": 3, "dropped_spans": 2, "export_failures": 1,
+                      "exported_spans": 0, "redactions": 1, "run_id": "run", "span_count": 3}
