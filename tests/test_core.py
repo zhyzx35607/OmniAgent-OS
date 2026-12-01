@@ -12,7 +12,9 @@ def test_cycle_checkpoint_resume_matches_continuous_run(tmp_path):
         return state
 
     nodes = [Node("step", increment, ["step"])]
-    uninterrupted = GraphRuntime(nodes, "step").run(seed=19, max_steps=8)
+    uninterrupted = GraphRuntime([Node("step", increment, ["step"])], "step").run(
+        seed=19, max_steps=8
+    )
     ledger = EventLedger(tmp_path / "trace.db", tmp_path / "trace.jsonl")
     runtime = GraphRuntime(nodes, "step", ledger=ledger)
     paused = runtime.run(seed=19, max_steps=8, pause_after=3)

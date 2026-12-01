@@ -109,7 +109,7 @@ class GraphRuntime:
             for event in events
             if event.get("kind") == "node.completed" or "payload" in event
         ]
-        state = expected[0]["input"]
+        state = json.loads(json.dumps(expected[0]["input"], sort_keys=True))
         rng = random.Random(seed)
         mismatches = []
         for index, item in enumerate(expected):
@@ -118,6 +118,7 @@ class GraphRuntime:
             result = self.nodes[node_name].run(state, rng)
             if result is not None:
                 state = result
+            state = json.loads(json.dumps(state, sort_keys=True))
             actual = {
                 "node": node_name,
                 "input": actual_input,
