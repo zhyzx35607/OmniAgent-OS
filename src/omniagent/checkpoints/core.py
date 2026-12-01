@@ -13,6 +13,7 @@ from typing import Any
 from ..orchestration import OrchestrationPlan, TaskState
 
 FORMAT_VERSION = 1
+DEFAULT_MAX_PAYLOAD_BYTES = 4 * 1024 * 1024
 
 
 def _canonical(value: Any) -> bytes:
@@ -56,6 +57,8 @@ class Checkpoint:
                 raise ValueError(f"unknown checkpoint dependency for task {task.task_id}")
             if any(not ref for ref in task.artifact_refs):
                 raise ValueError(f"empty artifact reference for task {task.task_id}")
+            if task.task_id in task.dependencies:
+                raise ValueError(f"task cannot depend on itself: {task.task_id}")
 
     def to_dict(self) -> dict[str, Any]:
         self.validate()
@@ -70,11 +73,25 @@ class Checkpoint:
         } or not isinstance(data["tasks"], list):
             raise ValueError("invalid checkpoint document")
         tasks = []
+        valid_metadata = (type(data["format_version"]) is int
+                          and isinstance(data["run_id"], str)
+                          and isinstance(data["graph_fingerprint"], str))
+        if not valid_metadata:
+            raise ValueError("invalid checkpoint metadata types")
+        if data["format_version"] != FORMAT_VERSION:
+            raise ValueError(f"unsupported checkpoint format version {data['format_version']}")
         for item in data["tasks"]:
             if not isinstance(item, dict) or set(item) != {
                 "task_id", "state", "fingerprint", "dependencies", "artifact_refs"
             }:
                 raise ValueError("invalid checkpoint task")
+            if (not isinstance(item["task_id"], str) or not isinstance(item["state"], str)
+                    or not isinstance(item["fingerprint"], str)
+                    or not isinstance(item["dependencies"], list)
+                    or not all(isinstance(value, str) for value in item["dependencies"])
+                    or not isinstance(item["artifact_refs"], list)
+                    or not all(isinstance(value, str) for value in item["artifact_refs"])):
+                raise ValueError("invalid checkpoint task field types")
             tasks.append(TaskCheckpoint(item["task_id"], item["state"], item["fingerprint"],
                                         tuple(item["dependencies"]), tuple(item["artifact_refs"])))
         result = cls(data["format_version"], data["run_id"], data["graph_fingerprint"],
@@ -99,69 +116,102 @@ def graph_fingerprint(plan: OrchestrationPlan) -> str:
 
 @dataclass(frozen=True)
 class RecoveryPlan:
-    resumable: tuple[str, ...]
-    invalidated: tuple[str, ...]
-    incompatible: tuple[str, ...]
+    reusable: tuple[str, ...]
+    rerunnable: tuple[str, ...]
+    blocked: tuple[str, ...]
     reasons: dict[str, str]
 
     def to_dict(self) -> dict[str, Any]:
-        return {"resumable": list(self.resumable), "invalidated": list(self.invalidated),
-                "incompatible": list(self.incompatible), "reasons": self.reasons}
+        return {"reusable": list(self.reusable), "rerunnable": list(self.rerunnable),
+                "blocked": list(self.blocked), "reasons": self.reasons}
+
+    @property
+    def resumable(self) -> tuple[str, ...]:
+        return self.reusable
+
+    @property
+    def invalidated(self) -> tuple[str, ...]:
+        return self.rerunnable
+
+    @property
+    def incompatible(self) -> tuple[str, ...]:
+        return self.blocked
 
 
-def plan_recovery(checkpoint: Checkpoint, current: OrchestrationPlan) -> RecoveryPlan:
+def plan_recovery(checkpoint: Checkpoint, current: OrchestrationPlan,
+                  available_artifacts: set[str] | None = None) -> RecoveryPlan:
     checkpoint.validate()
     current.validate()
     saved = {task.task_id: task for task in checkpoint.tasks}
     now = {task.task_id: task for task in current.tasks}
-    incompatible: dict[str, str] = {}
-    invalidated: set[str] = set()
-    resumable: set[str] = set()
+    blocked: dict[str, str] = {}
+    rerunnable: set[str] = set()
+    reusable: set[str] = set()
     if checkpoint.run_id != current.run_id:
         for task_id in sorted(set(saved) | set(now)):
-            incompatible[task_id] = "run_id_mismatch"
+            blocked[task_id] = "run_id_mismatch"
     for task_id in sorted(set(saved) - set(now)):
-        incompatible[task_id] = "task_removed"
+        blocked[task_id] = "task_removed"
     for task_id in sorted(set(now) - set(saved)):
-        incompatible[task_id] = "task_added_without_checkpoint_state"
+        blocked[task_id] = "task_added_without_checkpoint_state"
     for task_id in sorted(set(saved) & set(now)):
         old, new = saved[task_id], now[task_id]
         if old.dependencies != tuple(new.depends_on):
-            incompatible[task_id] = "dependency_set_changed"
+            blocked[task_id] = "dependency_set_changed"
         elif old.fingerprint != task_fingerprint(new):
-            invalidated.add(task_id)
+            rerunnable.add(task_id)
         elif old.state == TaskState.SUCCEEDED.value:
-            resumable.add(task_id)
+            missing_artifacts = (available_artifacts is not None
+                                 and not set(old.artifact_refs) <= available_artifacts)
+            if missing_artifacts:
+                rerunnable.add(task_id)
+            else:
+                reusable.add(task_id)
         else:
-            invalidated.add(task_id)
+            rerunnable.add(task_id)
+    if available_artifacts is not None:
+        for task_id, task in saved.items():
+            if (task.state == TaskState.SUCCEEDED.value
+                    and not set(task.artifact_refs) <= available_artifacts
+                    and task_id in reusable):
+                reusable.remove(task_id)
+                rerunnable.add(task_id)
     changed = True
     while changed:
         changed = False
-        for task_id in tuple(resumable):
+        for task_id in tuple(reusable):
             task = now[task_id]
-            if any(dep in invalidated or dep in incompatible for dep in task.depends_on):
-                resumable.remove(task_id)
-                invalidated.add(task_id)
+            if any(dep in rerunnable or dep in blocked for dep in task.depends_on):
+                reusable.remove(task_id)
+                rerunnable.add(task_id)
                 changed = True
-    reasons = {**incompatible, **{task_id: "task_or_dependency_changed"
-                                 for task_id in sorted(invalidated)}}
-    return RecoveryPlan(tuple(sorted(resumable)), tuple(sorted(invalidated)),
-                        tuple(sorted(incompatible)), reasons)
+    reasons = {**blocked, **{task_id: "artifact_missing" if available_artifacts is not None
+                            and saved[task_id].state == TaskState.SUCCEEDED.value
+                            and not set(saved[task_id].artifact_refs) <= available_artifacts
+                            else "task_or_dependency_changed" for task_id in sorted(rerunnable)}}
+    return RecoveryPlan(tuple(sorted(reusable)), tuple(sorted(rerunnable)),
+                        tuple(sorted(blocked)), reasons)
 
 
 class CheckpointStore:
     """Filesystem checkpoint store with atomic content-addressed writes."""
 
-    def __init__(self, root: str | Path, max_index_entries: int = 256):
+    def __init__(self, root: str | Path, max_index_entries: int = 256,
+                 max_payload_bytes: int = DEFAULT_MAX_PAYLOAD_BYTES):
         if max_index_entries < 1:
             raise ValueError("max_index_entries must be positive")
+        if max_payload_bytes < 1:
+            raise ValueError("max_payload_bytes must be positive")
         self.root = Path(root)
         self.max_index_entries = max_index_entries
+        self.max_payload_bytes = max_payload_bytes
         self.root.mkdir(parents=True, exist_ok=True)
         self.index_path = self.root / "index.json"
 
     def put(self, checkpoint: Checkpoint) -> str:
         payload = _canonical(checkpoint.to_dict())
+        if len(payload) > self.max_payload_bytes:
+            raise ValueError("checkpoint payload exceeds configured size limit")
         digest = hashlib.sha256(payload).hexdigest()
         target = self.root / f"{digest}.json"
         if not target.exists():
@@ -183,7 +233,10 @@ class CheckpointStore:
     def get(self, digest: str) -> Checkpoint:
         if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
             raise ValueError("invalid checkpoint digest")
-        payload = (self.root / f"{digest}.json").read_bytes()
+        target = self.root / f"{digest}.json"
+        if target.stat().st_size > self.max_payload_bytes:
+            raise ValueError("checkpoint payload exceeds configured size limit")
+        payload = target.read_bytes()
         if hashlib.sha256(payload).hexdigest() != digest:
             raise ValueError("checkpoint content hash mismatch")
         try:

@@ -62,3 +62,28 @@ def test_checkpoint_cli_creates_inspectable_synthetic_run(tmp_path, monkeypatch,
     checkpoint = CheckpointStore(tmp_path).get(digest)
     assert checkpoint.run_id == "synthetic-recovery"
     assert [task.state for task in checkpoint.tasks] == ["succeeded", "pending", "pending"]
+
+
+def test_recovery_requires_valid_dependency_outputs_and_artifacts():
+    plan = interrupted_plan()
+    checkpoint = Checkpoint(FORMAT_VERSION, plan.run_id, graph_fingerprint(plan), (
+        TaskCheckpoint("a", "succeeded", task_fingerprint(plan.tasks[0]), (),
+                       ("artifact://a/result",)),
+        TaskCheckpoint("b", "succeeded", task_fingerprint(plan.tasks[1]), ("a",)),
+        TaskCheckpoint("c", "succeeded", task_fingerprint(plan.tasks[2]), ("b",)),
+    ))
+    recovery = plan_recovery(checkpoint, plan, available_artifacts=set())
+    assert recovery.reusable == ()
+    assert recovery.rerunnable == ("a", "b", "c")
+    assert recovery.blocked == ()
+    assert recovery.reasons["a"] == "artifact_missing"
+    assert recovery.reasons["b"] == "task_or_dependency_changed"
+
+
+def test_store_enforces_payload_bound(tmp_path):
+    plan = interrupted_plan()
+    checkpoint = Checkpoint(FORMAT_VERSION, plan.run_id, graph_fingerprint(plan), (
+        TaskCheckpoint("a", "pending", task_fingerprint(plan.tasks[0]), ()),
+    ))
+    with pytest.raises(ValueError, match="size limit"):
+        CheckpointStore(tmp_path, max_payload_bytes=8).put(checkpoint)

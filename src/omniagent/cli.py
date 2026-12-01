@@ -109,6 +109,9 @@ def main() -> None:
     checkpoint_recover.add_argument("digest")
     checkpoint_recover.add_argument("--store", required=True)
     checkpoint_recover.add_argument("--plan", required=True)
+    checkpoint_recover.add_argument(
+        "--artifacts", help="JSON file containing available artifact references"
+    )
     memory = sub.add_parser("memory")
     memory_sub = memory.add_subparsers(dest="memory_command", required=True)
     memory_import = memory_sub.add_parser("import")
@@ -460,8 +463,12 @@ def main() -> None:
             print(json.dumps(store.get(args.digest).to_dict(), sort_keys=True))
         else:
             saved = store.get(args.digest)
-            print(json.dumps(plan_recovery(saved, load_plan(args.plan)).to_dict(),
-                             sort_keys=True))
+            available_artifacts = None
+            if args.artifacts:
+                available_artifacts = set(json.loads(
+                    Path(args.artifacts).read_text(encoding="utf-8")))
+            recovery = plan_recovery(saved, load_plan(args.plan), available_artifacts)
+            print(json.dumps(recovery.to_dict(), sort_keys=True))
     elif args.command == "memory":
         from .memory import KnowledgeGraph
 
