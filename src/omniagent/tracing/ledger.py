@@ -39,7 +39,11 @@ class TraceLedger:
             self._last_timestamp = max(self._last_timestamp, timestamp)
 
     def _timestamp(self, timestamp_ns: int) -> None:
-        if not isinstance(timestamp_ns, int) or timestamp_ns < self._last_timestamp:
+        if (
+            not isinstance(timestamp_ns, int)
+            or timestamp_ns < 0
+            or timestamp_ns < self._last_timestamp
+        ):
             raise ValueError("timestamps must be non-negative and monotonic")
         self._last_timestamp = timestamp_ns
 

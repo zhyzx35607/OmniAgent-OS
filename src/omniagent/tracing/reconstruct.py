@@ -42,6 +42,7 @@ def validate_records(
     previous_timestamps: dict[str, int] = {}
     complete_runs: set[str] = set()
     opened_runs: set[str] = set()
+    span_runs: dict[str, str] = {}
     for index, record in enumerate(records):
         run_ids.add(record.run_id)
         timestamp = record.start_ns if isinstance(record, TraceSpan) else record.timestamp_ns
@@ -59,12 +60,15 @@ def validate_records(
                 )
             else:
                 spans[record.span_id] = record
+                span_runs[record.span_id] = record.run_id
             if record.parent_span_id:
                 if record.parent_span_id == record.span_id:
                     diagnostics.append(f"span {record.span_id}: self-parent link")
                 elif record.parent_span_id not in spans:
                     # Parents may appear later in JSONL, so checked after collecting records.
                     pass
+                elif spans[record.parent_span_id].run_id != record.run_id:
+                    diagnostics.append(f"span {record.span_id}: parent belongs to another run")
             if record.name in {"run", "run.root"}:
                 opened_runs.add(record.run_id)
             if record.status == "INCOMPLETE":
@@ -88,6 +92,10 @@ def validate_records(
         for link in span.links:
             if link not in all_span_ids:
                 diagnostics.append(f"span {span.span_id}: missing causal link target {link}")
+            elif span_runs.get(link) != span.run_id:
+                diagnostics.append(
+                    f"span {span.span_id}: causal link target belongs to another run"
+                )
     for run_id in sorted(opened_runs - complete_runs):
         diagnostics.append(f"run {run_id}: incomplete run, completion record missing")
     parent_by_span = {
