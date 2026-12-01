@@ -182,9 +182,8 @@ class ExecutionBackend(Protocol):
 class LocalExecutionBackend:
     """Capability-bounded local subprocess backend with auditable receipts.
 
-    Path grants are resolved and checked before launch. On systems without an
-    OS namespace this backend is process/environment/output bounded but does
-    not claim to hide other host files from a malicious executable.
+    Filesystem grants are enforced by bubblewrap. Launch fails closed when
+    that OS isolation mechanism is unavailable.
     """
 
     def execute(
@@ -233,17 +232,30 @@ class LocalExecutionBackend:
                                reason="path capability denied")
         env = {key: value for key, value in request.environment
                if key in policy.environment}
+        bwrap = shutil.which("bwrap")
+        if not bwrap:
+            return receipt(
+                ExecutionStatus.LAUNCH_FAILURE,
+                FailureCode.LAUNCH_FAILURE,
+                {"allowed": True, "reason": "filesystem isolation unavailable"},
+                reason="required filesystem isolation unavailable (install bubblewrap)",
+            )
+        effective = SandboxProfile(
+            str(workspace),
+            filesystem=tuple(grants),
+            environment=policy.environment,
+            timeout_seconds=policy.wall_clock_seconds,
+            output_bytes=policy.output_bytes,
+            require_isolation=True,
+        )
+        actual_command = SubprocessExecutor._bubblewrap(bwrap, request.command, effective)
         try:
-            process = subprocess.Popen(request.command, cwd=workspace, env=env,
+            process = subprocess.Popen(actual_command, cwd=workspace, env=env,
                                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                        stderr=subprocess.PIPE, start_new_session=True)
         except (OSError, ValueError) as exc:
             return receipt(ExecutionStatus.LAUNCH_FAILURE, FailureCode.LAUNCH_FAILURE,
                            {"allowed": True}, reason=str(exc))
-        effective = SandboxProfile(str(workspace), environment=policy.environment,
-                                   timeout_seconds=policy.wall_clock_seconds,
-                                   output_bytes=policy.output_bytes,
-                                   require_isolation=False)
         stdout, stderr, timed_out, truncated, cancelled = self._collect(
             process, effective, cancellation
         )

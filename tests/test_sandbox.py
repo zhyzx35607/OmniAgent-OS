@@ -88,6 +88,29 @@ def test_local_backend_denies_path_and_environment_and_bounds_output(tmp_path):
     assert output.resource_usage["output_bytes"] <= policy.output_bytes
 
 
+def test_local_backend_cannot_read_file_outside_filesystem_grants(tmp_path):
+    bwrap = shutil.which("bwrap")
+    if not bwrap:
+        pytest.skip("bubblewrap is not installed")
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("host-secret-sentinel")
+    policy = SandboxPolicy(
+        allowed_paths=(FilesystemGrant(str(workspace), read=True),),
+        allow_subprocess=True,
+        wall_clock_seconds=2,
+    )
+    request = ExecutionRequest(
+        (sys.executable, "-c", f"print(open({str(outside)!r}).read())"), str(workspace)
+    )
+    result = LocalExecutionBackend().execute(request, policy)
+    if result.status == ExecutionStatus.LAUNCH_FAILURE and "namespace" in result.reason:
+        pytest.skip(f"bubblewrap cannot create an isolated namespace: {result.reason}")
+    assert result.status == ExecutionStatus.EXITED
+    assert "host-secret-sentinel" not in result.stdout
+
+
 def test_local_backend_deadline_and_cancellation(tmp_path):
     policy = SandboxPolicy(allow_subprocess=True, wall_clock_seconds=0.1, output_bytes=16)
     backend = LocalExecutionBackend()
