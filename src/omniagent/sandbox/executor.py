@@ -7,12 +7,14 @@ fall back to an unrestricted host process.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import selectors
 import shutil
 import signal
 import subprocess
+import threading
 import time
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
@@ -195,6 +197,8 @@ class ExecutionRequest:
         if any(not key or "=" in key or "\x00" in key or "\x00" in value
                for key, value in self.environment):
             raise ValueError("invalid environment entry")
+        if not self.workspace or "\x00" in self.workspace or "\x00" in self.run_id:
+            raise ValueError("workspace and run_id must be nonempty and contain no NUL")
 
 
 @dataclass(frozen=True)
@@ -289,8 +293,8 @@ class LocalExecutionBackend:
                                {"allowed": False, "path": requested.path,
                                 "reason": "path capability denied"},
                                reason="path capability denied")
-        env = {key: value for key, value in request.environment
-               if key in policy.environment}
+        # An empty mapping is intentional: host variables are never inherited.
+        env = {key: value for key, value in request.environment if key in policy.environment}
         bwrap = shutil.which("bwrap")
         if not bwrap:
             return receipt(
@@ -350,6 +354,35 @@ class LocalExecutionBackend:
                                       "environment": sorted(requested_env)},
                        process.returncode, stdout=out, stderr=err,
                        output_truncated=truncated, reason=reason)
+
+    async def execute_async(
+        self,
+        request: ExecutionRequest,
+        policy: SandboxPolicy,
+        *,
+        cancellation: object | None = None,
+    ) -> ExecutionReceipt:
+        """Execute without blocking an asyncio event loop."""
+        cancelled = threading.Event()
+        worker = asyncio.create_task(asyncio.to_thread(
+            self.execute, request, policy, cancellation=cancelled
+        ))
+        try:
+            if cancellation is None:
+                return await worker
+            while not worker.done():
+                if getattr(cancellation, "is_set", lambda: False)():
+                    cancelled.set()
+                await asyncio.sleep(0.01)
+            return await worker
+        except asyncio.CancelledError:
+            cancelled.set()
+            # Allow the collector to terminate and reap the process group.
+            try:
+                await asyncio.shield(worker)
+            except Exception:
+                pass
+            raise
 
     @classmethod
     def _collect(cls, process, profile, cancellation=None):

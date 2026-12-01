@@ -301,6 +301,7 @@ def main() -> None:
     elif args.command == "sandbox":
         if args.sandbox_command == "jsonl":
             import sys
+            import threading
 
             from .sandbox import (
                 ExecutionRequest,
@@ -324,7 +325,23 @@ def main() -> None:
                             tuple(FilesystemGrant(**grant) for grant in item.get("paths", [])),
                             str(item.get("run_id", f"jsonl-{line_number}")),
                         )
-                        result = backend.execute(request, policy).to_dict()
+                        cancellation = None
+                        if "cancel_after_seconds" in item:
+                            delay = float(item["cancel_after_seconds"])
+                            if delay < 0:
+                                raise ValueError("cancel_after_seconds must be nonnegative")
+                            cancellation = threading.Event()
+                            timer = threading.Timer(delay, cancellation.set)
+                            timer.start()
+                        else:
+                            timer = None
+                        try:
+                            result = backend.execute(
+                                request, policy, cancellation=cancellation
+                            ).to_dict()
+                        finally:
+                            if timer:
+                                timer.cancel()
                     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
                         result = {"run_id": f"jsonl-{line_number}", "status": "invalid_request",
                                   "reason": str(exc)}

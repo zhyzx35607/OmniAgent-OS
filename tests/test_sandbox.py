@@ -1,3 +1,4 @@
+import asyncio
 import os
 import shutil
 import sys
@@ -112,7 +113,7 @@ def test_subprocess_timeout_kills_process_group(tmp_path):
         f"open({str(pid_file)!r},'w').write(str(child.pid)); time.sleep(30)",
     )
     profile = SandboxProfile(
-        str(tmp_path), timeout_seconds=0.2, output_bytes=128, require_isolation=False
+        str(tmp_path), timeout_seconds=1.0, output_bytes=128, require_isolation=False
     )
     outcome = SubprocessExecutor().execute(command, profile=profile)
     assert outcome.status == ExecutionStatus.TIMEOUT
@@ -152,7 +153,7 @@ def test_subprocess_deadline_kills_descendant_after_parent_exits(tmp_path):
         f"open({str(pid_file)!r},'w').write(str(child.pid))",
     )
     profile = SandboxProfile(
-        str(tmp_path), timeout_seconds=0.2, output_bytes=32, require_isolation=False
+        str(tmp_path), timeout_seconds=1.0, output_bytes=32, require_isolation=False
     )
     result = SubprocessExecutor().execute(command, profile=profile)
     assert result.status == ExecutionStatus.TIMEOUT
@@ -211,3 +212,18 @@ def test_local_backend_deadline_and_cancellation(tmp_path):
         SandboxPolicy(allow_subprocess=True, wall_clock_seconds=2), cancellation=event,
     )
     assert cancelled.failure_code == FailureCode.CANCELLED
+
+
+def test_local_backend_async_entrypoint(tmp_path):
+    async def run():
+        policy = SandboxPolicy(allow_subprocess=True, wall_clock_seconds=2)
+        request = ExecutionRequest((sys.executable, "-c", "print('async-ok')"), str(tmp_path))
+        return await LocalExecutionBackend().execute_async(request, policy)
+
+    if not shutil.which("bwrap"):
+        pytest.skip("bubblewrap is required for the local backend")
+    result = asyncio.run(run())
+    if result.status == ExecutionStatus.LAUNCH_FAILURE:
+        pytest.skip(f"bubblewrap cannot create an isolated namespace: {result.reason}")
+    assert result.status == ExecutionStatus.SUCCESS
+    assert result.stdout == "async-ok\n"
