@@ -1,6 +1,12 @@
 import pytest
 
-from omniagent.policy import Policy, ResourceRequest, evaluate
+from omniagent.policy import (
+    FilesystemCapability,
+    NetworkCapability,
+    Policy,
+    ResourceRequest,
+    evaluate,
+)
 from omniagent.sandbox import PolicyDenied, Tool, ToolSandbox
 from omniagent.trace import EventLedger
 
@@ -33,3 +39,32 @@ def test_sandbox_checks_before_handler_and_records_both_outcomes(tmp_path):
     assert calls == ["ok"]
     decisions = [e.payload["allowed"] for e in ledger.events("run")]
     assert decisions == [True, False]
+
+
+def test_typed_filesystem_and_network_capabilities_are_required():
+    policy = Policy.from_dict({"rules": [{
+        "effect": "allow", "tools": ["fetch"],
+        "filesystem": [{"path": "/data", "read": True}],
+        "network": [{"host": "api.example", "ports": [443]}],
+    }]})
+    request = dict(tool="fetch", capabilities=set(), run_id="r1",
+                   filesystem=(FilesystemCapability("/data", read=True),),
+                   network=(NetworkCapability("api.example", (443,)),))
+    assert evaluate(policy, **request).allowed
+    assert not evaluate(policy, **{**request, "filesystem": (
+        FilesystemCapability("/secrets", read=True),
+    )}).allowed
+    assert not evaluate(policy, **{**request, "network": (
+        NetworkCapability("api.example", (80,)),
+    )}).allowed
+
+
+def test_evaluation_bound_is_enforced_and_reported():
+    policy = Policy.from_dict({"rules": [
+        {"effect": "deny", "tools": ["other"]},
+        {"effect": "allow", "tools": ["read"]},
+    ]})
+    decision = evaluate(policy, tool="read", capabilities=set(), run_id="r1",
+                        max_evaluations=1)
+    assert not decision.allowed
+    assert decision.trace == ("evaluation bound reached",)

@@ -11,6 +11,23 @@ Effect = Literal["allow", "deny", "grant"]
 
 
 @dataclass(frozen=True)
+class FilesystemCapability:
+    """Filesystem access rooted at a path, with explicit read/write operations."""
+
+    path: str
+    read: bool = False
+    write: bool = False
+
+
+@dataclass(frozen=True)
+class NetworkCapability:
+    """Network access to a host, optionally limited to explicit ports."""
+
+    host: str
+    ports: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
 class ResourceRequest:
     cpu: float = 0
     memory_mb: int = 0
@@ -25,6 +42,8 @@ class PolicyRule:
     run_id: str | None = None
     resources: dict[str, float] = field(default_factory=dict)
     reason: str = ""
+    filesystem: tuple[FilesystemCapability, ...] = ()
+    network: tuple[NetworkCapability, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -42,7 +61,8 @@ class Policy:
         rules = []
         for raw in data["rules"]:
             if not isinstance(raw, dict) or set(raw) - {
-                "effect", "tools", "capabilities", "run_id", "resources", "reason"
+                "effect", "tools", "capabilities", "run_id", "resources", "reason",
+                "filesystem", "network",
             }:
                 raise ValueError("invalid rule fields")
             effect = raw.get("effect")
@@ -57,8 +77,10 @@ class Policy:
             if any(not isinstance(v, (int, float)) or isinstance(v, bool) or v < 0
                    for v in resources.values()):
                 raise ValueError("resource limits must be nonnegative numbers")
+            filesystem = _filesystem(raw.get("filesystem", []))
+            network = _network(raw.get("network", []))
             rules.append(PolicyRule(effect, tuple(tools), tuple(caps), raw.get("run_id"),
-                                    resources, str(raw.get("reason", ""))))
+                                    resources, str(raw.get("reason", "")), filesystem, network))
         if len(rules) > max_rules:
             raise ValueError("policy exceeds max_rules")
         return cls(tuple(rules), max_rules)
@@ -86,6 +108,52 @@ class Decision:
         return asdict(self)
 
 
+def _filesystem(value: Any) -> tuple[FilesystemCapability, ...]:
+    if not isinstance(value, list):
+        raise ValueError("filesystem must be an array")
+    result = []
+    for item in value:
+        if (not isinstance(item, dict) or set(item) - {"path", "read", "write"}
+                or not isinstance(item.get("path"), str)
+                or not all(isinstance(item.get(key, False), bool) for key in ("read", "write"))):
+            raise ValueError("invalid filesystem capability")
+        result.append(FilesystemCapability(item["path"], item.get("read", False),
+                                           item.get("write", False)))
+    return tuple(result)
+
+
+def _network(value: Any) -> tuple[NetworkCapability, ...]:
+    if not isinstance(value, list):
+        raise ValueError("network must be an array")
+    result = []
+    for item in value:
+        if (not isinstance(item, dict) or set(item) - {"host", "ports"}
+                or not isinstance(item.get("host"), str)
+                or not isinstance(item.get("ports", []), list)
+                or any(not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535
+                       for port in item.get("ports", []))):
+            raise ValueError("invalid network capability")
+        result.append(NetworkCapability(item["host"], tuple(item.get("ports", []))))
+    return tuple(result)
+
+
+def _capabilities_match(rule: PolicyRule, filesystem: tuple[FilesystemCapability, ...],
+                        network: tuple[NetworkCapability, ...]) -> bool:
+    for requested in filesystem:
+        if not any(grant.path == requested.path and (not requested.read or grant.read)
+                   and (not requested.write or grant.write) for grant in rule.filesystem):
+            return False
+    for requested in network:
+        if not any(grant.host == requested.host and
+                   (not grant.ports or set(requested.ports).issubset(grant.ports))
+                   for grant in rule.network):
+            return False
+    return True
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
 def evaluate(
     policy: Policy,
     *,
@@ -94,8 +162,12 @@ def evaluate(
     run_id: str,
     resources: ResourceRequest | None = None,
     max_evaluations: int = 1000,
+    filesystem: tuple[FilesystemCapability, ...] = (),
+    network: tuple[NetworkCapability, ...] = (),
 ) -> Decision:
-    """Evaluate rules in order; unmatched requests are denied."""
+    """Scan at most ``max_evaluations`` rules in order; unmatched requests are denied."""
+    if max_evaluations < 0:
+        raise ValueError("max_evaluations must be nonnegative")
     resources = resources or ResourceRequest()
     trace = []
     for index, rule in enumerate(policy.rules[:max_evaluations]):
@@ -105,6 +177,9 @@ def evaluate(
             continue
         if rule.capabilities and not set(rule.capabilities).issubset(capabilities):
             trace.append(f"rule {index}: missing required capabilities")
+            continue
+        if not _capabilities_match(rule, filesystem, network):
+            trace.append(f"rule {index}: missing typed capabilities")
             continue
         requested = asdict(resources)
         exceeded = [key for key, limit in rule.resources.items()
