@@ -143,6 +143,16 @@ def main() -> None:
     artifact_lookup.add_argument("--policy", required=True, help="JSON file with effective policy")
     artifact_lookup.add_argument("--context", required=True,
                                  help="JSON file with execution-context constraints")
+    artifact_lineage = artifact_sub.add_parser("lineage")
+    artifact_lineage.add_argument("key")
+    artifact_lineage.add_argument("--store", default="artifacts.sqlite")
+    artifact_lineage.add_argument("--direction", choices=("ancestors", "descendants"),
+                                  default="ancestors")
+    artifact_lineage.add_argument("--max-depth", type=int, default=32)
+    artifact_plan = artifact_sub.add_parser("invalidate-plan")
+    artifact_plan.add_argument("keys", nargs="+")
+    artifact_plan.add_argument("--store", default="artifacts.sqlite")
+    artifact_plan.add_argument("--max-depth", type=int, default=32)
     memory = sub.add_parser("memory")
     memory_sub = memory.add_subparsers(dest="memory_command", required=True)
     memory_import = memory_sub.add_parser("import")
@@ -225,7 +235,7 @@ def main() -> None:
         print(json.dumps(result, sort_keys=True, separators=(",", ":")))
         if diagnostics:
             raise SystemExit(1)
-    elif args.command == "artifact":
+    elif args.command == "artifact" and args.artifact_command == "lookup":
         from .artifacts import ArtifactCache, artifact_key
 
         def read_json_file(filename: str) -> object:
@@ -239,6 +249,16 @@ def main() -> None:
                   if decision.record else None,
                   "value": decision.record.value if decision.record else None}
         print(json.dumps(output, sort_keys=True))
+    elif args.command == "artifact":
+        from .artifacts import LineageIndex
+
+        index = LineageIndex(args.store)
+        if args.artifact_command == "lineage":
+            print(json.dumps(index.traverse(args.key, direction=args.direction,
+                                            max_depth=args.max_depth), sort_keys=True))
+        else:
+            print(json.dumps(index.plan_invalidation(args.keys, max_depth=args.max_depth),
+                             sort_keys=True))
     elif args.command == "eval-trace":
         import sys
 

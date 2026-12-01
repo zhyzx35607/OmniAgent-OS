@@ -8,6 +8,7 @@ from .cache import (
     artifact_key,
     canonical_bytes,
 )
+from .lineage import LineageIndex, LineageRecord
 
 __all__ = [
     "ArtifactCache",
@@ -16,4 +17,6 @@ __all__ = [
     "ReuseDecision",
     "artifact_key",
     "canonical_bytes",
+    "LineageIndex",
+    "LineageRecord",
 ]
