@@ -126,6 +126,16 @@ def main() -> None:
     checkpoint_recover.add_argument(
         "--artifacts", help="JSON file containing available artifact references"
     )
+    artifact = sub.add_parser("artifact")
+    artifact_sub = artifact.add_subparsers(dest="artifact_command", required=True)
+    artifact_lookup = artifact_sub.add_parser("lookup")
+    artifact_lookup.add_argument("--store", required=True)
+    artifact_lookup.add_argument("--input", required=True, help="JSON file with tool inputs")
+    artifact_lookup.add_argument("--tool", required=True)
+    artifact_lookup.add_argument("--tool-version", required=True)
+    artifact_lookup.add_argument("--policy", required=True, help="JSON file with effective policy")
+    artifact_lookup.add_argument("--context", required=True,
+                                 help="JSON file with execution-context constraints")
     memory = sub.add_parser("memory")
     memory_sub = memory.add_subparsers(dest="memory_command", required=True)
     memory_import = memory_sub.add_parser("import")
@@ -208,6 +218,20 @@ def main() -> None:
         print(json.dumps(result, sort_keys=True, separators=(",", ":")))
         if diagnostics:
             raise SystemExit(1)
+    elif args.command == "artifact":
+        from .artifacts import ArtifactCache, artifact_key
+
+        def read_json_file(filename: str) -> object:
+            return json.loads(Path(filename).read_text(encoding="utf-8"))
+
+        key = artifact_key(read_json_file(args.input), tool_name=args.tool,
+                           tool_version=args.tool_version, policy=read_json_file(args.policy))
+        decision = ArtifactCache(args.store).lookup(key, context=read_json_file(args.context))
+        output = {"event": "cache_hit" if decision.reusable else decision.reason,
+                  "key": key.digest, "provenance": decision.record.provenance
+                  if decision.record else None,
+                  "value": decision.record.value if decision.record else None}
+        print(json.dumps(output, sort_keys=True))
     elif args.command == "dag-replay":
         from .dag_execution.replay import replay_jsonl
 
