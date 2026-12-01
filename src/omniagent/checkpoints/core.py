@@ -12,7 +12,7 @@ from typing import Any
 
 from ..orchestration import OrchestrationPlan, TaskState
 
-FORMAT_VERSION = 1
+FORMAT_VERSION = 2
 DEFAULT_MAX_PAYLOAD_BYTES = 4 * 1024 * 1024
 
 
@@ -39,6 +39,8 @@ class Checkpoint:
     tasks: tuple[TaskCheckpoint, ...]
     event_cursor: int = 0
     state: dict[str, Any] | None = None
+    pending_work: tuple[str, ...] = ()
+    budget_counters: dict[str, int | float] | None = None
 
     def validate(self) -> None:
         if self.format_version != FORMAT_VERSION:
@@ -49,6 +51,22 @@ class Checkpoint:
             raise ValueError("checkpoint event cursor must be a non-negative integer")
         if self.state is not None and not isinstance(self.state, dict):
             raise ValueError("checkpoint state must be an object")
+        if any(not isinstance(item, str) or not item for item in self.pending_work):
+            raise ValueError("pending work entries must be non-empty strings")
+        if self.budget_counters is not None:
+            if not isinstance(self.budget_counters, dict) or any(
+                not isinstance(key, str)
+                or not key
+                or isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or value < 0
+                for key, value in self.budget_counters.items()
+            ):
+                raise ValueError("budget counters must contain non-negative numbers")
+        try:
+            _canonical({"state": self.state, "budget_counters": self.budget_counters})
+        except (TypeError, ValueError) as error:
+            raise ValueError("checkpoint state must contain bounded JSON values") from error
         task_ids = [task.task_id for task in self.tasks]
         if any(not task_id for task_id in task_ids) or len(set(task_ids)) != len(task_ids):
             raise ValueError("checkpoint task ids must be unique and non-empty")
@@ -76,17 +94,43 @@ class Checkpoint:
             "tasks": [asdict(task) for task in self.tasks],
             "event_cursor": self.event_cursor,
             "state": self.state,
+            "pending_work": list(self.pending_work),
+            "budget_counters": self.budget_counters,
         }
 
     @classmethod
     def from_dict(cls, data: Any) -> Checkpoint:
-        if (
-            not isinstance(data, dict)
-            or set(data)
-            != {"format_version", "run_id", "graph_fingerprint", "tasks", "event_cursor", "state"}
-            or not isinstance(data["tasks"], list)
-        ):
+        if not isinstance(data, dict) or not isinstance(data.get("tasks"), list):
             raise ValueError("invalid checkpoint document")
+        version = data.get("format_version")
+        required = {
+            "format_version",
+            "run_id",
+            "graph_fingerprint",
+            "tasks",
+            "event_cursor",
+            "state",
+        }
+        if type(version) is int and version == 1 and set(data) == required:
+            # Version 1 did not distinguish pending work or budget counters.
+            data = {
+                **data,
+                "format_version": FORMAT_VERSION,
+                "pending_work": [],
+                "budget_counters": None,
+            }
+        elif (
+            type(version) is not int
+            or version != FORMAT_VERSION
+            or set(data) != required | {"pending_work", "budget_counters"}
+        ):
+            if type(version) is int and version > FORMAT_VERSION:
+                raise ValueError(f"unsupported checkpoint format version {version}")
+            raise ValueError("invalid checkpoint document")
+        if not isinstance(data["pending_work"], list) or not all(
+            isinstance(item, str) for item in data["pending_work"]
+        ):
+            raise ValueError("invalid pending work")
         tasks = []
         valid_metadata = (
             type(data["format_version"]) is int
@@ -132,6 +176,8 @@ class Checkpoint:
             tuple(tasks),
             data["event_cursor"],
             data["state"],
+            tuple(data["pending_work"]),
+            data["budget_counters"],
         )
         result.validate()
         return result
@@ -313,7 +359,7 @@ class CheckpointStore:
             raise ValueError("checkpoint content hash mismatch")
         try:
             data = json.loads(payload)
-        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as error:
             raise ValueError("corrupted checkpoint content") from error
         return Checkpoint.from_dict(data)
 

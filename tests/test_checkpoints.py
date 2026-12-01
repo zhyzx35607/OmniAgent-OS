@@ -39,6 +39,8 @@ def test_store_deduplicates_and_recovery_invalidates_descendants(tmp_path):
             TaskCheckpoint("b", "succeeded", task_fingerprint(plan.tasks[1]), ("a",)),
             TaskCheckpoint("c", "pending", task_fingerprint(plan.tasks[2]), ("b",)),
         ),
+        pending_work=("b", "c"),
+        budget_counters={"tokens": 2, "cost": 1},
     )
     store = CheckpointStore(tmp_path)
     digest = store.put(checkpoint)
@@ -134,12 +136,16 @@ def test_restore_reconciles_committed_events_without_rerunning(tmp_path):
             TaskCheckpoint("b", "pending", task_fingerprint(plan.tasks[1]), ("a",)),
             TaskCheckpoint("c", "pending", task_fingerprint(plan.tasks[2]), ("b",)),
         ),
+        pending_work=("b", "c"),
+        budget_counters={"tokens": 2, "cost": 1},
     )
     store = CheckpointStore(tmp_path / "checkpoints")
     digest = store.put(checkpoint)
     result = RestoreCoordinator(store, ledger).restore(digest, plan)
     assert "a" in result.recovery.resumable
     assert result.state["outputs"]["a"] == {"x": 1}
+    assert result.state["pending_work"] == ["b", "c"]
+    assert result.state["budget_counters"] == {"tokens": 2, "cost": 1}
 
 
 def test_restore_rejects_stale_cursor_and_run_mismatch(tmp_path):
@@ -200,3 +206,65 @@ def test_store_rejects_truncated_and_unsupported_schema(tmp_path):
         store.get(digest)
     with pytest.raises(ValueError, match="unsupported checkpoint format version"):
         Checkpoint.from_dict({**checkpoint.to_dict(), "format_version": FORMAT_VERSION + 1})
+
+
+def test_checkpoint_schema_migrates_v1_and_validates_resume_counters():
+    plan = interrupted_plan()
+    old = {
+        "format_version": 1,
+        "run_id": plan.run_id,
+        "graph_fingerprint": graph_fingerprint(plan),
+        "tasks": [
+            {
+                "task_id": "a",
+                "state": "pending",
+                "fingerprint": task_fingerprint(plan.tasks[0]),
+                "dependencies": [],
+                "artifact_refs": [],
+            }
+        ],
+        "event_cursor": 0,
+        "state": None,
+    }
+    migrated = Checkpoint.from_dict(old)
+    assert migrated.format_version == FORMAT_VERSION
+    assert migrated.pending_work == () and migrated.budget_counters is None
+    with pytest.raises(ValueError, match="budget counters"):
+        Checkpoint(
+            FORMAT_VERSION,
+            plan.run_id,
+            graph_fingerprint(plan),
+            migrated.tasks,
+            budget_counters={"tokens": -1},
+        ).validate()
+
+
+def test_restore_rejects_non_run_cursor_and_duplicate_commits(tmp_path):
+    from omniagent.trace import EventLedger
+
+    plan = interrupted_plan()
+    ledger = EventLedger(tmp_path / "events.sqlite")
+    ledger.append("other", "unrelated", 0, {})
+    store = CheckpointStore(tmp_path / "checkpoints")
+    checkpoint = Checkpoint(
+        FORMAT_VERSION,
+        plan.run_id,
+        graph_fingerprint(plan),
+        (TaskCheckpoint("a", "pending", task_fingerprint(plan.tasks[0]), ()),),
+        event_cursor=1,
+    )
+    digest = store.put(checkpoint)
+    with pytest.raises(ValueError, match="belongs to a different run"):
+        RestoreCoordinator(store, ledger).restore(digest, plan)
+
+    ledger.append("run", "task.completed", 0, {"task_id": "a", "output": {}})
+    ledger.append("run", "task.completed", 0, {"task_id": "a", "output": {}})
+    checkpoint = Checkpoint(
+        FORMAT_VERSION,
+        plan.run_id,
+        graph_fingerprint(plan),
+        (TaskCheckpoint("a", "pending", task_fingerprint(plan.tasks[0]), ()),),
+    )
+    digest = store.put(checkpoint)
+    with pytest.raises(ValueError, match="duplicate committed task event"):
+        RestoreCoordinator(store, ledger).restore(digest, plan)

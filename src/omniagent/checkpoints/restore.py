@@ -7,7 +7,14 @@ from typing import Any
 
 from ..orchestration import OrchestrationPlan
 from ..trace import EventLedger
-from .core import Checkpoint, CheckpointStore, RecoveryPlan, graph_fingerprint, plan_recovery
+from .core import (
+    FORMAT_VERSION,
+    Checkpoint,
+    CheckpointStore,
+    RecoveryPlan,
+    graph_fingerprint,
+    plan_recovery,
+)
 
 
 @dataclass(frozen=True)
@@ -31,16 +38,26 @@ class RestoreCoordinator:
         if checkpoint.graph_fingerprint != graph_fingerprint(plan):
             raise ValueError("checkpoint plan fingerprint mismatch")
         events = self.ledger.events(plan.run_id)
-        if checkpoint.event_cursor and (
-            not events or events[-1].sequence < checkpoint.event_cursor
+        if checkpoint.event_cursor and not any(
+            event.sequence == checkpoint.event_cursor for event in events
         ):
+            all_events = self.ledger.events()
+            if any(event.sequence == checkpoint.event_cursor for event in all_events):
+                raise ValueError("checkpoint event cursor belongs to a different run")
+            if not all_events or all_events[-1].sequence < checkpoint.event_cursor:
+                raise ValueError("stale checkpoint event cursor is beyond event log")
+            raise ValueError("checkpoint event cursor does not identify an event")
+        if any(
+            left.sequence >= right.sequence for left, right in zip(events, events[1:], strict=False)
+        ):
+            raise ValueError("event log sequence is not strictly increasing")
+        if checkpoint.event_cursor and events[-1].sequence < checkpoint.event_cursor:
             raise ValueError("stale checkpoint event cursor is beyond event log")
-        if checkpoint.event_cursor and any(
-            event.sequence <= checkpoint.event_cursor for event in events[1:]
-        ):
-            raise ValueError("event log position mismatch")
         states = dict(checkpoint.state or {})
+        states["pending_work"] = list(checkpoint.pending_work)
+        states["budget_counters"] = dict(checkpoint.budget_counters or {})
         tasks = {item.task_id: item for item in checkpoint.tasks}
+        committed_after_cursor: set[str] = set()
         # Completed events after the snapshot are authoritative commits. Never dispatch them again.
         for event in events:
             if event.sequence <= checkpoint.event_cursor:
@@ -48,11 +65,17 @@ class RestoreCoordinator:
             if event.kind == "task.completed":
                 task_id = event.payload.get("task_id")
                 if task_id in tasks:
-                    states.setdefault("outputs", {})[task_id] = event.payload["output"]
-                    states.setdefault("committed_tasks", []).append(task_id)
+                    if task_id in committed_after_cursor:
+                        raise ValueError(f"duplicate committed task event for {task_id}")
+                    committed_after_cursor.add(task_id)
+                    outputs = states.setdefault("outputs", {})
+                    if not isinstance(outputs, dict):
+                        raise ValueError("checkpoint outputs state must be an object")
+                    outputs[task_id] = event.payload["output"]
+        committed = set(states.get("committed_tasks", [])) | committed_after_cursor
+        states["committed_tasks"] = sorted(committed)
         available = set(states.get("artifact_refs", []))
         recovery = plan_recovery(checkpoint, plan, available_artifacts=available)
-        committed = set(states.get("committed_tasks", []))
         rerunnable = tuple(task for task in recovery.rerunnable if task not in committed)
         recovery = RecoveryPlan(
             tuple(sorted(set(recovery.reusable) | committed)),
@@ -67,14 +90,24 @@ class RestoreCoordinator:
             (f"restored_cursor={checkpoint.event_cursor}", f"event_log_length={len(events)}"),
         )
 
-    def checkpoint(self, plan: OrchestrationPlan, tasks: tuple, state: dict[str, Any]) -> str:
+    def checkpoint(
+        self,
+        plan: OrchestrationPlan,
+        tasks: tuple,
+        state: dict[str, Any],
+        *,
+        pending_work: tuple[str, ...] = (),
+        budget_counters: dict[str, int | float] | None = None,
+    ) -> str:
         events = self.ledger.events(plan.run_id)
         checkpoint = Checkpoint(
-            1,
+            FORMAT_VERSION,
             plan.run_id,
             graph_fingerprint(plan),
             tuple(tasks),
             max((event.sequence for event in events), default=0),
             state,
+            pending_work,
+            budget_counters,
         )
         return self.store.put(checkpoint)
