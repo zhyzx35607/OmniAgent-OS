@@ -102,6 +102,8 @@ def main() -> None:
     demo.add_argument("--seed", type=int, default=0)
     lease_replay = distributed_sub.add_parser("replay")
     lease_replay.add_argument("events", nargs="?", help="versioned worker-event JSONL file")
+    lease_replay.add_argument("--input", dest="events_option",
+                              help="versioned worker-event JSONL file")
     lease_replay.add_argument("--store", help="replay the coordinator SQLite event log")
     execution = sub.add_parser("execution")
     execution_sub = execution.add_subparsers(dest="execution_command", required=True)
@@ -528,18 +530,23 @@ def main() -> None:
             print(rendered, end="")
     elif args.command == "distributed":
         if args.distributed_command == "replay":
+            if args.events and args.events_option:
+                parser.error("distributed replay accepts only one JSONL input")
+            events_path = args.events_option or args.events
             if args.store:
+                if events_path:
+                    parser.error("distributed replay accepts either JSONL input or --store")
                 from .distributed import Coordinator
 
                 coordinator = Coordinator(args.store)
                 print(json.dumps({"events": coordinator.events(), "tasks": coordinator.state},
                                  indent=2, sort_keys=True))
             else:
-                if not args.events:
+                if not events_path:
                     parser.error("distributed replay requires events or --store")
                 from .distributed.replay import replay_jsonl
 
-                print(json.dumps(replay_jsonl(args.events), indent=2, sort_keys=True))
+                print(json.dumps(replay_jsonl(events_path), indent=2, sort_keys=True))
         else:
             from .distributed.demo import run_demo
 

@@ -115,3 +115,36 @@ def test_versioned_event_log_replays_through_cli_and_rejects_stale_fence(
         "task.submitted", "task.assigned", "worker.heartbeat", "lease.expired",
         "task.assigned", "task.result_committed",
     ]
+
+
+def test_worker_jsonl_replays_through_distributed_cli(tmp_path, capsys, monkeypatch):
+    events = [
+        {"version": 1, "kind": "task.submitted", "task_id": "task", "worker_id": None,
+         "timestamp": 0, "payload": {"idempotency_key": "key"}},
+        {"version": 1, "kind": "lease.claimed", "task_id": "task", "worker_id": "old",
+         "timestamp": 1, "payload": {"attempt": 1, "fence": 1, "expires_at": 2}},
+        {"version": 1, "kind": "lease.expired", "task_id": "task", "worker_id": "old",
+         "timestamp": 2, "payload": {"fence": 1}},
+        {"version": 1, "kind": "lease.claimed", "task_id": "task", "worker_id": "new",
+         "timestamp": 3, "payload": {"attempt": 2, "fence": 2, "expires_at": 5}},
+        {"version": 1, "kind": "result.submitted", "task_id": "task", "worker_id": "new",
+         "timestamp": 4, "payload": {"fence": 2, "result": 42}},
+        {"version": 1, "kind": "result.submitted", "task_id": "task", "worker_id": "old",
+         "timestamp": 4, "payload": {"fence": 1, "result": 41}},
+    ]
+    path = tmp_path / "workers.jsonl"
+    path.write_text("".join(json.dumps(event) + "\n" for event in events), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["omniagent", "distributed", "replay", "--input",
+                                       str(path)])
+
+    main()
+
+    report = json.loads(capsys.readouterr().out)
+    commit_kinds = [entry["kind"] for entry in report["lease_history"]
+                    if entry["kind"].startswith("commit.")]
+    assert commit_kinds == [
+        "commit.accepted", "commit.rejected",
+    ]
+    assert report["tasks"]["task"]["result"] == 42
+    assert report["tasks"]["task"]["status"] == "completed"
+    assert report["stale_commit_rejections"] == 1
