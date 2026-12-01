@@ -77,6 +77,19 @@ def main() -> None:
     memory_history.add_argument("subject")
     memory_history.add_argument("--predicate")
     memory_history.add_argument("--store", default="memory.sqlite")
+    knowledge = sub.add_parser("knowledge")
+    knowledge_sub = knowledge.add_subparsers(dest="knowledge_command", required=True)
+    knowledge_ingest = knowledge_sub.add_parser("ingest")
+    knowledge_ingest.add_argument("run_id")
+    knowledge_ingest.add_argument("--trace-store", required=True)
+    knowledge_ingest.add_argument("--store", default="evidence.sqlite")
+    knowledge_report = knowledge_sub.add_parser("report")
+    knowledge_report.add_argument("--store", default="evidence.sqlite")
+    knowledge_report.add_argument("--output")
+    knowledge_explain = knowledge_sub.add_parser("explain")
+    knowledge_explain.add_argument("claim_id")
+    knowledge_explain.add_argument("--max-hops", type=int, default=2)
+    knowledge_explain.add_argument("--store", default="evidence.sqlite")
     policy = sub.add_parser("policy")
     policy_sub = policy.add_subparsers(dest="policy_command", required=True)
     policy_validate = policy_sub.add_parser("validate")
@@ -268,5 +281,23 @@ def main() -> None:
         else:
             print(json.dumps([record.__dict__ for record in graph.assertion_history(
                 args.subject, args.predicate)], indent=2))
+    elif args.command == "knowledge":
+        from .knowledge import EvidenceGraph
+
+        graph = EvidenceGraph(args.store)
+        if args.knowledge_command == "ingest":
+            events = EventLedger(args.trace_store).events(args.run_id)
+            if not events:
+                raise SystemExit(f"no recorded events for run {args.run_id!r}")
+            counts = graph.ingest(args.run_id, events)
+            print(json.dumps({"run_id": args.run_id, "ingested": counts}, sort_keys=True))
+        elif args.knowledge_command == "explain":
+            print(json.dumps(graph.explanation(args.claim_id, args.max_hops), sort_keys=True))
+        else:
+            rendered = json.dumps(graph.report(), indent=2, sort_keys=True) + "\n"
+            if args.output:
+                Path(args.output).write_text(rendered, encoding="utf-8")
+            else:
+                print(rendered, end="")
     else:
         print(json.dumps({"status": "ready", "providers": ["mock"]}))
