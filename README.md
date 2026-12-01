@@ -34,6 +34,7 @@ omniagent run "Summarize the incident" --trace trace.sqlite
 omniagent trace --store trace.sqlite
 omniagent replay cli-run --store trace.sqlite
 omniagent distributed demo --store distributed.sqlite
+omniagent sandbox demo
 omniagent eval run --suite examples/suite.json --format markdown
 omniagent eval run --suite examples/suite.json --baseline examples/baseline.json --format json
 ```

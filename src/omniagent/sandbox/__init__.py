@@ -3,20 +3,32 @@
 # Retain the original in-process JSON-schema tool API.
 from ..sandbox_legacy import PolicyDenied, Tool, ToolSandbox
 from .executor import (
+    ExecutionBackend,
+    ExecutionReceipt,
+    ExecutionRequest,
     ExecutionResult,
     ExecutionStatus,
+    FailureCode,
     FilesystemGrant,
+    LocalExecutionBackend,
     SandboxExecutor,
+    SandboxPolicy,
     SandboxProfile,
     SubprocessExecutor,
 )
 
 __all__ = [
+    "ExecutionBackend",
+    "ExecutionReceipt",
+    "ExecutionRequest",
     "ExecutionResult",
     "ExecutionStatus",
+    "FailureCode",
     "FilesystemGrant",
+    "LocalExecutionBackend",
     "SandboxExecutor",
     "SandboxProfile",
+    "SandboxPolicy",
     "SubprocessExecutor",
     "PolicyDenied",
     "Tool",

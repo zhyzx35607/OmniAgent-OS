@@ -97,6 +97,261 @@ class SandboxExecutor(Protocol):
     ) -> ExecutionResult: ...
 
 
+class FailureCode(StrEnum):
+    POLICY_DENIED = "policy_denied"
+    INVALID_REQUEST = "invalid_request"
+    LAUNCH_FAILURE = "launch_failure"
+    TIMEOUT = "timeout"
+    CANCELLED = "cancelled"
+    OUTPUT_LIMIT = "output_limit"
+    EXITED = "exited"
+
+
+@dataclass(frozen=True)
+class SandboxPolicy:
+    """Capabilities and resource ceilings for a local execution request."""
+
+    allowed_paths: tuple[FilesystemGrant, ...] = ()
+    environment: tuple[str, ...] = ("PATH", "LANG", "LC_ALL", "TZ")
+    allow_subprocess: bool = False
+    wall_clock_seconds: float = 5.0
+    output_bytes: int = 65536
+
+    def __post_init__(self) -> None:
+        if self.wall_clock_seconds <= 0 or self.output_bytes < 0:
+            raise ValueError("deadline must be positive and output_bytes nonnegative")
+        if len(set(self.environment)) != len(self.environment) or any(
+            not key or "=" in key for key in self.environment
+        ):
+            raise ValueError("environment must contain unique variable names")
+        for grant in self.allowed_paths:
+            if not Path(grant.path).is_absolute():
+                raise ValueError("allowed paths must be absolute")
+
+
+@dataclass(frozen=True)
+class ExecutionRequest:
+    """A single executable request, bounded by a :class:`SandboxPolicy`."""
+
+    command: tuple[str, ...]
+    workspace: str
+    environment: tuple[tuple[str, str], ...] = ()
+    requested_paths: tuple[FilesystemGrant, ...] = ()
+    run_id: str = "sandbox-run"
+
+    def __post_init__(self) -> None:
+        if not self.command or any(not isinstance(arg, str) for arg in self.command):
+            raise ValueError("command must contain at least one string")
+        if len(dict(self.environment)) != len(self.environment):
+            raise ValueError("environment contains duplicate keys")
+        if any(not key or "=" in key or "\x00" in key or "\x00" in value
+               for key, value in self.environment):
+            raise ValueError("invalid environment entry")
+
+
+@dataclass(frozen=True)
+class ExecutionReceipt:
+    run_id: str
+    status: ExecutionStatus
+    failure_code: FailureCode | None
+    policy_decision: dict[str, object]
+    resource_usage: dict[str, float | int | bool]
+    exit_status: int | None
+    stdout: str = ""
+    stderr: str = ""
+    output_truncated: bool = False
+    reason: str = ""
+
+    def to_dict(self) -> dict[str, object]:
+        result = asdict(self)
+        result["status"] = self.status.value
+        result["failure_code"] = self.failure_code.value if self.failure_code else None
+        return result
+
+
+class ExecutionBackend(Protocol):
+    def execute(
+        self,
+        request: ExecutionRequest,
+        policy: SandboxPolicy,
+        *,
+        cancellation: object | None = None,
+    ) -> ExecutionReceipt: ...
+
+
+class LocalExecutionBackend:
+    """Capability-bounded local subprocess backend with auditable receipts.
+
+    Path grants are resolved and checked before launch. On systems without an
+    OS namespace this backend is process/environment/output bounded but does
+    not claim to hide other host files from a malicious executable.
+    """
+
+    def execute(
+        self,
+        request: ExecutionRequest,
+        policy: SandboxPolicy,
+        *,
+        cancellation: object | None = None,
+    ) -> ExecutionReceipt:
+        started = time.monotonic()
+        workspace = Path(request.workspace).resolve()
+        requested_env = dict(request.environment)
+        def receipt(status, code, decision, exit_status=None, **kwargs):
+            usage = {"wall_seconds": time.monotonic() - started,
+                     "output_bytes": len(kwargs.get("stdout", "").encode()) +
+                     len(kwargs.get("stderr", "").encode()),
+                     "output_truncated": kwargs.get("output_truncated", False)}
+            return ExecutionReceipt(request.run_id, status, code, decision, usage,
+                                    exit_status, **kwargs)
+
+        if not policy.allow_subprocess:
+            return receipt(ExecutionStatus.POLICY_DENIED, FailureCode.POLICY_DENIED,
+                           {"allowed": False, "reason": "subprocess capability denied"},
+                           reason="subprocess capability denied")
+        if any(key not in policy.environment for key in requested_env):
+            return receipt(ExecutionStatus.POLICY_DENIED, FailureCode.POLICY_DENIED,
+                           {"allowed": False, "reason": "environment variable denied"},
+                           reason="environment variable denied")
+        grants = policy.allowed_paths
+        requests = request.requested_paths
+        for requested in requests:
+            target = Path(requested.path).resolve()
+            try:
+                target.relative_to(workspace)
+            except ValueError:
+                return receipt(ExecutionStatus.POLICY_DENIED, FailureCode.POLICY_DENIED,
+                               {"allowed": False, "path": requested.path,
+                                "reason": "path outside workspace"},
+                               reason="path outside workspace")
+            if not any(target == Path(grant.path).resolve()
+                       and (not requested.read or grant.read)
+                       and (not requested.write or grant.write) for grant in grants):
+                return receipt(ExecutionStatus.POLICY_DENIED, FailureCode.POLICY_DENIED,
+                               {"allowed": False, "path": requested.path,
+                                "reason": "path capability denied"},
+                               reason="path capability denied")
+        env = {key: value for key, value in request.environment
+               if key in policy.environment}
+        try:
+            process = subprocess.Popen(request.command, cwd=workspace, env=env,
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, start_new_session=True)
+        except (OSError, ValueError) as exc:
+            return receipt(ExecutionStatus.LAUNCH_FAILURE, FailureCode.LAUNCH_FAILURE,
+                           {"allowed": True}, reason=str(exc))
+        effective = SandboxProfile(str(workspace), environment=policy.environment,
+                                   timeout_seconds=policy.wall_clock_seconds,
+                                   output_bytes=policy.output_bytes,
+                                   require_isolation=False)
+        stdout, stderr, timed_out, truncated, cancelled = self._collect(
+            process, effective, cancellation
+        )
+        out = stdout.decode("utf-8", errors="replace")
+        err = stderr.decode("utf-8", errors="replace")
+        if timed_out:
+            status, code, reason = (
+                ExecutionStatus.TIMEOUT,
+                FailureCode.TIMEOUT,
+                "wall-clock deadline exceeded",
+            )
+        elif cancelled:
+            status, code, reason = (
+                ExecutionStatus.EXITED,
+                FailureCode.CANCELLED,
+                "execution cancelled",
+            )
+        elif truncated:
+            status, code, reason = (
+                ExecutionStatus.RESOURCE_EXHAUSTED,
+                FailureCode.OUTPUT_LIMIT,
+                "output limit exceeded",
+            )
+        elif process.returncode == 0:
+            status, code, reason = ExecutionStatus.SUCCESS, None, ""
+        else:
+            status, code, reason = (
+                ExecutionStatus.EXITED,
+                FailureCode.EXITED,
+                "command returned nonzero status",
+            )
+        return receipt(status, code, {"allowed": True, "paths": [p.path for p in requests],
+                                      "environment": sorted(requested_env)},
+                       process.returncode, stdout=out, stderr=err,
+                       output_truncated=truncated, reason=reason)
+
+    @classmethod
+    def _collect(cls, process, profile, cancellation=None):
+        selector = selectors.DefaultSelector()
+        captured = {process.stdout: bytearray(), process.stderr: bytearray()}
+        for stream in captured:
+            os.set_blocking(stream.fileno(), False)
+            selector.register(stream, selectors.EVENT_READ)
+        deadline = time.monotonic() + profile.timeout_seconds
+        total = 0
+        truncated = timed_out = cancelled = False
+        while selector.get_map():
+            if cancellation is not None and getattr(cancellation, "is_set", lambda: False)():
+                cancelled = True
+                cls._kill_group(process)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 and process.poll() is None:
+                timed_out = True
+                cls._kill_group(process)
+            events = selector.select(max(0, min(remaining, 0.05)))
+            for key, _ in events:
+                data = os.read(key.fd, 65536)
+                if not data:
+                    selector.unregister(key.fileobj)
+                    key.fileobj.close()
+                    continue
+                room = max(0, profile.output_bytes - total)
+                keep = min(room, len(data))
+                captured[key.fileobj].extend(data[:keep])
+                total += keep
+                truncated |= keep < len(data)
+            if process.poll() is not None and not events:
+                for key in list(selector.get_map().values()):
+                    try:
+                        data = os.read(key.fd, 65536)
+                    except BlockingIOError:
+                        continue
+                    if not data:
+                        selector.unregister(key.fileobj)
+                        key.fileobj.close()
+                    else:
+                        room = max(0, profile.output_bytes - total)
+                        keep = min(room, len(data))
+                        captured[key.fileobj].extend(data[:keep])
+                        total += keep
+                        truncated |= keep < len(data)
+        process.wait()
+        selector.close()
+        cls._last_cancelled = cancelled
+        return (
+            bytes(captured[process.stdout]),
+            bytes(captured[process.stderr]),
+            timed_out,
+            truncated,
+            cancelled,
+        )
+
+    @staticmethod
+    def _kill_group(process: subprocess.Popen[bytes]) -> None:
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            process.wait(timeout=0.2)
+        except subprocess.TimeoutExpired:
+            pass
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
 def _limits(cpu_seconds: int, memory_bytes: int):
     def apply() -> None:
         import resource

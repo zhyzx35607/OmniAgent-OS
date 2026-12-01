@@ -1,12 +1,18 @@
 import os
 import shutil
 import sys
+import threading
 import time
 
 import pytest
 
 from omniagent.sandbox import (
+    ExecutionRequest,
     ExecutionStatus,
+    FailureCode,
+    FilesystemGrant,
+    LocalExecutionBackend,
+    SandboxPolicy,
     SandboxProfile,
     SubprocessExecutor,
 )
@@ -54,3 +60,47 @@ def test_namespace_denies_host_filesystem_and_limits_process(tmp_path):
         time.sleep(0.02)
     else:
         raise AssertionError("timed-out process group survived cleanup")
+
+
+def test_local_backend_denies_path_and_environment_and_bounds_output(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    policy = SandboxPolicy(
+        allowed_paths=(FilesystemGrant(str(workspace), read=True),),
+        environment=("PATH",), allow_subprocess=True, wall_clock_seconds=2,
+        output_bytes=12,
+    )
+    backend = LocalExecutionBackend()
+    traversal = backend.execute(
+        ExecutionRequest((sys.executable, "-c", "pass"), str(workspace),
+                         requested_paths=(FilesystemGrant(str(tmp_path), read=True),)), policy
+    )
+    assert traversal.failure_code == FailureCode.POLICY_DENIED
+    environment = backend.execute(
+        ExecutionRequest((sys.executable, "-c", "pass"), str(workspace),
+                         environment=(("HOME", "/tmp"),)), policy
+    )
+    assert environment.failure_code == FailureCode.POLICY_DENIED
+    output = backend.execute(
+        ExecutionRequest((sys.executable, "-c", "print('x' * 100)"), str(workspace)), policy
+    )
+    assert output.failure_code == FailureCode.OUTPUT_LIMIT
+    assert output.resource_usage["output_bytes"] <= policy.output_bytes
+
+
+def test_local_backend_deadline_and_cancellation(tmp_path):
+    policy = SandboxPolicy(allow_subprocess=True, wall_clock_seconds=0.1, output_bytes=16)
+    backend = LocalExecutionBackend()
+    timed = backend.execute(
+        ExecutionRequest((sys.executable, "-c", "import time; time.sleep(2)"), str(tmp_path)),
+        policy,
+    )
+    assert timed.failure_code == FailureCode.TIMEOUT
+
+    event = threading.Event()
+    event.set()
+    cancelled = backend.execute(
+        ExecutionRequest((sys.executable, "-c", "import time; time.sleep(2)"), str(tmp_path)),
+        SandboxPolicy(allow_subprocess=True, wall_clock_seconds=2), cancellation=event,
+    )
+    assert cancelled.failure_code == FailureCode.CANCELLED
