@@ -17,8 +17,9 @@ DEFAULT_MAX_PAYLOAD_BYTES = 4 * 1024 * 1024
 
 
 def _canonical(value: Any) -> bytes:
-    return json.dumps(value, sort_keys=True, separators=(",", ":"),
-                      ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+    ).encode("utf-8")
 
 
 @dataclass(frozen=True)
@@ -36,12 +37,18 @@ class Checkpoint:
     run_id: str
     graph_fingerprint: str
     tasks: tuple[TaskCheckpoint, ...]
+    event_cursor: int = 0
+    state: dict[str, Any] | None = None
 
     def validate(self) -> None:
         if self.format_version != FORMAT_VERSION:
             raise ValueError(f"unsupported checkpoint format version {self.format_version}")
         if not self.run_id or not self.graph_fingerprint or not self.tasks:
             raise ValueError("checkpoint requires run_id, graph fingerprint, and tasks")
+        if type(self.event_cursor) is not int or self.event_cursor < 0:
+            raise ValueError("checkpoint event cursor must be a non-negative integer")
+        if self.state is not None and not isinstance(self.state, dict):
+            raise ValueError("checkpoint state must be an object")
         task_ids = [task.task_id for task in self.tasks]
         if any(not task_id for task_id in task_ids) or len(set(task_ids)) != len(task_ids):
             raise ValueError("checkpoint task ids must be unique and non-empty")
@@ -62,56 +69,100 @@ class Checkpoint:
 
     def to_dict(self) -> dict[str, Any]:
         self.validate()
-        return {"format_version": self.format_version, "run_id": self.run_id,
-                "graph_fingerprint": self.graph_fingerprint,
-                "tasks": [asdict(task) for task in self.tasks]}
+        return {
+            "format_version": self.format_version,
+            "run_id": self.run_id,
+            "graph_fingerprint": self.graph_fingerprint,
+            "tasks": [asdict(task) for task in self.tasks],
+            "event_cursor": self.event_cursor,
+            "state": self.state,
+        }
 
     @classmethod
     def from_dict(cls, data: Any) -> Checkpoint:
-        if not isinstance(data, dict) or set(data) != {
-            "format_version", "run_id", "graph_fingerprint", "tasks"
-        } or not isinstance(data["tasks"], list):
+        if (
+            not isinstance(data, dict)
+            or set(data)
+            != {"format_version", "run_id", "graph_fingerprint", "tasks", "event_cursor", "state"}
+            or not isinstance(data["tasks"], list)
+        ):
             raise ValueError("invalid checkpoint document")
         tasks = []
-        valid_metadata = (type(data["format_version"]) is int
-                          and isinstance(data["run_id"], str)
-                          and isinstance(data["graph_fingerprint"], str))
+        valid_metadata = (
+            type(data["format_version"]) is int
+            and isinstance(data["run_id"], str)
+            and isinstance(data["graph_fingerprint"], str)
+        )
         if not valid_metadata:
             raise ValueError("invalid checkpoint metadata types")
         if data["format_version"] != FORMAT_VERSION:
             raise ValueError(f"unsupported checkpoint format version {data['format_version']}")
         for item in data["tasks"]:
             if not isinstance(item, dict) or set(item) != {
-                "task_id", "state", "fingerprint", "dependencies", "artifact_refs"
+                "task_id",
+                "state",
+                "fingerprint",
+                "dependencies",
+                "artifact_refs",
             }:
                 raise ValueError("invalid checkpoint task")
-            if (not isinstance(item["task_id"], str) or not isinstance(item["state"], str)
-                    or not isinstance(item["fingerprint"], str)
-                    or not isinstance(item["dependencies"], list)
-                    or not all(isinstance(value, str) for value in item["dependencies"])
-                    or not isinstance(item["artifact_refs"], list)
-                    or not all(isinstance(value, str) for value in item["artifact_refs"])):
+            if (
+                not isinstance(item["task_id"], str)
+                or not isinstance(item["state"], str)
+                or not isinstance(item["fingerprint"], str)
+                or not isinstance(item["dependencies"], list)
+                or not all(isinstance(value, str) for value in item["dependencies"])
+                or not isinstance(item["artifact_refs"], list)
+                or not all(isinstance(value, str) for value in item["artifact_refs"])
+            ):
                 raise ValueError("invalid checkpoint task field types")
-            tasks.append(TaskCheckpoint(item["task_id"], item["state"], item["fingerprint"],
-                                        tuple(item["dependencies"]), tuple(item["artifact_refs"])))
-        result = cls(data["format_version"], data["run_id"], data["graph_fingerprint"],
-                     tuple(tasks))
+            tasks.append(
+                TaskCheckpoint(
+                    item["task_id"],
+                    item["state"],
+                    item["fingerprint"],
+                    tuple(item["dependencies"]),
+                    tuple(item["artifact_refs"]),
+                )
+            )
+        result = cls(
+            data["format_version"],
+            data["run_id"],
+            data["graph_fingerprint"],
+            tuple(tasks),
+            data["event_cursor"],
+            data["state"],
+        )
         result.validate()
         return result
 
 
 def task_fingerprint(task: Any) -> str:
-    return hashlib.sha256(_canonical({"task_id": task.task_id, "agent": task.agent,
-                                      "input": task.input,
-                                      "dependencies": sorted(task.depends_on),
-                                      "max_attempts": task.max_attempts,
-                                      "cost": task.cost})).hexdigest()
+    return hashlib.sha256(
+        _canonical(
+            {
+                "task_id": task.task_id,
+                "agent": task.agent,
+                "input": task.input,
+                "dependencies": sorted(task.depends_on),
+                "max_attempts": task.max_attempts,
+                "cost": task.cost,
+            }
+        )
+    ).hexdigest()
 
 
 def graph_fingerprint(plan: OrchestrationPlan) -> str:
-    return hashlib.sha256(_canonical({"run_id": plan.run_id,
-                                      "tasks": [asdict(task) for task in sorted(
-                                          plan.tasks, key=lambda item: item.task_id)]})).hexdigest()
+    return hashlib.sha256(
+        _canonical(
+            {
+                "run_id": plan.run_id,
+                "tasks": [
+                    asdict(task) for task in sorted(plan.tasks, key=lambda item: item.task_id)
+                ],
+            }
+        )
+    ).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -122,8 +173,12 @@ class RecoveryPlan:
     reasons: dict[str, str]
 
     def to_dict(self) -> dict[str, Any]:
-        return {"reusable": list(self.reusable), "rerunnable": list(self.rerunnable),
-                "blocked": list(self.blocked), "reasons": self.reasons}
+        return {
+            "reusable": list(self.reusable),
+            "rerunnable": list(self.rerunnable),
+            "blocked": list(self.blocked),
+            "reasons": self.reasons,
+        }
 
     @property
     def resumable(self) -> tuple[str, ...]:
@@ -138,8 +193,9 @@ class RecoveryPlan:
         return self.blocked
 
 
-def plan_recovery(checkpoint: Checkpoint, current: OrchestrationPlan,
-                  available_artifacts: set[str] | None = None) -> RecoveryPlan:
+def plan_recovery(
+    checkpoint: Checkpoint, current: OrchestrationPlan, available_artifacts: set[str] | None = None
+) -> RecoveryPlan:
     checkpoint.validate()
     current.validate()
     saved = {task.task_id: task for task in checkpoint.tasks}
@@ -161,8 +217,10 @@ def plan_recovery(checkpoint: Checkpoint, current: OrchestrationPlan,
         elif old.fingerprint != task_fingerprint(new):
             rerunnable.add(task_id)
         elif old.state == TaskState.SUCCEEDED.value:
-            missing_artifacts = (available_artifacts is not None
-                                 and not set(old.artifact_refs) <= available_artifacts)
+            missing_artifacts = (
+                available_artifacts is not None
+                and not set(old.artifact_refs) <= available_artifacts
+            )
             if missing_artifacts:
                 rerunnable.add(task_id)
             else:
@@ -171,9 +229,11 @@ def plan_recovery(checkpoint: Checkpoint, current: OrchestrationPlan,
             rerunnable.add(task_id)
     if available_artifacts is not None:
         for task_id, task in saved.items():
-            if (task.state == TaskState.SUCCEEDED.value
-                    and not set(task.artifact_refs) <= available_artifacts
-                    and task_id in reusable):
+            if (
+                task.state == TaskState.SUCCEEDED.value
+                and not set(task.artifact_refs) <= available_artifacts
+                and task_id in reusable
+            ):
                 reusable.remove(task_id)
                 rerunnable.add(task_id)
     changed = True
@@ -185,19 +245,31 @@ def plan_recovery(checkpoint: Checkpoint, current: OrchestrationPlan,
                 reusable.remove(task_id)
                 rerunnable.add(task_id)
                 changed = True
-    reasons = {**blocked, **{task_id: "artifact_missing" if available_artifacts is not None
-                            and saved[task_id].state == TaskState.SUCCEEDED.value
-                            and not set(saved[task_id].artifact_refs) <= available_artifacts
-                            else "task_or_dependency_changed" for task_id in sorted(rerunnable)}}
-    return RecoveryPlan(tuple(sorted(reusable)), tuple(sorted(rerunnable)),
-                        tuple(sorted(blocked)), reasons)
+    reasons = {
+        **blocked,
+        **{
+            task_id: "artifact_missing"
+            if available_artifacts is not None
+            and saved[task_id].state == TaskState.SUCCEEDED.value
+            and not set(saved[task_id].artifact_refs) <= available_artifacts
+            else "task_or_dependency_changed"
+            for task_id in sorted(rerunnable)
+        },
+    }
+    return RecoveryPlan(
+        tuple(sorted(reusable)), tuple(sorted(rerunnable)), tuple(sorted(blocked)), reasons
+    )
 
 
 class CheckpointStore:
     """Filesystem checkpoint store with atomic content-addressed writes."""
 
-    def __init__(self, root: str | Path, max_index_entries: int = 256,
-                 max_payload_bytes: int = DEFAULT_MAX_PAYLOAD_BYTES):
+    def __init__(
+        self,
+        root: str | Path,
+        max_index_entries: int = 256,
+        max_payload_bytes: int = DEFAULT_MAX_PAYLOAD_BYTES,
+    ):
         if max_index_entries < 1:
             raise ValueError("max_index_entries must be positive")
         if max_payload_bytes < 1:
@@ -245,6 +317,23 @@ class CheckpointStore:
             raise ValueError("corrupted checkpoint content") from error
         return Checkpoint.from_dict(data)
 
+    def latest(self, run_id: str) -> tuple[str, Checkpoint] | None:
+        """Return newest valid checkpoint for a run; corrupt index entries are skipped."""
+        try:
+            entries = json.loads(self.index_path.read_text(encoding="utf-8"))
+        except (FileNotFoundError, json.JSONDecodeError):
+            return None
+        if not isinstance(entries, list) or len(entries) > self.max_index_entries:
+            raise ValueError("invalid checkpoint index")
+        for digest in reversed(entries):
+            try:
+                checkpoint = self.get(digest)
+            except (ValueError, OSError):
+                continue
+            if checkpoint.run_id == run_id:
+                return digest, checkpoint
+        return None
+
     def _index(self, digest: str) -> None:
         try:
             index = json.loads(self.index_path.read_text(encoding="utf-8"))
@@ -253,7 +342,7 @@ class CheckpointStore:
             entries = []
         entries = [item for item in entries if item != digest]
         entries.append(digest)
-        payload = _canonical(entries[-self.max_index_entries:])
+        payload = _canonical(entries[-self.max_index_entries :])
         fd, temporary = tempfile.mkstemp(dir=self.root, prefix=".index-")
         try:
             with os.fdopen(fd, "wb") as stream:

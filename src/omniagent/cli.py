@@ -130,6 +130,7 @@ def main() -> None:
     checkpoint_recover.add_argument("digest")
     checkpoint_recover.add_argument("--store", required=True)
     checkpoint_recover.add_argument("--plan", required=True)
+    checkpoint_recover.add_argument("--events", required=True, help="SQLite event ledger")
     checkpoint_recover.add_argument(
         "--artifacts", help="JSON file containing available artifact references"
     )
@@ -300,8 +301,11 @@ def main() -> None:
         )
         Path(args.output).write_text(result.canonical_jsonl(), encoding="utf-8")
         Path(args.diagnostics).write_text(
-            json.dumps({"run_id": result.run_id, "diagnostics": diagnostics},
-                       sort_keys=True, indent=2) + "\n", encoding="utf-8"
+            json.dumps(
+                {"run_id": result.run_id, "diagnostics": diagnostics}, sort_keys=True, indent=2
+            )
+            + "\n",
+            encoding="utf-8",
         )
         if input_diagnostics:
             raise SystemExit(1)
@@ -327,7 +331,8 @@ def main() -> None:
                     try:
                         item = json.loads(line)
                         request = ExecutionRequest(
-                            tuple(item["command"]), item["workspace"],
+                            tuple(item["command"]),
+                            item["workspace"],
                             tuple(tuple(pair) for pair in item.get("environment", [])),
                             tuple(FilesystemGrant(**grant) for grant in item.get("paths", [])),
                             str(item.get("run_id", f"jsonl-{line_number}")),
@@ -350,8 +355,11 @@ def main() -> None:
                             if timer:
                                 timer.cancel()
                     except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
-                        result = {"run_id": f"jsonl-{line_number}", "status": "invalid_request",
-                                  "reason": str(exc)}
+                        result = {
+                            "run_id": f"jsonl-{line_number}",
+                            "status": "invalid_request",
+                            "reason": str(exc),
+                        }
                     print(json.dumps(result, sort_keys=True), flush=True)
             finally:
                 if source is not sys.stdin:
@@ -365,23 +373,35 @@ def main() -> None:
         with tempfile.TemporaryDirectory(prefix="omniagent-sandbox-") as temporary:
             workspace = Path(temporary) / "workspace"
             workspace.mkdir()
-            policy = SandboxPolicy(allowed_paths=(FilesystemGrant(str(workspace), read=True,
-                                                                   write=True),),
-                                   environment=("PATH", "LANG"), allow_subprocess=True,
-                                   wall_clock_seconds=1.0, output_bytes=256)
+            policy = SandboxPolicy(
+                allowed_paths=(FilesystemGrant(str(workspace), read=True, write=True),),
+                environment=("PATH", "LANG"),
+                allow_subprocess=True,
+                wall_clock_seconds=1.0,
+                output_bytes=256,
+            )
             backend = LocalExecutionBackend()
             cases = [
                 ("allowed", [sys.executable, "-c", "print('sandbox-ok')"], (), ()),
-                ("traversal", [sys.executable, "-c", "pass"],
-                 (FilesystemGrant(str(workspace.parent), read=True),), ()),
-                ("environment_denied", [sys.executable, "-c", "pass"], (),
-                 (("HOME", "/nonexistent"),)),
+                (
+                    "traversal",
+                    [sys.executable, "-c", "pass"],
+                    (FilesystemGrant(str(workspace.parent), read=True),),
+                    (),
+                ),
+                (
+                    "environment_denied",
+                    [sys.executable, "-c", "pass"],
+                    (),
+                    (("HOME", "/nonexistent"),),
+                ),
                 ("timeout", [sys.executable, "-c", "import time; time.sleep(10)"], (), ()),
                 ("output_overflow", [sys.executable, "-c", "print('x' * 1024)"], (), ()),
             ]
             for label, command, paths, environment in cases:
-                request = ExecutionRequest(tuple(command), str(workspace), environment,
-                                           paths, f"demo-{label}")
+                request = ExecutionRequest(
+                    tuple(command), str(workspace), environment, paths, f"demo-{label}"
+                )
                 record = backend.execute(request, policy).to_dict()
                 record["scenario"] = label
                 print(json.dumps(record, sort_keys=True))
@@ -392,8 +412,9 @@ def main() -> None:
         if args.policy_command == "validate":
             print(json.dumps({"valid": True, "rules": len(loaded.rules)}, sort_keys=True))
         else:
-            result = evaluate(loaded, tool=args.tool, capabilities=set(args.capability),
-                              run_id=args.run_id)
+            result = evaluate(
+                loaded, tool=args.tool, capabilities=set(args.capability), run_id=args.run_id
+            )
             print(json.dumps(result.to_dict(), sort_keys=True))
             if not result.allowed:
                 raise SystemExit(1)
@@ -428,8 +449,11 @@ def main() -> None:
             records, parse_diagnostics = load_jsonl(args.trace_file)
             diagnostics = validate_records(records, parse_diagnostics)
             if args.trace_action == "validate":
-                validation = {"valid": not diagnostics, "record_count": len(records),
-                              "diagnostics": diagnostics}
+                validation = {
+                    "valid": not diagnostics,
+                    "record_count": len(records),
+                    "diagnostics": diagnostics,
+                }
                 print(json.dumps(validation, indent=2, sort_keys=True), flush=True)
             else:
                 report = summarize(records)
@@ -448,14 +472,24 @@ def main() -> None:
         spans = []
         for event in events:
             payload = event.payload
-            context = SpanContext(str(payload.get("trace_id", "0" * 32)),
-                                  str(payload.get("span_id", f"{event.sequence:016x}")),
-                                  payload.get("parent_span_id"))
-            spans.append(Span(context, str(payload.get("name", event.kind)), event.timestamp,
-                              float(payload.get("end_time", event.timestamp)),
-                              str(payload.get("status", "OK")), payload))
-        exporter = OTLPExporter(args.endpoint, args.batch_size, args.queue_size,
-                                sensitive_fields=args.sensitive_field)
+            context = SpanContext(
+                str(payload.get("trace_id", "0" * 32)),
+                str(payload.get("span_id", f"{event.sequence:016x}")),
+                payload.get("parent_span_id"),
+            )
+            spans.append(
+                Span(
+                    context,
+                    str(payload.get("name", event.kind)),
+                    event.timestamp,
+                    float(payload.get("end_time", event.timestamp)),
+                    str(payload.get("status", "OK")),
+                    payload,
+                )
+            )
+        exporter = OTLPExporter(
+            args.endpoint, args.batch_size, args.queue_size, sensitive_fields=args.sensitive_field
+        )
         exporter.export(spans)
         report = exporter.shutdown()
         report.update({"run_id": args.run_id, "span_count": len(spans)})
@@ -469,25 +503,35 @@ def main() -> None:
     elif args.command == "eval":
         if args.eval_command == "schedule":
             cases = load_cases(args.cases)
-            fixtures = {record["id"]: record for record in read_jsonl(args.cases)
-                        if record.get("type") == "case"}
+            fixtures = {
+                record["id"]: record
+                for record in read_jsonl(args.cases)
+                if record.get("type") == "case"
+            }
 
             def fixture_runner(case):
                 record = fixtures[case.id]
                 supplied = record.get("outcome")
                 if supplied is not None:
-                    return EvaluationOutcome(bool(supplied.get("passed", False)),
-                                             float(supplied.get("score", 0)),
-                                             int(supplied.get("tokens", case.token_estimate)),
-                                             int(supplied.get("duration_ms",
-                                                              case.time_estimate_ms)),
-                                             supplied.get("details", {}))
-                return EvaluationOutcome(True, 1.0, case.token_estimate,
-                                         case.time_estimate_ms, {"seed": record.get("seed", 0)})
+                    return EvaluationOutcome(
+                        bool(supplied.get("passed", False)),
+                        float(supplied.get("score", 0)),
+                        int(supplied.get("tokens", case.token_estimate)),
+                        int(supplied.get("duration_ms", case.time_estimate_ms)),
+                        supplied.get("details", {}),
+                    )
+                return EvaluationOutcome(
+                    True,
+                    1.0,
+                    case.token_estimate,
+                    case.time_estimate_ms,
+                    {"seed": record.get("seed", 0)},
+                )
 
             budget = ResourceBudget(args.max_tokens, args.max_time_ms, args.concurrency)
-            run = run_cases(cases, fixture_runner, variant=args.variant, run_id=args.run_id,
-                            budget=budget)
+            run = run_cases(
+                cases, fixture_runner, variant=args.variant, run_id=args.run_id, budget=budget
+            )
             result = run_record(run)
             output = {"run": result, "comparison": None}
             if args.baseline:
@@ -499,8 +543,9 @@ def main() -> None:
             if args.jsonl_output:
                 records = [result]
                 if output["comparison"] is not None:
-                    records.append({"schema_version": 1, "type": "comparison",
-                                   **output["comparison"]})
+                    records.append(
+                        {"schema_version": 1, "type": "comparison", **output["comparison"]}
+                    )
                 write_jsonl(args.jsonl_output, records)
             if args.output:
                 Path(args.output).write_text(rendered + "\n", encoding="utf-8")
@@ -524,8 +569,9 @@ def main() -> None:
                 except ValueError as error:
                     message = f"invalid threshold {entry!r}, expected METRIC=VALUE"
                     raise SystemExit(message) from error
-            comparison = compare_replay_runs(load_json(args.current), load_json(args.baseline),
-                                             thresholds)
+            comparison = compare_replay_runs(
+                load_json(args.current), load_json(args.baseline), thresholds
+            )
             rendered = json.dumps(comparison, indent=2, sort_keys=True)
             if args.output:
                 Path(args.output).write_text(rendered + "\n", encoding="utf-8")
@@ -538,9 +584,12 @@ def main() -> None:
             comparison = load_json(args.comparison)
             lines = ["REGRESSION" if comparison.get("regressed") else "PASS"]
             lines.extend(
-                f"{item['case_id']}: {item['kind']}" +
-                (f" ({item['metric']} +{item['delta']} > {item['threshold']})"
-                 if item["kind"] == "threshold_exceeded" else "")
+                f"{item['case_id']}: {item['kind']}"
+                + (
+                    f" ({item['metric']} +{item['delta']} > {item['threshold']})"
+                    if item["kind"] == "threshold_exceeded"
+                    else ""
+                )
                 for item in comparison.get("diagnostics", [])
             )
             print("\n".join(lines))
@@ -627,10 +676,12 @@ def main() -> None:
         plan = load_plan(args.plan)
 
         def synthetic(inputs, dependencies):
-            return AgentResult(True, {"value": inputs.get("value", "") or
-                                      ",".join(sorted(dependencies))},
-                               evidence=("synthetic://" + str(inputs.get("value", "task")),),
-                               tokens=int(inputs.get("tokens", 1)))
+            return AgentResult(
+                True,
+                {"value": inputs.get("value", "") or ",".join(sorted(dependencies))},
+                evidence=("synthetic://" + str(inputs.get("value", "task")),),
+                tokens=int(inputs.get("tokens", 1)),
+            )
 
         agents = {task.agent: synthetic for task in plan.tasks}
         print(json.dumps(Supervisor(plan, agents, args.store).run(), sort_keys=True))
@@ -646,28 +697,57 @@ def main() -> None:
             else:
                 from .orchestration import OrchestrationPlan, TaskSpec
 
-                plan = OrchestrationPlan(1, "synthetic-recovery", (
-                    TaskSpec("collect", "research", input={"query": "sources"}),
-                    TaskSpec("analyze", "analyst", ("collect",), {"mode": "brief"}),
-                    TaskSpec("report", "writer", ("analyze",), {"format": "markdown"}),
-                ))
+                plan = OrchestrationPlan(
+                    1,
+                    "synthetic-recovery",
+                    (
+                        TaskSpec("collect", "research", input={"query": "sources"}),
+                        TaskSpec("analyze", "analyst", ("collect",), {"mode": "brief"}),
+                        TaskSpec("report", "writer", ("analyze",), {"format": "markdown"}),
+                    ),
+                )
                 plan.validate()
-            checkpoint = Checkpoint(FORMAT_VERSION, plan.run_id, graph_fingerprint(plan), tuple(
-                TaskCheckpoint(task.task_id,
-                               TaskState.SUCCEEDED.value if index == 0 else
-                               TaskState.PENDING.value,
-                               task_fingerprint(task), tuple(task.depends_on),
-                               (f"artifact://{task.task_id}/result",) if index == 0 else ())
-                for index, task in enumerate(plan.tasks)))
+            checkpoint = Checkpoint(
+                FORMAT_VERSION,
+                plan.run_id,
+                graph_fingerprint(plan),
+                tuple(
+                    TaskCheckpoint(
+                        task.task_id,
+                        TaskState.SUCCEEDED.value if index == 0 else TaskState.PENDING.value,
+                        task_fingerprint(task),
+                        tuple(task.depends_on),
+                        (f"artifact://{task.task_id}/result",) if index == 0 else (),
+                    )
+                    for index, task in enumerate(plan.tasks)
+                ),
+            )
             print(json.dumps({"digest": store.put(checkpoint)}, sort_keys=True))
         elif args.checkpoint_command == "inspect":
             print(json.dumps(store.get(args.digest).to_dict(), sort_keys=True))
+        elif args.checkpoint_command == "recover":
+            from .checkpoints import RestoreCoordinator
+            restored = RestoreCoordinator(store, EventLedger(args.events)).restore(
+                args.digest, load_plan(args.plan)
+            )
+            print(
+                json.dumps(
+                    {
+                        "recovery": restored.recovery.to_dict(),
+                        "state": restored.state,
+                        "replayed_events": restored.replayed_events,
+                        "diagnostics": list(restored.diagnostics),
+                    },
+                    sort_keys=True,
+                )
+            )
         else:
             saved = store.get(args.digest)
             available_artifacts = None
             if args.artifacts:
-                available_artifacts = set(json.loads(
-                    Path(args.artifacts).read_text(encoding="utf-8")))
+                available_artifacts = set(
+                    json.loads(Path(args.artifacts).read_text(encoding="utf-8"))
+                )
             recovery = plan_recovery(saved, load_plan(args.plan), available_artifacts)
             print(json.dumps(recovery.to_dict(), sort_keys=True))
     elif args.command == "memory":
@@ -682,12 +762,23 @@ def main() -> None:
                 graph.assert_fact(**record)
             print(json.dumps({"imported": len(records)}))
         elif args.memory_command == "query":
-            records = graph.query_assertions(subject=args.subject, predicate=args.predicate,
-                                             as_of=args.as_of, observed_as_of=args.observed_as_of)
+            records = graph.query_assertions(
+                subject=args.subject,
+                predicate=args.predicate,
+                as_of=args.as_of,
+                observed_as_of=args.observed_as_of,
+            )
             print(json.dumps([record.__dict__ for record in records], indent=2))
         else:
-            print(json.dumps([record.__dict__ for record in graph.assertion_history(
-                args.subject, args.predicate)], indent=2))
+            print(
+                json.dumps(
+                    [
+                        record.__dict__
+                        for record in graph.assertion_history(args.subject, args.predicate)
+                    ],
+                    indent=2,
+                )
+            )
     elif args.command == "knowledge":
         from .knowledge import EvidenceGraph
 

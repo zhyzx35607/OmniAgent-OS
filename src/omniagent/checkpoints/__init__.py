@@ -7,6 +7,14 @@ from .core import (
     TaskCheckpoint,
     plan_recovery,
 )
+from .restore import RestoreCoordinator, RestoreResult
 
-__all__ = ["Checkpoint", "CheckpointStore", "RecoveryPlan", "TaskCheckpoint",
-           "plan_recovery"]
+__all__ = [
+    "Checkpoint",
+    "CheckpointStore",
+    "RecoveryPlan",
+    "TaskCheckpoint",
+    "plan_recovery",
+    "RestoreCoordinator",
+    "RestoreResult",
+]
