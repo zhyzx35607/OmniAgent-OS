@@ -116,8 +116,11 @@ class SandboxPolicy:
     allow_subprocess: bool = False
     wall_clock_seconds: float = 5.0
     output_bytes: int = 65536
+    version: int = 1
 
     def __post_init__(self) -> None:
+        if self.version != 1:
+            raise ValueError("unsupported sandbox policy version")
         if self.wall_clock_seconds <= 0 or self.output_bytes < 0:
             raise ValueError("deadline must be positive and output_bytes nonnegative")
         if len(set(self.environment)) != len(self.environment) or any(
@@ -125,8 +128,51 @@ class SandboxPolicy:
         ):
             raise ValueError("environment must contain unique variable names")
         for grant in self.allowed_paths:
-            if not Path(grant.path).is_absolute():
+            if (not Path(grant.path).is_absolute() or not (grant.read or grant.write)):
                 raise ValueError("allowed paths must be absolute")
+
+    @classmethod
+    def from_dict(cls, data: dict[str, object]) -> SandboxPolicy:
+        allowed = {"version", "allowed_paths", "environment", "allow_subprocess",
+                   "wall_clock_seconds", "output_bytes"}
+        if set(data) - allowed or data.get("version") != 1:
+            raise ValueError("unsupported or invalid sandbox policy document")
+        paths = data.get("allowed_paths", [])
+        if not isinstance(paths, list) or not all(isinstance(item, dict) for item in paths):
+            raise ValueError("allowed_paths must be an array of grants")
+        try:
+            grants = tuple(FilesystemGrant(**item) for item in paths)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("invalid filesystem grant") from exc
+        environment = data.get("environment", [])
+        if not isinstance(environment, list) or not all(
+            isinstance(key, str) for key in environment
+        ):
+            raise ValueError("environment must be an array of names")
+        allow_subprocess = data.get("allow_subprocess", False)
+        if not isinstance(allow_subprocess, bool):
+            raise ValueError("allow_subprocess must be boolean")
+        return cls(grants, tuple(environment), allow_subprocess,
+                   float(data.get("wall_clock_seconds", 5.0)),
+                   int(data.get("output_bytes", 65536)), 1)
+
+
+class FilesystemAccessGuard:
+    """Resolve requested paths against a workspace and reject escape paths."""
+
+    def __init__(self, workspace: str | Path):
+        self.workspace = Path(workspace).resolve()
+
+    def resolve(self, path: str | Path) -> Path:
+        candidate = Path(path)
+        if not candidate.is_absolute():
+            candidate = self.workspace / candidate
+        resolved = candidate.resolve()
+        try:
+            resolved.relative_to(self.workspace)
+        except ValueError as exc:
+            raise PermissionError("path outside workspace") from exc
+        return resolved
 
 
 @dataclass(frozen=True)
@@ -194,7 +240,8 @@ class LocalExecutionBackend:
         cancellation: object | None = None,
     ) -> ExecutionReceipt:
         started = time.monotonic()
-        workspace = Path(request.workspace).resolve()
+        guard = FilesystemAccessGuard(request.workspace)
+        workspace = guard.workspace
         requested_env = dict(request.environment)
         def receipt(status, code, decision, exit_status=None, **kwargs):
             usage = {"wall_seconds": time.monotonic() - started,
@@ -215,15 +262,14 @@ class LocalExecutionBackend:
         grants = policy.allowed_paths
         requests = request.requested_paths
         for requested in requests:
-            target = Path(requested.path).resolve()
             try:
-                target.relative_to(workspace)
-            except ValueError:
+                target = guard.resolve(requested.path)
+            except (ValueError, PermissionError):
                 return receipt(ExecutionStatus.POLICY_DENIED, FailureCode.POLICY_DENIED,
                                {"allowed": False, "path": requested.path,
                                 "reason": "path outside workspace"},
                                reason="path outside workspace")
-            if not any(target == Path(grant.path).resolve()
+            if not any(target == guard.resolve(grant.path)
                        and (not requested.read or grant.read)
                        and (not requested.write or grant.write) for grant in grants):
                 return receipt(ExecutionStatus.POLICY_DENIED, FailureCode.POLICY_DENIED,
@@ -273,7 +319,7 @@ class LocalExecutionBackend:
                 FailureCode.CANCELLED,
                 "execution cancelled",
             )
-        elif truncated:
+        elif truncated and not timed_out:
             status, code, reason = (
                 ExecutionStatus.RESOURCE_EXHAUSTED,
                 FailureCode.OUTPUT_LIMIT,
@@ -310,6 +356,11 @@ class LocalExecutionBackend:
             if remaining <= 0 and process.poll() is None:
                 timed_out = True
                 cls._kill_group(process)
+                for stream in tuple(captured):
+                    if stream in selector.get_map():
+                        selector.unregister(stream)
+                        stream.close()
+                break
             events = selector.select(max(0, min(remaining, 0.05)))
             for key, _ in events:
                 data = os.read(key.fd, 65536)
@@ -456,6 +507,8 @@ class SubprocessExecutor:
         if timed_out:
             status = ExecutionStatus.TIMEOUT
             reason = "execution timed out"
+        elif truncated and not timed_out:
+            status, reason = ExecutionStatus.RESOURCE_EXHAUSTED, "output limit exceeded"
         elif process.returncode in (-signal.SIGXCPU, -signal.SIGKILL) and (
             profile.cpu_seconds or profile.memory_bytes
         ):
@@ -508,7 +561,7 @@ class SubprocessExecutor:
             if remaining <= 0:
                 timed_out = True
                 cls._kill_group(process)
-                deadline = time.monotonic() + 0.25
+                break
             events = selector.select(max(0, min(remaining, 0.05)))
             for key, _ in events:
                 data = os.read(key.fd, 65536)

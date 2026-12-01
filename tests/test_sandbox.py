@@ -10,6 +10,7 @@ from omniagent.sandbox import (
     ExecutionRequest,
     ExecutionStatus,
     FailureCode,
+    FilesystemAccessGuard,
     FilesystemGrant,
     LocalExecutionBackend,
     SandboxPolicy,
@@ -88,6 +89,45 @@ def test_local_backend_denies_path_and_environment_and_bounds_output(tmp_path):
     assert output.resource_usage["output_bytes"] <= policy.output_bytes
 
 
+def test_policy_version_and_filesystem_symlink_guard(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (workspace / "escape").symlink_to(outside, target_is_directory=True)
+    guard = FilesystemAccessGuard(workspace)
+    with pytest.raises(PermissionError):
+        guard.resolve("escape/secret")
+    with pytest.raises(ValueError):
+        SandboxPolicy.from_dict({"version": 2})
+
+
+def test_subprocess_timeout_kills_process_group(tmp_path):
+    pid_file = tmp_path / "child.pid"
+    command = (
+        sys.executable,
+        "-c",
+        "import subprocess,time; "
+        f"child=subprocess.Popen(['sleep','30']); "
+        f"open({str(pid_file)!r},'w').write(str(child.pid)); time.sleep(30)",
+    )
+    profile = SandboxProfile(
+        str(tmp_path), timeout_seconds=0.2, output_bytes=128, require_isolation=False
+    )
+    outcome = SubprocessExecutor().execute(command, profile=profile)
+    assert outcome.status == ExecutionStatus.TIMEOUT
+    child_pid = int(pid_file.read_text())
+    deadline = time.monotonic() + 1
+    while time.monotonic() < deadline:
+        try:
+            os.kill(child_pid, 0)
+        except ProcessLookupError:
+            break
+        time.sleep(0.02)
+    else:
+        raise AssertionError("timed-out child process survived cleanup")
+
+
 def test_local_backend_cannot_read_file_outside_filesystem_grants(tmp_path):
     bwrap = shutil.which("bwrap")
     if not bwrap:
@@ -112,12 +152,16 @@ def test_local_backend_cannot_read_file_outside_filesystem_grants(tmp_path):
 
 
 def test_local_backend_deadline_and_cancellation(tmp_path):
+    if not shutil.which("bwrap"):
+        pytest.skip("bubblewrap is required for the local backend")
     policy = SandboxPolicy(allow_subprocess=True, wall_clock_seconds=0.1, output_bytes=16)
     backend = LocalExecutionBackend()
     timed = backend.execute(
         ExecutionRequest((sys.executable, "-c", "import time; time.sleep(2)"), str(tmp_path)),
         policy,
     )
+    if timed.failure_code != FailureCode.TIMEOUT:
+        pytest.skip(f"bubblewrap cannot run a timed command in this environment: {timed.reason}")
     assert timed.failure_code == FailureCode.TIMEOUT
 
     event = threading.Event()

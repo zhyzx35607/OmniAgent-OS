@@ -149,6 +149,9 @@ def main() -> None:
     sandbox_demo = sandbox_sub.add_parser("demo")
     sandbox_demo.add_argument("--workspace", default=".")
     sandbox_demo.add_argument("--backend", choices=("local",), default="local")
+    sandbox_jsonl = sandbox_sub.add_parser("jsonl")
+    sandbox_jsonl.add_argument("--policy", required=True)
+    sandbox_jsonl.add_argument("--input", default="-")
     args = parser.parse_args()
     if args.command == "trace-merge":
         from .distributed_tracing import load_segments, merge_segments
@@ -167,6 +170,40 @@ def main() -> None:
         if input_diagnostics:
             raise SystemExit(1)
     elif args.command == "sandbox":
+        if args.sandbox_command == "jsonl":
+            import sys
+
+            from .sandbox import (
+                ExecutionRequest,
+                FilesystemGrant,
+                LocalExecutionBackend,
+                SandboxPolicy,
+            )
+
+            policy = SandboxPolicy.from_dict(json.loads(Path(args.policy).read_text()))
+            source = sys.stdin if args.input == "-" else Path(args.input).open()
+            backend = LocalExecutionBackend()
+            try:
+                for line_number, line in enumerate(source, 1):
+                    if not line.strip():
+                        continue
+                    try:
+                        item = json.loads(line)
+                        request = ExecutionRequest(
+                            tuple(item["command"]), item["workspace"],
+                            tuple(tuple(pair) for pair in item.get("environment", [])),
+                            tuple(FilesystemGrant(**grant) for grant in item.get("paths", [])),
+                            str(item.get("run_id", f"jsonl-{line_number}")),
+                        )
+                        result = backend.execute(request, policy).to_dict()
+                    except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
+                        result = {"run_id": f"jsonl-{line_number}", "status": "invalid_request",
+                                  "reason": str(exc)}
+                    print(json.dumps(result, sort_keys=True), flush=True)
+            finally:
+                if source is not sys.stdin:
+                    source.close()
+            return
         import sys
         import tempfile
 
