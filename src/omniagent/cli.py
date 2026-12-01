@@ -65,6 +65,9 @@ def main() -> None:
     run_state.add_argument("events", help="versioned event JSONL")
     run_state.add_argument("--snapshot", help="load or write a projection snapshot")
     run_state.add_argument("--task", help="return one task projection")
+    contracts = sub.add_parser("tool-contracts", help="compare provider tool contracts")
+    contracts.add_argument("--consumer", required=True, help="consumer contract JSON")
+    contracts.add_argument("--providers", required=True, help="JSON array of provider contracts")
     evaluate = sub.add_parser("eval")
     eval_sub = evaluate.add_subparsers(dest="eval_command", required=True)
     eval_run = eval_sub.add_parser("run")
@@ -104,8 +107,9 @@ def main() -> None:
     demo.add_argument("--seed", type=int, default=0)
     lease_replay = distributed_sub.add_parser("replay")
     lease_replay.add_argument("events", nargs="?", help="versioned worker-event JSONL file")
-    lease_replay.add_argument("--input", dest="events_option",
-                              help="versioned worker-event JSONL file")
+    lease_replay.add_argument(
+        "--input", dest="events_option", help="versioned worker-event JSONL file"
+    )
     lease_replay.add_argument("--store", help="replay the coordinator SQLite event log")
     lease = sub.add_parser("lease-scheduler")
     lease.add_argument("action", choices=("submit", "poll", "renew", "complete", "inspect"))
@@ -152,13 +156,15 @@ def main() -> None:
     artifact_lookup.add_argument("--tool", required=True)
     artifact_lookup.add_argument("--tool-version", required=True)
     artifact_lookup.add_argument("--policy", required=True, help="JSON file with effective policy")
-    artifact_lookup.add_argument("--context", required=True,
-                                 help="JSON file with execution-context constraints")
+    artifact_lookup.add_argument(
+        "--context", required=True, help="JSON file with execution-context constraints"
+    )
     artifact_lineage = artifact_sub.add_parser("lineage")
     artifact_lineage.add_argument("key")
     artifact_lineage.add_argument("--store", default="artifacts.sqlite")
-    artifact_lineage.add_argument("--direction", choices=("ancestors", "descendants"),
-                                  default="ancestors")
+    artifact_lineage.add_argument(
+        "--direction", choices=("ancestors", "descendants"), default="ancestors"
+    )
     artifact_lineage.add_argument("--max-depth", type=int, default=32)
     artifact_plan = artifact_sub.add_parser("invalidate-plan")
     artifact_plan.add_argument("keys", nargs="+")
@@ -226,7 +232,16 @@ def main() -> None:
     policy_evaluate.add_argument("file")
     policy_evaluate.add_argument("request", help="JSON request file or - for stdin")
     args = parser.parse_args()
-    if args.command == "runtime-budget":
+    if args.command == "tool-contracts":
+        from .tool_contracts import Contract, negotiate
+
+        consumer = Contract.from_dict(json.loads(Path(args.consumer).read_text(encoding="utf-8")))
+        providers = [
+            Contract.from_dict(item)
+            for item in json.loads(Path(args.providers).read_text(encoding="utf-8"))
+        ]
+        print(negotiate(providers, consumer).to_json())
+    elif args.command == "runtime-budget":
         from .runtime_budget.scenario import run_scenario_file
 
         print(run_scenario_file(args.scenario), end="")
@@ -267,24 +282,37 @@ def main() -> None:
         def read_json_file(filename: str) -> object:
             return json.loads(Path(filename).read_text(encoding="utf-8"))
 
-        key = artifact_key(read_json_file(args.input), tool_name=args.tool,
-                           tool_version=args.tool_version, policy=read_json_file(args.policy))
+        key = artifact_key(
+            read_json_file(args.input),
+            tool_name=args.tool,
+            tool_version=args.tool_version,
+            policy=read_json_file(args.policy),
+        )
         decision = ArtifactCache(args.store).lookup(key, context=read_json_file(args.context))
-        output = {"event": "cache_hit" if decision.reusable else decision.reason,
-                  "key": key.digest, "provenance": decision.record.provenance
-                  if decision.record else None,
-                  "value": decision.record.value if decision.record else None}
+        output = {
+            "event": "cache_hit" if decision.reusable else decision.reason,
+            "key": key.digest,
+            "provenance": decision.record.provenance if decision.record else None,
+            "value": decision.record.value if decision.record else None,
+        }
         print(json.dumps(output, sort_keys=True))
     elif args.command == "artifact":
         from .artifacts import LineageIndex
 
         index = LineageIndex(args.store)
         if args.artifact_command == "lineage":
-            print(json.dumps(index.traverse(args.key, direction=args.direction,
-                                            max_depth=args.max_depth), sort_keys=True))
+            print(
+                json.dumps(
+                    index.traverse(args.key, direction=args.direction, max_depth=args.max_depth),
+                    sort_keys=True,
+                )
+            )
         else:
-            print(json.dumps(index.plan_invalidation(args.keys, max_depth=args.max_depth),
-                             sort_keys=True))
+            print(
+                json.dumps(
+                    index.plan_invalidation(args.keys, max_depth=args.max_depth), sort_keys=True
+                )
+            )
     elif args.command == "eval-trace":
         import sys
 
@@ -309,8 +337,15 @@ def main() -> None:
             renewed = scheduler.renew(args.task, args.worker, args.fence)
             print(renewed.encode() if renewed else "null")
         elif args.action == "complete":
-            print(json.dumps({"completed": scheduler.complete(
-                args.task, args.worker, args.fence, json.loads(args.result))}))
+            print(
+                json.dumps(
+                    {
+                        "completed": scheduler.complete(
+                            args.task, args.worker, args.fence, json.loads(args.result)
+                        )
+                    }
+                )
+            )
         else:
             print(json.dumps(scheduler.state, sort_keys=True, indent=2))
 
@@ -493,8 +528,11 @@ def main() -> None:
 
         records = load_policy_ledger(args.ledger)
         candidate = PolicySnapshot.load(args.policy)
-        report = (diff_policy_replay(records, PolicySnapshot.load(args.baseline), candidate)
-                  if args.baseline else replay_policy(records, candidate))
+        report = (
+            diff_policy_replay(records, PolicySnapshot.load(args.baseline), candidate)
+            if args.baseline
+            else replay_policy(records, candidate)
+        )
         serialized = stable_policy_json(report)
         if args.output:
             Path(args.output).write_text(serialized, encoding="utf-8")
@@ -698,8 +736,13 @@ def main() -> None:
                 from .distributed import Coordinator
 
                 coordinator = Coordinator(args.store)
-                print(json.dumps({"events": coordinator.events(), "tasks": coordinator.state},
-                                 indent=2, sort_keys=True))
+                print(
+                    json.dumps(
+                        {"events": coordinator.events(), "tasks": coordinator.state},
+                        indent=2,
+                        sort_keys=True,
+                    )
+                )
             else:
                 if not events_path:
                     parser.error("distributed replay requires events or --store")
@@ -793,6 +836,7 @@ def main() -> None:
             print(json.dumps(store.get(args.digest).to_dict(), sort_keys=True))
         elif args.checkpoint_command == "recover":
             from .checkpoints import RestoreCoordinator
+
             restored = RestoreCoordinator(store, EventLedger(args.events)).restore(
                 args.digest, load_plan(args.plan)
             )
