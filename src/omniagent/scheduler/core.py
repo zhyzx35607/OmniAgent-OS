@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from omniagent.tenant_quotas import QuotaLedger
+
 
 @dataclass(frozen=True)
 class TaskSpec:
@@ -106,7 +108,8 @@ def _validate_graph(tasks: tuple[TaskSpec, ...]) -> dict[str, TaskSpec]:
 
 def simulate(tasks: tuple[TaskSpec, ...] | list[TaskSpec], budget: ResourceBudget,
              policy: SchedulingPolicy = SchedulingPolicy(), *, seed: int = 0,
-             cancelled: tuple[str, ...] = ()) -> ScheduleResult:
+             cancelled: tuple[str, ...] = (), quota_ledger: QuotaLedger | None = None,
+             tenant_id: str = "default") -> ScheduleResult:
     """Simulate task execution using stable logical time and stable tie-breaking."""
     if type(seed) is not int:
         raise ValueError("seed must be an integer")
@@ -116,7 +119,7 @@ def simulate(tasks: tuple[TaskSpec, ...] | list[TaskSpec], budget: ResourceBudge
     events: list[dict[str, Any]] = []
     states: dict[str, str] = {task_id: "pending" for task_id in indexed}
     records: dict[str, dict[str, Any]] = {}
-    running: list[tuple[int, str, int]] = []
+    running: list[tuple[int, str, int, int | None]] = []
     ready: list[tuple[int, int, str]] = []
     remaining = {task_id: set(task.dependencies) for task_id, task in indexed.items()}
     dependents: dict[str, list[str]] = {task_id: [] for task_id in indexed}
@@ -159,6 +162,7 @@ def simulate(tasks: tuple[TaskSpec, ...] | list[TaskSpec], budget: ResourceBudge
                      requested_tokens=task.token_reservation,
                      available_tokens=budget.max_tokens - reserved_tokens - completed_tokens)
                 continue
+            quota_admission = None
             if now + task.duration_ms > budget.max_time_ms:
                 states[task_id] = "deferred"
                 emit("deferral", task_id, reason="run_deadline", finish_ms=now + task.duration_ms)
@@ -168,9 +172,17 @@ def simulate(tasks: tuple[TaskSpec, ...] | list[TaskSpec], budget: ResourceBudge
                 states[task_id] = "deferred"
                 emit("deferral", task_id, reason="task_deadline", finish_ms=now + task.duration_ms)
                 continue
+            if quota_ledger is not None:
+                quota_admission = quota_ledger.reserve(
+                    tenant_id, task_id, task.token_reservation, f"schedule:{seed}:{task_id}")
+                if not quota_admission.admitted:
+                    states[task_id] = "deferred"
+                    emit("budget_exhaustion", task_id, reason="tenant_quota")
+                    continue
             reserved_tokens += task.token_reservation
             finish = now + task.duration_ms
-            heapq.heappush(running, (finish, task_id, task.token_reservation))
+            heapq.heappush(running, (finish, task_id, task.token_reservation,
+                                     quota_admission.fence if quota_admission else None))
             states[task_id] = "running"
             records[task_id] = {"task_id": task_id, "status": "running", "start_ms": now,
                                 "finish_ms": finish, "token_reservation": task.token_reservation}
@@ -190,12 +202,15 @@ def simulate(tasks: tuple[TaskSpec, ...] | list[TaskSpec], budget: ResourceBudge
                 break
             continue
         now = running[0][0]
-        completed: list[tuple[int, str, int]] = []
+        completed: list[tuple[int, str, int, int | None]] = []
         while running and running[0][0] == now:
             completed.append(heapq.heappop(running))
-        for finish, task_id, tokens in completed:
+        for finish, task_id, tokens, fence in completed:
             reserved_tokens -= tokens
             completed_tokens += tokens
+            if quota_ledger is not None:
+                quota_ledger.commit(tenant_id, task_id, fence, tokens,
+                                    f"schedule-commit:{seed}:{task_id}")
             states[task_id] = "completed"
             records[task_id]["status"] = "completed"
             emit("completion", task_id, finish_ms=finish, tokens=tokens)

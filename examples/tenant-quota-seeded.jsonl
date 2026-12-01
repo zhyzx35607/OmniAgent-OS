@@ -1,0 +1,7 @@
+{"kind":"policy.set","tenant_id":"alpha","limit":8,"version":1}
+{"kind":"policy.set","tenant_id":"beta","limit":5,"version":1}
+{"kind":"run.reserved","tenant_id":"alpha","run_id":"a1","amount":5,"fence":1,"idempotency_key":"reserve-a1","policy_version":1}
+{"kind":"run.reserved","tenant_id":"beta","run_id":"b1","amount":4,"fence":1,"idempotency_key":"reserve-b1","policy_version":1}
+{"kind":"run.committed","tenant_id":"alpha","run_id":"a1","fence":1,"actual":3,"idempotency_key":"commit-a1"}
+{"kind":"run.reserved","tenant_id":"alpha","run_id":"a2","amount":5,"fence":1,"idempotency_key":"reserve-a2","policy_version":1}
+{"kind":"run.committed","tenant_id":"beta","run_id":"b1","fence":1,"actual":2,"idempotency_key":"commit-b1"}
