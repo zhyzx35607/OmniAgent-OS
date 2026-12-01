@@ -1,0 +1,1 @@
+{"schema_version":1,"policy_id":"routing","policy_version":"v1","policy":{"rules":[{"effect":"allow","tools":["route"],"context":{"load":"4"}},{"effect":"deny","tools":["route"],"context":{"load":"8"}}]}}

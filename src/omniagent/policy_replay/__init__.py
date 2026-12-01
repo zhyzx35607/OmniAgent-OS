@@ -9,7 +9,9 @@ from .core import (
     ReplayError,
     ThresholdRoutePolicy,
     compare,
-    load_jsonl,
+)
+from .core import (
+    load_jsonl as load_events_jsonl,
 )
 from .core import (
     replay as replay_events,
@@ -17,6 +19,8 @@ from .core import (
 from .engine import (
     DecisionRecord,
     PolicySnapshot,
+    load_jsonl,
+    replay,
     replay_diff,
     stable_json,
     validate_record,
@@ -39,8 +43,10 @@ __all__ = [
     "ReplayError",
     "ThresholdRoutePolicy",
     "compare",
+    "load_events_jsonl",
     "load_jsonl",
     "load_records_jsonl",
+    "replay",
     "replay_events",
     "replay_records",
     "replay_diff",

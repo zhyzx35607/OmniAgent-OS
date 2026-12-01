@@ -392,7 +392,7 @@ def main() -> None:
                 raise SystemExit(1)
     elif args.command == "policy-replay":
         from .policy_replay import PolicySnapshot
-        from .policy_replay import load_jsonl as load_policy_ledger
+        from .policy_replay import load_records_jsonl as load_policy_ledger
         from .policy_replay import replay as replay_policy
         from .policy_replay import replay_diff as diff_policy_replay
         from .policy_replay import stable_json as stable_policy_json

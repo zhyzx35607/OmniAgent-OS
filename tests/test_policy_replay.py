@@ -13,7 +13,7 @@ from omniagent.policy_replay import (
     replay_diff,
     stable_json,
 )
-from omniagent.policy_replay import load_jsonl as load_events
+from omniagent.policy_replay import load_events_jsonl as load_events
 from omniagent.policy_replay import replay_events as replay_events
 from omniagent.policy_replay import (
     replay_records as replay,

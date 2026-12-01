@@ -1,0 +1,2 @@
+{"schema_version":1,"decision_id":"route-001","policy_id":"routing","policy_version":"v1","recorded_outcome":"allow","inputs":{"tool":"route","capabilities":[],"run_id":"state-001","context":{"load":"4"}}}
+{"schema_version":1,"decision_id":"route-002","policy_id":"routing","policy_version":"v1","recorded_outcome":"deny","inputs":{"tool":"route","capabilities":[],"run_id":"state-002","context":{"load":"8"}}}
