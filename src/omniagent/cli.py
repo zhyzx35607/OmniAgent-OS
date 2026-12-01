@@ -159,6 +159,11 @@ def main() -> None:
     policy_explain.add_argument("tool")
     policy_explain.add_argument("--capability", action="append", default=[])
     policy_explain.add_argument("--run-id", default="cli")
+    policy_replay = sub.add_parser("policy-replay")
+    policy_replay.add_argument("ledger", help="decision ledger JSONL")
+    policy_replay.add_argument("--policy", required=True, help="versioned policy snapshot JSON")
+    policy_replay.add_argument("--baseline", help="baseline snapshot for revision comparison")
+    policy_replay.add_argument("--output", help="report output path, defaults to stdout")
     sandbox = sub.add_parser("sandbox")
     sandbox_sub = sandbox.add_subparsers(dest="sandbox_command", required=True)
     sandbox_demo = sandbox_sub.add_parser("demo")
@@ -271,6 +276,22 @@ def main() -> None:
             print(json.dumps(result.to_dict(), sort_keys=True))
             if not result.allowed:
                 raise SystemExit(1)
+    elif args.command == "policy-replay":
+        from .policy_replay import PolicySnapshot
+        from .policy_replay import load_jsonl as load_policy_ledger
+        from .policy_replay import replay as replay_policy
+        from .policy_replay import replay_diff as diff_policy_replay
+        from .policy_replay import stable_json as stable_policy_json
+
+        records = load_policy_ledger(args.ledger)
+        candidate = PolicySnapshot.load(args.policy)
+        report = (diff_policy_replay(records, PolicySnapshot.load(args.baseline), candidate)
+                  if args.baseline else replay_policy(records, candidate))
+        serialized = stable_policy_json(report)
+        if args.output:
+            Path(args.output).write_text(serialized, encoding="utf-8")
+        else:
+            print(serialized, end="")
     elif args.command == "run":
         ledger = EventLedger(args.trace)
         rid = "cli-run"

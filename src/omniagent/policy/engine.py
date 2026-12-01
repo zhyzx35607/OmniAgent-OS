@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-Effect = Literal["allow", "deny", "grant"]
+Effect = Literal["allow", "deny", "grant", "require_review"]
 
 
 @dataclass(frozen=True)
@@ -68,8 +68,8 @@ class Policy:
             }:
                 raise ValueError("invalid rule fields")
             effect = raw.get("effect")
-            if effect not in ("allow", "deny", "grant"):
-                raise ValueError("effect must be allow, deny, or grant")
+            if effect not in ("allow", "deny", "grant", "require_review"):
+                raise ValueError("effect must be allow, deny, grant, or require_review")
             tools, caps = raw.get("tools", ["*"]), raw.get("capabilities", [])
             resources = raw.get("resources", {})
             context = raw.get("context", {})
