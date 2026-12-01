@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import resource
 import selectors
 import shutil
 import signal
@@ -316,17 +315,17 @@ class LocalExecutionBackend:
         )
         actual_command = SubprocessExecutor._bubblewrap(bwrap, request.command, effective)
         try:
-            process = subprocess.Popen(actual_command, cwd=workspace, env=env,
+            process = _ResourcePopen(actual_command, cwd=workspace, env=env,
                                        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                        stderr=subprocess.PIPE, start_new_session=True)
         except (OSError, ValueError) as exc:
             return receipt(ExecutionStatus.LAUNCH_FAILURE, FailureCode.LAUNCH_FAILURE,
                            {"allowed": True}, reason=str(exc))
-        before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        usage = _ProcessUsage(process)
         stdout, stderr, timed_out, truncated, cancelled, output_limited = self._collect(
             process, effective, cancellation
         )
-        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        measured = usage.finish()
         out = stdout.decode("utf-8", errors="replace")
         err = stderr.decode("utf-8", errors="replace")
         if timed_out:
@@ -355,11 +354,11 @@ class LocalExecutionBackend:
                 FailureCode.EXITED,
                 "command returned nonzero status",
             )
-        usage = _measured_usage(stdout, stderr, before, after)
+        measured.update(_output_usage(stdout, stderr))
         return receipt(status, code, {"allowed": True, "paths": [p.path for p in requests],
                                       "environment": sorted(requested_env)},
                        process.returncode, stdout=out, stderr=err,
-                       output_truncated=truncated, reason=reason, resource_usage=usage)
+                       output_truncated=truncated, reason=reason, resource_usage=measured)
 
     async def execute_async(
         self,
@@ -555,7 +554,7 @@ class SubprocessExecutor:
                 )
         env = {key: os.environ[key] for key in profile.environment if key in os.environ}
         try:
-            process = subprocess.Popen(
+            process = _ResourcePopen(
                 actual_argv,
                 cwd=profile.workspace,
                 env=env,
@@ -572,9 +571,9 @@ class SubprocessExecutor:
                 duration_seconds=time.monotonic() - started,
                 reason=str(exc),
             )
-        before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        measured_usage = _ProcessUsage(process)
         stdout, stderr, timed_out, truncated, output_limited = self._collect(process, profile)
-        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        measured = measured_usage.finish()
         if timed_out:
             status = ExecutionStatus.TIMEOUT
             reason = "wall-clock deadline exceeded; process group terminated"
@@ -599,7 +598,7 @@ class SubprocessExecutor:
             reason,
             decision.to_dict() if decision else {},
             reason,
-            _measured_usage(stdout, stderr, before, after, truncated),
+            {**measured, **_output_usage(stdout, stderr), "output_truncated": truncated},
         )
 
     @staticmethod
@@ -728,15 +727,52 @@ def audit_json(result: ExecutionResult) -> str:
     return json.dumps(result.to_dict(), sort_keys=True)
 
 
-def _measured_usage(stdout, stderr, before, after, truncated=False):
-    """Return kernel child resource counters in documented units."""
-    cpu_ns = max(0, int((after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime)
-                        * 1_000_000_000))
-    peak_kib = max(0, after.ru_maxrss)
+class _ProcessUsage:
+    """Attribute CPU and peak RSS to one direct child, even during concurrent runs."""
+
+    def __init__(self, process: subprocess.Popen[bytes]):
+        self.process = process
+        self._usage = None
+
+    def finish(self) -> dict[str, int]:
+        self._usage = self.process._resource_usage
+        cpu_ns = max(0, int((self._usage.ru_utime + self._usage.ru_stime) * 1_000_000_000))
+        peak_kib = max(0, self._usage.ru_maxrss)
+        return {"cpu_ns": cpu_ns, "memory_bytes": peak_kib * 1024, "subprocess_count": 1}
+
+
+class _ResourcePopen(subprocess.Popen[bytes]):
+    """Popen variant that records wait4 usage while preserving normal wait semantics."""
+
+    def __init__(self, *args, **kwargs):
+        self._resource_usage = None
+        super().__init__(*args, **kwargs)
+
+    def _try_wait(self, wait_flags):
+        pid, status, usage = os.wait4(self.pid, wait_flags)
+        if pid == self.pid:
+            self._resource_usage = usage
+        return pid, status
+
+    def _internal_poll(self, _deadstate=None):
+        if self.returncode is not None:
+            return self.returncode
+        if self._waitpid_lock.acquire(False):
+            try:
+                if self.returncode is not None:
+                    return self.returncode
+                try:
+                    pid, status = self._try_wait(os.WNOHANG)
+                except ChildProcessError:
+                    return _deadstate
+                if pid == self.pid:
+                    self._handle_exitstatus(status)
+            finally:
+                self._waitpid_lock.release()
+        return self.returncode
+
+
+def _output_usage(stdout: bytes, stderr: bytes):
     return {
-        "cpu_ns": cpu_ns,
-        "memory_bytes": peak_kib * 1024,
         "output_bytes": len(stdout) + len(stderr),
-        "subprocess_count": 1,
-        "output_truncated": truncated,
     }

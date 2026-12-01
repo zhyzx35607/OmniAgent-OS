@@ -143,6 +143,40 @@ def test_subprocess_output_limit_terminates_and_reports_usage(tmp_path):
     assert result.output_truncated
 
 
+def test_concurrent_runs_have_execution_scoped_usage(tmp_path):
+    profile = SandboxProfile(str(tmp_path), timeout_seconds=8, require_isolation=False)
+    commands = [
+        (sys.executable, "-c", "x=0\nwhile x < 5000000: x += 1"),
+        (sys.executable, "-c", "x=0\nwhile x < 500000: x += 1"),
+    ]
+    results = [None, None]
+    threads = [
+        threading.Thread(
+            target=lambda i=i: results.__setitem__(
+                i, SubprocessExecutor().execute(commands[i], profile=profile)
+            )
+        )
+        for i in range(2)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert all(result.status == ExecutionStatus.SUCCESS for result in results)
+    assert results[0].resource_usage["cpu_ns"] > results[1].resource_usage["cpu_ns"] * 2
+
+
+def test_cpu_limit_is_enforced(tmp_path):
+    profile = SandboxProfile(
+        str(tmp_path), timeout_seconds=4, cpu_seconds=1, require_isolation=False
+    )
+    result = SubprocessExecutor().execute(
+        (sys.executable, "-c", "x=0\nwhile True: x += 1"), profile=profile
+    )
+    assert result.status == ExecutionStatus.RESOURCE_EXHAUSTED
+    assert result.resource_usage["cpu_ns"] >= 1_000_000_000
+
+
 def test_subprocess_deadline_kills_descendant_after_parent_exits(tmp_path):
     pid_file = tmp_path / "orphan.pid"
     command = (
