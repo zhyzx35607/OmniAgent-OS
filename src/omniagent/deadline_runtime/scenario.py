@@ -27,10 +27,12 @@ def run_scenario(spec: dict[str, float] | None = None) -> dict[str, object]:
     clock = FakeClock()
     root = DeadlineContext.after(spec["deadline_seconds"], clock=clock)
     child = root.child(transport_overhead_seconds=spec["transport_overhead_seconds"])
-    clock.now += spec["elapsed_before_nested_seconds"]
-    nested = child.child(transport_overhead_seconds=spec["nested_overhead_seconds"])
+    wire = child.remaining_metadata(transport_overhead_seconds=spec["nested_overhead_seconds"])
+    remote_clock = FakeClock(clock.now)
+    nested = DeadlineContext.from_metadata(wire, clock=remote_clock)
+    remote_clock.now += spec["elapsed_before_nested_seconds"]
     before_dispatch = nested.remaining_seconds()
-    clock.now = 110.0
+    remote_clock.now += wire["remaining_timeout_seconds"]
     try:
         nested.ensure_live()
     except DeadlineExceeded:
@@ -42,6 +44,7 @@ def run_scenario(spec: dict[str, float] | None = None) -> dict[str, object]:
         "child_remaining_after_overhead": round(
             spec["deadline_seconds"] - spec["transport_overhead_seconds"], 6
         ),
+        "wire_remaining_after_overhead": round(wire["remaining_timeout_seconds"], 6),
         "nested_remaining_at_creation": round(before_dispatch, 6),
         "expired_dispatch_rejected": expired,
         "late_response": "discarded",

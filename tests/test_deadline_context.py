@@ -39,6 +39,27 @@ def test_child_of_expired_context_is_immediately_expired() -> None:
     assert parent.child().expired
 
 
+def test_wire_deadline_rebases_to_receiver_clock_and_reserves_overhead() -> None:
+    sender_now = [20.0]
+    sender = DeadlineContext.after(8.0, clock=lambda: sender_now[0])
+    sender_now[0] += 2.0
+    metadata = sender.remaining_metadata(transport_overhead_seconds=1.5)
+
+    receiver_now = [900.0]
+    received = DeadlineContext.from_metadata(metadata, clock=lambda: receiver_now[0])
+    assert received.remaining_seconds() == 4.5
+    receiver_now[0] += 4.5
+    assert received.expired
+
+
+@pytest.mark.parametrize("value", [float("inf"), float("nan")])
+def test_deadline_rejects_non_finite_values(value: float) -> None:
+    with pytest.raises(ValueError):
+        DeadlineContext.after(value)
+    with pytest.raises(ValueError):
+        DeadlineContext(value)
+
+
 @pytest.mark.parametrize("value", [-1.0, True])
 def test_timeout_rejects_invalid_durations(value: float) -> None:
     with pytest.raises((TypeError, ValueError)):

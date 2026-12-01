@@ -2,15 +2,27 @@
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from enum import StrEnum
 
 Clock = Callable[[], float]
 
 
 class DeadlineExceeded(TimeoutError):
     """Raised when work is attempted after its deadline."""
+
+    classification = "deadline_exceeded"
+
+
+class ExpiryClass(StrEnum):
+    """Distinct terminal causes that must not be conflated by runtime adapters."""
+
+    DEADLINE = "deadline_exceeded"
+    BUDGET = "budget_exhausted"
+    CANCELLED = "cancelled"
 
 
 @dataclass(frozen=True)
@@ -25,8 +37,12 @@ class DeadlineContext:
     clock: Clock = field(default=time.monotonic, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        if not isinstance(self.expires_at, (int, float)) or isinstance(self.expires_at, bool):
-            raise TypeError("expires_at must be numeric")
+        if (
+            not isinstance(self.expires_at, (int, float))
+            or isinstance(self.expires_at, bool)
+            or not math.isfinite(self.expires_at)
+        ):
+            raise ValueError("expires_at must be a finite number")
 
     @classmethod
     def after(cls, timeout_seconds: float, *, clock: Clock = time.monotonic) -> DeadlineContext:
@@ -70,10 +86,19 @@ class DeadlineContext:
         overhead = _duration(transport_overhead_seconds, "transport_overhead_seconds")
         return {"remaining_timeout_seconds": max(0.0, self.remaining_seconds() - overhead)}
 
+    @classmethod
+    def from_metadata(
+        cls, metadata: dict[str, float], *, clock: Clock = time.monotonic
+    ) -> DeadlineContext:
+        """Rebase bounded wire duration onto the receiver's own monotonic clock."""
+        if set(metadata) != {"remaining_timeout_seconds"}:
+            raise ValueError("invalid deadline metadata")
+        return cls.after(metadata["remaining_timeout_seconds"], clock=clock)
+
 
 def _duration(value: float, name: str) -> float:
-    if not isinstance(value, (int, float)) or isinstance(value, bool):
-        raise TypeError(f"{name} must be numeric")
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+        raise ValueError(f"{name} must be a finite number")
     if value < 0:
         raise ValueError(f"{name} must be non-negative")
     return float(value)
