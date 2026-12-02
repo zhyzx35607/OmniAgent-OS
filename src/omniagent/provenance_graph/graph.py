@@ -39,6 +39,7 @@ class ProvenanceGraph:
                 source, target = self._nodes.get(record.source), self._nodes.get(record.target)
                 if source is None or target is None:
                     raise ValueError(f"edge {identity} references a missing node")
+                self._validate_edge_runs(record, source, target)
             table[identity] = record
             return True
 
@@ -62,8 +63,23 @@ class ProvenanceGraph:
             for edge in edges.values():
                 if edge.source not in nodes or edge.target not in nodes:
                     raise ValueError(f"edge {edge.edge_id} references a missing node")
+                self._validate_edge_runs(edge, nodes[edge.source], nodes[edge.target])
             self._nodes, self._edges = nodes, edges
             return len(incoming)
+
+    @staticmethod
+    def _validate_edge_runs(edge: Edge, source: Node, target: Node) -> None:
+        # The edge is correlated to the operation that created the relation. A
+        # consumed artifact may belong to another run, while produced/tool nodes
+        # must be owned by the edge's run.
+        if edge.edge_type == "contains":
+            if source.node_type != "run" or source.run_id != edge.run_id:
+                raise ValueError(f"contains edge {edge.edge_id} must originate at its run node")
+            if target.run_id != edge.run_id:
+                raise ValueError(f"contains edge {edge.edge_id} target belongs to another run")
+        elif edge.edge_type in {"produces", "informs"}:
+            if source.run_id != edge.run_id or target.run_id != edge.run_id:
+                raise ValueError(f"{edge.edge_type} edge {edge.edge_id} crosses run ownership")
 
     def nodes(self) -> tuple[Node, ...]:
         return tuple(self._nodes[key] for key in sorted(self._nodes))
@@ -86,7 +102,7 @@ class ProvenanceGraph:
         if node_id not in self._nodes:
             raise KeyError(f"unknown node {node_id}")
         adjacency: dict[str, list[str]] = {}
-        for edge in self._edges.values():
+        for edge in sorted(self._edges.values(), key=lambda item: item.edge_id):
             a, b = (
                 (edge.target, edge.source)
                 if direction == "ancestors"
@@ -118,7 +134,7 @@ class ProvenanceGraph:
         if not isinstance(max_depth, int) or isinstance(max_depth, bool) or max_depth < 0:
             raise ValueError("max_depth must be a non-negative integer")
         adjacency: dict[str, list[str]] = {}
-        for edge in self._edges.values():
+        for edge in sorted(self._edges.values(), key=lambda item: item.edge_id):
             adjacency.setdefault(edge.source, []).append(edge.target)
         queue = deque([(source_id, (source_id,))])
         seen = {source_id}
