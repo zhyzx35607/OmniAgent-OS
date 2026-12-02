@@ -8,6 +8,7 @@ import resource
 import selectors
 import shutil
 import signal
+import stat
 import subprocess
 import threading
 import time
@@ -103,6 +104,11 @@ class LocalBackend:
                         limited = termination_sent = True
                         termination = "wall_timeout"
                         _terminate(process)
+                    elif (request.limits.filesystem_bytes
+                          and _filesystem_usage(root) > request.limits.filesystem_bytes):
+                        limited = termination_sent = True
+                        termination = "filesystem_limit"
+                        _terminate(process)
                 events = selector.select(0.02)
                 for key, _ in events:
                     block = os.read(key.fd, 65536)
@@ -124,6 +130,10 @@ class LocalBackend:
         finally:
             selector.close()
         process.wait()
+        if (not termination_sent and request.limits.filesystem_bytes
+                and _filesystem_usage(root) > request.limits.filesystem_bytes):
+            limited = True
+            termination = "filesystem_limit"
         if process.returncode is not None and request.limits.cpu_seconds and process.returncode in (
                 -signal.SIGXCPU, 128 + signal.SIGXCPU):
             limited = True
@@ -174,6 +184,22 @@ def _resource_limits(request: ExecutionRequest):
     return apply
 
 
+def _filesystem_usage(root: Path) -> int:
+    """Count regular-file bytes in the workspace without following symlinks."""
+    total = 0
+    for directory, subdirectories, filenames in os.walk(root, followlinks=False):
+        subdirectories[:] = [name for name in subdirectories
+                             if not (Path(directory) / name).is_symlink()]
+        for name in filenames:
+            try:
+                info = (Path(directory) / name).stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if stat.S_ISREG(info.st_mode):
+                total += info.st_size
+    return total
+
+
 def _bubblewrap_command(bwrap: str, root: Path, command: tuple[str, ...]) -> tuple[str, ...]:
     args = [bwrap, "--die-with-parent", "--new-session", "--unshare-pid", "--unshare-uts",
             "--unshare-net", "--as-pid-1", "--ro-bind", "/usr", "/usr"]
@@ -220,6 +246,7 @@ class SandboxBroker:
         if any((limits.wall_seconds > ceiling.wall_seconds,
                 limits.cpu_seconds > ceiling.cpu_seconds,
                 limits.memory_bytes > ceiling.memory_bytes,
+                limits.filesystem_bytes > ceiling.filesystem_bytes,
                 limits.output_bytes > ceiling.output_bytes,
                 limits.process_count > ceiling.process_count)):
             return self._preview(request, DecisionKind.LIMIT, ReasonCode.RESOURCE_LIMIT,
@@ -237,6 +264,7 @@ class SandboxBroker:
                                "limits": {"wall_seconds": request.limits.wall_seconds,
                                           "cpu_seconds": request.limits.cpu_seconds,
                                           "memory_bytes": request.limits.memory_bytes,
+                                          "filesystem_bytes": request.limits.filesystem_bytes,
                                           "output_bytes": request.limits.output_bytes,
                                           "process_count": request.limits.process_count}})
 
@@ -259,6 +287,7 @@ class SandboxBroker:
         limits, ceiling = request.limits, self.policy.limits
         if (limits.wall_seconds > ceiling.wall_seconds or limits.cpu_seconds > ceiling.cpu_seconds
                 or limits.memory_bytes > ceiling.memory_bytes
+                or limits.filesystem_bytes > ceiling.filesystem_bytes
                 or limits.output_bytes > ceiling.output_bytes
                 or limits.process_count > ceiling.process_count):
             self._record(request, DecisionKind.LIMIT, ReasonCode.RESOURCE_LIMIT,
@@ -275,6 +304,7 @@ class SandboxBroker:
                       "output_limit": ReasonCode.OUTPUT_LIMIT,
                       "cpu_limit": ReasonCode.CPU_LIMIT,
                       "memory_limit": ReasonCode.MEMORY_LIMIT,
+                      "filesystem_limit": ReasonCode.FILESYSTEM_LIMIT,
                       "resource_limit": ReasonCode.RESOURCE_LIMIT}.get(
                           result.termination, ReasonCode.RESOURCE_LIMIT)
             self._record(request, DecisionKind.LIMIT, reason,
@@ -330,6 +360,7 @@ class SandboxBroker:
                                      "limits": {"wall_seconds": request.limits.wall_seconds,
                                                 "cpu_seconds": request.limits.cpu_seconds,
                                                 "memory_bytes": request.limits.memory_bytes,
+                                                "filesystem_bytes": request.limits.filesystem_bytes,
                                                 "output_bytes": request.limits.output_bytes,
                                                 "process_count": request.limits.process_count}})
             self._records.append(record)

@@ -29,6 +29,7 @@ class ReasonCode(StrEnum):
     WALL_TIMEOUT = "wall_timeout"
     CPU_LIMIT = "cpu_limit"
     MEMORY_LIMIT = "memory_limit"
+    FILESYSTEM_LIMIT = "filesystem_limit"
     OUTPUT_LIMIT = "output_limit"
 
 
@@ -69,11 +70,12 @@ class ResourceLimits:
     memory_bytes: int = 0
     output_bytes: int = 65536
     process_count: int = 1
+    filesystem_bytes: int = 0
 
     def __post_init__(self) -> None:
         if not math.isfinite(self.wall_seconds) or self.wall_seconds <= 0:
             raise ValueError("wall_seconds must be positive and finite")
-        if min(self.cpu_seconds, self.memory_bytes, self.output_bytes) < 0:
+        if min(self.cpu_seconds, self.memory_bytes, self.filesystem_bytes, self.output_bytes) < 0:
             raise ValueError("resource limits must be nonnegative")
         if self.output_bytes == 0:
             raise ValueError("output_bytes must be positive")

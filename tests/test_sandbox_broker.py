@@ -151,6 +151,20 @@ def test_timeout_resource_limit_and_success_have_distinct_results(tmp_path):
         "wall_timeout", "output_limit", "allowed"]
 
 
+def test_filesystem_byte_limit_terminates_and_is_audited(tmp_path):
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    configured = policy(workspace, limits=ResourceLimits(
+        wall_seconds=1, filesystem_bytes=4096, output_bytes=64))
+    broker = SandboxBroker(configured)
+    result = broker.execute(request(workspace, command=(sys.executable, "-c",
+        "from pathlib import Path; Path('large').write_bytes(b'x' * 8192)"),
+        limits=ResourceLimits(wall_seconds=1, filesystem_bytes=1024, output_bytes=64)))
+    assert result.limited and result.termination == "filesystem_limit"
+    assert broker.decisions[-1].reason_code is ReasonCode.FILESYSTEM_LIMIT
+    assert broker.decisions[-1].requested["limits"]["filesystem_bytes"] == 1024
+
+
 def test_backend_reports_available_controls():
     from omniagent.sandbox_broker import LocalBackend
 
