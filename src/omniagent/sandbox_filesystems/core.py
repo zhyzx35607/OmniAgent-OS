@@ -52,6 +52,8 @@ class FilesystemView:
     def __init__(self, policy: MountPolicy, run_id: str, tool: str):
         if not run_id or not tool:
             raise ValueError("run_id and tool are required")
+        if Path(run_id).name != run_id or run_id in {".", ".."} or "\\" in run_id:
+            raise ValueError("run_id must be a single path component")
         self.policy, self.run_id, self.tool = policy, run_id, tool
         self._root = policy.scratch_root / run_id
         self._root.mkdir(parents=True, exist_ok=True)
@@ -97,7 +99,9 @@ class FilesystemView:
         relative = _safe_relative(path)
         target = self._root.joinpath(relative)
         target.parent.mkdir(parents=True, exist_ok=True)
-        if not target.parent.resolve().is_relative_to(self._root.resolve()):
+        root = self._root.resolve()
+        if (not target.parent.resolve().is_relative_to(root) or
+                not target.resolve().is_relative_to(root)):
             raise ValueError("scratch symlink escape")
         return target
 

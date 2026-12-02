@@ -39,6 +39,23 @@ def test_quotas_and_run_isolation(tmp_path):
     assert (tmp_path / "scratch/two/b").read_bytes() == b"ok"
 
 
+def test_run_and_overlay_paths_cannot_escape_scratch_root(tmp_path):
+    source = tmp_path / "input"
+    source.mkdir()
+    policy = MountPolicy((ReadOnlyMount("i", source),), tmp_path / "scratch")
+    for run_id in ("../outside", str(tmp_path / "outside")):
+        with pytest.raises(ValueError, match="run_id"):
+            FilesystemView(policy, run_id, "tool")
+
+    view = FilesystemView(policy, "safe", "tool")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (view._root / "link").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(PermissionError, match="escape"):
+        view.write_bytes("link/payload", b"blocked")
+    assert not (outside / "payload").exists()
+
+
 def test_concurrent_runs_and_abandoned_cleanup(tmp_path):
     source = tmp_path / "input"
     source.mkdir()
