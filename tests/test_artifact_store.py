@@ -108,3 +108,24 @@ def test_interrupted_stream_leaves_no_published_object_or_temp_file(tmp_path):
         store.publish(broken_stream(), media_type="text/plain", producer_run="r", provenance={})
     assert list(store.objects.glob("**/*")) == []
     assert list(tmp_path.glob(".artifact-*")) == []
+
+
+def test_metadata_verification_gc_and_active_run_retention(tmp_path):
+    store = FileArtifactStore(tmp_path)
+    payload = b"fixture payload"
+    active = store.publish(io.BytesIO(payload), media_type="text/plain",
+                           producer_run="active", provenance={})
+    expired = store.publish(io.BytesIO(b"expired"), media_type="application/octet-stream",
+                            producer_run="expired", provenance={})
+    store.set_run_active("active", True)
+
+    assert store.verify(active.digest)[0]["status"] == "ok"
+    metadata = store.list_artifacts()
+    assert [item["digest"] for item in metadata] == sorted(
+        [active.digest, expired.digest]
+    )
+    assert store.garbage_collect() == {
+        "removed": [expired.digest], "reclaimed_bytes": len(b"expired")
+    }
+    assert b"".join(store.open(active)) == payload
+    assert not store._path(expired.digest).exists()

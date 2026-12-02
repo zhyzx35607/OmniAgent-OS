@@ -104,6 +104,7 @@ class FileArtifactStore:
         self.root = Path(root)
         self.objects = self.root / "objects"
         self.objects.mkdir(parents=True, exist_ok=True)
+        self.index_path = self.root / "index.json"
         self.max_artifact_bytes = max_artifact_bytes
         self.max_run_bytes = max_run_bytes
         self._quota_lock = threading.RLock()
@@ -185,6 +186,7 @@ class FileArtifactStore:
                         os.fsync(manifest_stream.fileno())
                     os.replace(temporary_manifest, manifest)
                     _fsync_dir(manifest.parent)
+                self._record_metadata(digest_id, size, media_type, scope)
             return ArtifactRef(digest_id, size, media_type, producer_run, scope, dict(provenance))
         finally:
             Path(temporary).unlink(missing_ok=True)
@@ -241,6 +243,102 @@ class FileArtifactStore:
             self._verify_file(path, digest_id, size)
             records.append({"digest": digest_id, "size": size, "status": "ok"})
         return records
+
+    def _read_index(self) -> dict[str, Any]:
+        if not self.index_path.exists():
+            return {"schema_version": 1, "artifacts": {}, "runs": {}}
+        try:
+            value = json.loads(self.index_path.read_text())
+        except (OSError, json.JSONDecodeError) as error:
+            raise IntegrityError("artifact metadata index is unreadable") from error
+        if value.get("schema_version") != 1 or not isinstance(value.get("artifacts"), dict):
+            raise IntegrityError("artifact metadata index has an unsupported format")
+        value.setdefault("runs", {})
+        return value
+
+    def _write_index(self, value: dict[str, Any]) -> None:
+        temporary = self.index_path.with_name(self.index_path.name + ".tmp")
+        temporary.write_text(json.dumps(value, sort_keys=True, separators=(",", ":")))
+        with temporary.open("rb") as stream:
+            os.fsync(stream.fileno())
+        os.replace(temporary, self.index_path)
+        _fsync_dir(self.root)
+
+    def _record_metadata(self, digest: str, size: int, media_type: str, run_scope: str) -> None:
+        index = self._read_index()
+        record = index["artifacts"].setdefault(digest, {
+            "digest": digest, "size": size, "media_types": [], "run_scopes": [], "retained": False,
+        })
+        if record["size"] != size:
+            raise IntegrityError("metadata size conflicts with stored artifact")
+        record["media_types"] = sorted(set(record["media_types"]) | {media_type})
+        record["run_scopes"] = sorted(set(record["run_scopes"]) | {run_scope})
+        index["runs"].setdefault(run_scope, {"active": False})
+        self._write_index(index)
+
+    def list_artifacts(self) -> list[dict[str, Any]]:
+        """Return indexed artifact metadata in digest order."""
+        index = self._read_index()
+        return [index["artifacts"][key] for key in sorted(index["artifacts"])]
+
+    def set_retained(self, digest: str, retained: bool = True) -> None:
+        """Set an explicit retention pin for an artifact."""
+        index = self._read_index()
+        try:
+            index["artifacts"][digest]["retained"] = bool(retained)
+        except KeyError as error:
+            raise ArtifactStoreError("artifact metadata not found") from error
+        self._write_index(index)
+
+    def set_run_active(self, run_scope: str, active: bool) -> None:
+        """Mark a run as active so its artifacts survive collection."""
+        if not run_scope:
+            raise ValueError("run_scope is required")
+        index = self._read_index()
+        index["runs"].setdefault(run_scope, {})["active"] = bool(active)
+        self._write_index(index)
+
+    def verify(self, digest: str | None = None) -> list[dict[str, Any]]:
+        """Verify one artifact or all indexed and on-disk objects."""
+        if digest is not None:
+            path = self._path(digest)
+            size = path.stat().st_size
+            self._verify_file(path, digest, size)
+            return [{"digest": digest, "size": size, "status": "ok"}]
+        return self.audit()
+
+    def garbage_collect(self) -> dict[str, Any]:
+        """Remove unpinned artifacts outside active runs and report reclaimed bytes."""
+        with self._quota_lock:
+            index = self._read_index()
+            protected_scopes = {scope for scope, state in index["runs"].items()
+                                if state.get("active")}
+            removed = []
+            reclaimed = 0
+            for digest, record in sorted(index["artifacts"].items()):
+                if record.get("retained") or protected_scopes.intersection(record["run_scopes"]):
+                    continue
+                path = self._path(digest)
+                try:
+                    size = path.stat().st_size
+                except FileNotFoundError:
+                    size = 0
+                path.unlink(missing_ok=True)
+                for scope in record["run_scopes"]:
+                    manifest = self.root / "runs" / hashlib.sha256(scope.encode()).hexdigest()
+                    if manifest.exists():
+                        remaining = [item for item in manifest.read_text().splitlines()
+                                     if item != digest]
+                        temporary_manifest = manifest.with_name(manifest.name + ".tmp")
+                        temporary_manifest.write_text("".join(item + "\n" for item in remaining))
+                        os.replace(temporary_manifest, manifest)
+                    self._run_digests.get(scope, set()).discard(digest)
+                    self._run_usage.pop(scope, None)
+                reclaimed += size
+                removed.append(digest)
+                del index["artifacts"][digest]
+            self._write_index(index)
+            return {"removed": removed, "reclaimed_bytes": reclaimed}
 
     def _verify_file(self, path: Path, expected_digest: str, expected_size: int) -> None:
         digest = hashlib.sha256()

@@ -24,17 +24,30 @@ def main(argv: list[str] | None = None) -> int:
     put.add_argument("--producer-run", required=True)
     put.add_argument("--run-scope")
     put.add_argument("--provenance", default="{}")
+    ingest = commands.add_parser("ingest")
+    ingest.add_argument("--media-type", required=True)
+    ingest.add_argument("--producer-run", required=True)
+    ingest.add_argument("--run-scope")
+    ingest.add_argument("--provenance", default="{}")
     get = commands.add_parser("get")
     get.add_argument("--reference", required=True)
     get.add_argument("--output", required=True)
     get.add_argument("--authorize-run", action="append")
+    fetch = commands.add_parser("fetch")
+    fetch.add_argument("--reference", required=True)
+    fetch.add_argument("--output", required=True)
+    fetch.add_argument("--authorize-run", action="append")
     resolve = commands.add_parser("resolve")
     resolve.add_argument("--reference", required=True)
     commands.add_parser("audit")
+    verify = commands.add_parser("verify")
+    verify.add_argument("--digest")
+    commands.add_parser("list")
+    commands.add_parser("gc")
     args = parser.parse_args(argv)
     store = FileArtifactStore(args.store)
 
-    if args.command == "put":
+    if args.command in {"put", "ingest"}:
         provenance = json.loads(args.provenance)
         reference = store.publish(
             sys.stdin.buffer, media_type=args.media_type, producer_run=args.producer_run,
@@ -44,13 +57,19 @@ def main(argv: list[str] | None = None) -> int:
     elif args.command == "resolve":
         reference = ArtifactRef.from_dict(json.loads(Path(args.reference).read_text()))
         _json_line({"ok": True, "reference": reference.to_dict()})
-    elif args.command == "get":
+    elif args.command in {"get", "fetch"}:
         reference = ArtifactRef.from_dict(json.loads(Path(args.reference).read_text()))
         with Path(args.output).open("wb") as output:
             for chunk in store.open(reference, authorized_runs=args.authorize_run):
                 output.write(chunk)
         _json_line({"ok": True, "digest": reference.digest, "size": reference.size,
                     "output": args.output})
+    elif args.command == "verify":
+        _json_line({"ok": True, "artifacts": store.verify(args.digest)})
+    elif args.command == "list":
+        _json_line({"ok": True, "artifacts": store.list_artifacts()})
+    elif args.command == "gc":
+        _json_line({"ok": True, **store.garbage_collect()})
     else:
         _json_line({"ok": True, "artifacts": store.audit()})
     return 0
