@@ -52,6 +52,14 @@ class BudgetPolicy:
     limits: BudgetLimits
     deadline_ns: int | None = None
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.limits, BudgetLimits):
+            raise TypeError("limits must be a BudgetLimits instance")
+        if self.deadline_ns is not None and (
+            type(self.deadline_ns) is not int or self.deadline_ns < 0
+        ):
+            raise ValueError("deadline_ns must be a nonnegative integer")
+
 
 @dataclass(frozen=True)
 class BudgetEvent:
@@ -242,13 +250,19 @@ class BudgetTree:
                 raise ValueError("reservation owner mismatch")
             for resource in RESOURCES:
                 if values[resource] > reserved[resource]:
-                    # The extra amount is admitted as one atomic adjustment.
+                    # This hold is released by settlement, so include it in the
+                    # headroom available for an atomic actual-usage adjustment.
                     for item in nodes:
-                        available = (item._ledger.limits[resource] - item._ledger.consumed[resource]
-                                     - item._ledger.reserved[resource])
-                        extra = values[resource] - reserved[resource]
-                        if extra > available:
-                            raise BudgetExceeded(item.owner, resource, extra, available)
+                        available = (
+                            item._ledger.limits[resource]
+                            - item._ledger.consumed[resource]
+                            - item._ledger.reserved[resource]
+                            + reserved[resource]
+                        )
+                        if values[resource] > available:
+                            raise BudgetExceeded(
+                                item.owner, resource, values[resource], available
+                            )
             for item in nodes:
                 for resource in RESOURCES:
                     item._ledger.reserved[resource] -= reserved[resource]
