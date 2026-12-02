@@ -1,8 +1,13 @@
 {"op":"submit","task_id":"task-1","payload":{"value":7}}
 {"op":"acquire","worker_id":"worker-a","as":"old"}
-{"op":"advance","seconds":5}
 {"op":"renew","lease":"old"}
+{"op":"revoke","lease":"old"}
 {"op":"acquire","worker_id":"worker-b","as":"current"}
 {"op":"complete","lease":"old","result":"stale"}
 {"op":"complete","lease":"current","result":{"value":7}}
 {"op":"complete","lease":"current","result":{"value":7}}
+{"op":"advance","seconds":5}
+{"op":"submit","task_id":"task-2"}
+{"op":"acquire","worker_id":"worker-c","as":"expiring"}
+{"op":"advance","seconds":5}
+{"op":"reconcile"}

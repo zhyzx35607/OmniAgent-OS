@@ -95,9 +95,14 @@ def test_bounded_jsonl_scenario_replays_deterministically(tmp_path):
     assert next(row for row in rows if row["type"] == "replay")["successful"]
     assert {row["kind"] for row in rows if row["type"] == "lease_event"} >= {
         "lease.assigned",
+        "lease.renewed",
+        "lease.revoked",
         "lease.expired",
         "task.completed",
     }
+    assert next(row for row in rows if row.get("op") == "complete" and row.get("rejected"))[
+        "accepted"
+    ] is False
     assert rows[-1]["tasks"]["task-1"]["owner"] == "worker-b"
 
 
