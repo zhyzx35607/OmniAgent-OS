@@ -52,6 +52,7 @@ omniagent-policy-engine = "omniagent.policy_engine.cli:main"
 omniagent-artifact-provenance = "omniagent.artifact_provenance.cli:main"
 omniagent-trace-causality = "omniagent.trace_causality.cli:main"
 omniagent-run-diff = "omniagent.run_diff.cli:main"
+omniagent-lease-coordinator = "omniagent.lease_coordinator.scenario:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/omniagent"]
