@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import heapq
 import json
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -30,8 +31,11 @@ class Event:
             raise ValueError("identifiers and kind must be non-empty strings")
         if type(event.attempt) is not int or event.attempt < 1:
             raise ValueError("attempt must be a positive integer")
-        if type(event.timestamp) not in (int, float) or event.timestamp < 0:
+        if (type(event.timestamp) not in (int, float) or not math.isfinite(event.timestamp)
+                or event.timestamp < 0):
             raise ValueError("timestamp must be non-negative")
+        if not isinstance(event.parent_ids, tuple):
+            raise ValueError("parent_ids must be a sequence of identifiers")
         if any(not isinstance(parent, str) or not parent for parent in event.parent_ids):
             raise ValueError("parent_ids must contain non-empty strings")
         return event
@@ -70,6 +74,7 @@ def reconstruct(events: list[Event]) -> Reconstruction:
             by_id[event.event_id] = event
     children: dict[str, set[str]] = {key: set() for key in by_id}
     indegree = {key: 0 for key in by_id}
+    parents: dict[str, set[str]] = {key: set() for key in by_id}
     for event in by_id.values():
         for parent_id in event.parent_ids:
             parent = by_id.get(parent_id)
@@ -77,6 +82,9 @@ def reconstruct(events: list[Event]) -> Reconstruction:
                 diagnostics.append(Diagnostic("orphan_event", event.event_id,
                                               f"missing parent {parent_id}"))
             else:
+                if parent_id in parents[event.event_id]:
+                    continue
+                parents[event.event_id].add(parent_id)
                 children[parent_id].add(event.event_id)
                 indegree[event.event_id] += 1
                 if parent.timestamp > event.timestamp:
@@ -103,7 +111,7 @@ def reconstruct(events: list[Event]) -> Reconstruction:
     predecessor: dict[str, str | None] = {}
     for key in ordered:
         event = by_id[key]
-        parent_ids = [p for p in event.parent_ids if p in distance]
+        parent_ids = [p for p in parents[key] if p in distance]
         if parent_ids:
             parent = min(parent_ids, key=lambda p: (-distance[p], p))
             distance[key] = distance[parent] + max(0.0, event.timestamp - by_id[parent].timestamp)
@@ -119,6 +127,7 @@ def reconstruct(events: list[Event]) -> Reconstruction:
         cursor = predecessor[cursor]
     path.reverse()
     blocked: dict[str, float] = {}
+    ordered_position = {event_id: position for position, event_id in enumerate(ordered)}
     for event in by_id.values():
         if event.kind == "retry" and event.parent_ids and event.parent_ids[0] in by_id:
             failed = by_id[event.parent_ids[0]]
@@ -126,7 +135,10 @@ def reconstruct(events: list[Event]) -> Reconstruction:
                 next_start = min((candidate.timestamp for candidate in by_id.values()
                                   if candidate.task_id == event.task_id
                                   and candidate.attempt == event.attempt
-                                  and candidate.kind == "start"), default=event.timestamp)
+                                  and candidate.kind == "start"
+                                  and ordered_position.get(candidate.event_id, -1)
+                                  > ordered_position.get(event.event_id, -1)),
+                                 default=event.timestamp)
                 blocked[event.task_id] = blocked.get(event.task_id, 0.0) + max(
                     0.0, next_start - event.timestamp)
     return Reconstruction(tuple(by_id[key] for key in ordered),
@@ -136,7 +148,8 @@ def reconstruct(events: list[Event]) -> Reconstruction:
 
 def load_jsonl(lines: list[str], max_events: int = 100_000,
                max_payload_bytes: int = 1_048_576) -> list[Event]:
-    if max_events < 1 or max_payload_bytes < 0:
+    if (type(max_events) is not int or max_events < 1
+            or type(max_payload_bytes) is not int or max_payload_bytes < 0):
         raise ValueError("limits must be positive")
     if len(lines) > max_events:
         raise ValueError("event_limit_exceeded")
