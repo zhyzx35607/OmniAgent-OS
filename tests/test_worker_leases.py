@@ -138,3 +138,21 @@ def test_run_identity_is_durable_across_recovery_and_completion(tmp_path):
     assert second and second.fence == first.fence + 1 and second.run_id == "run-42"
     assert recovered.complete("task", "worker-b", second.fence, {"ok": True})
     assert recovered.state["completions"]["task"]["run_id"] == "run-42"
+
+
+def test_reconciliation_and_revocation_fence_old_owner(tmp_path):
+    clock = Clock()
+    scheduler = Scheduler(
+        SQLiteLeaseStore(tmp_path / "reconcile.sqlite"), lease_seconds=4, clock=clock
+    )
+    scheduler.submit("task", {})
+    first = scheduler.acquire("worker-a")
+    assert first is not None
+    assert scheduler.revoke("task", "worker-a", first.fence)
+    assert not scheduler.complete("task", "worker-a", first.fence, "partitioned result")
+    second = scheduler.acquire("worker-b")
+    assert second and second.fence == first.fence + 1
+    clock.now = second.expires_at
+    report = scheduler.reconcile()
+    assert report == {"expired": ["task"], "pending": ["task"], "completed": [], "conflicts": []}
+    assert scheduler.state["tasks"]["task"]["status"] == "pending"

@@ -74,6 +74,7 @@ def run_scenario(seed: int = 7) -> list[dict[str, Any]]:
         )
         recovered_log = EventLog(path)
         recovered = Scheduler(recovered_log, lease_seconds=5.0, clock=clock)
+        output.append({"type": "recovery", **recovered.reconcile()})
         second = recovered.poll("worker-b")
         if second is None:
             raise RuntimeError("recovery claim unexpectedly failed")

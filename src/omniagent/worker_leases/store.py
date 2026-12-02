@@ -205,7 +205,7 @@ def _apply(state: State, event: dict[str, Any]) -> None:
         ):
             raise ValueError("renewal does not match current lease")
         state["leases"][data["task_id"]] = data
-    elif kind in {"lease.expired", "lease.released"}:
+    elif kind in {"lease.expired", "lease.released", "lease.revoked"}:
         lease = state["leases"].get(data["task_id"])
         if lease is None:
             raise ValueError("cannot end a missing lease")
@@ -215,7 +215,7 @@ def _apply(state: State, event: dict[str, Any]) -> None:
             raise ValueError("lease-ending event has a stale token")
         if kind == "lease.expired" and data.get("at", lease["expires_at"]) < lease["expires_at"]:
             raise ValueError("lease expired before its deadline")
-        if kind == "lease.released" and (
+        if kind in {"lease.released", "lease.revoked"} and (
             lease["worker_id"] != data["worker_id"] or lease["fence"] != data["fence"]
         ):
             raise ValueError("release does not match current lease")

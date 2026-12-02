@@ -203,6 +203,11 @@ class Scheduler:
         return self.log.transact(renew_lease)
 
     def release(self, task_id: str, worker_id: str, fence: int) -> bool:
+        """Compatibility alias for explicit revocation by the current owner."""
+        return self.revoke(task_id, worker_id, fence)
+
+    def revoke(self, task_id: str, worker_id: str, fence: int) -> bool:
+        """Revoke a live lease; its next assignment receives a strictly higher fence."""
         now = self.clock()
 
         def release_lease(state: dict[str, Any]):
@@ -216,12 +221,45 @@ class Scheduler:
                 return [], False
             return [
                 (
-                    "lease.released",
+                    "lease.revoked",
                     {"task_id": task_id, "worker_id": worker_id, "fence": fence, "at": now},
                 )
             ], True
 
         return self.log.transact(release_lease)
+
+    def reconcile(self) -> dict[str, Any]:
+        """Expire every overdue lease atomically and report deterministic state outcomes.
+
+        The event store's transaction serializes this sweep with concurrent claims and
+        commits, so a lease can only be reclaimed once. Replay itself rejects malformed
+        duplicate/conflicting ownership histories instead of guessing a winner.
+        """
+        now = self.clock()
+
+        def sweep(state: dict[str, Any]):
+            expired = [
+                (task_id, lease)
+                for task_id, lease in sorted(state["leases"].items())
+                if lease["expires_at"] <= now
+            ]
+            events = [
+                ("lease.expired", {**lease, "at": now}) for _, lease in expired
+            ]
+            outcomes = {
+                "expired": [task_id for task_id, _ in expired],
+                "pending": sorted(
+                    task_id
+                    for task_id, task in state["tasks"].items()
+                    if task["status"] == "pending"
+                    or task_id in {expired_id for expired_id, _ in expired}
+                ),
+                "completed": sorted(state["completions"]),
+                "conflicts": [],
+            }
+            return events, outcomes
+
+        return self.log.transact(sweep)
 
     def complete(self, task_id: str, worker_id: str, fence: int, result: Any) -> bool:
         now = self.clock()

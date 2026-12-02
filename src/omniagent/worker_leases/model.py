@@ -83,6 +83,30 @@ class Completion(Record):
         )
 
 
+@dataclass(frozen=True)
+class LeaseTransition(Record):
+    """Typed audit record for a lease lifecycle transition."""
+
+    task_id: str
+    worker_id: str
+    fence: int
+    transition: str
+    at: float
+
+    def __post_init__(self) -> None:
+        _text(self.task_id, "task_id")
+        _text(self.worker_id, "worker_id")
+        if isinstance(self.fence, bool) or not isinstance(self.fence, int) or self.fence < 1:
+            raise ValueError("fence must be a positive integer")
+        if self.transition not in {"assigned", "renewed", "expired", "revoked", "completed"}:
+            raise ValueError("invalid lease transition")
+        _time(self.at, "at")
+
+    @classmethod
+    def decode(cls, encoded: str) -> LeaseTransition:
+        return _decode(cls, encoded, {"task_id", "worker_id", "fence", "transition", "at"})
+
+
 def _text(value: str, name: str) -> None:
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{name} must be a non-empty string")
