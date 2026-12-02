@@ -39,6 +39,7 @@ def test_store_deduplicates_and_recovery_invalidates_descendants(tmp_path):
             TaskCheckpoint("b", "succeeded", task_fingerprint(plan.tasks[1]), ("a",)),
             TaskCheckpoint("c", "pending", task_fingerprint(plan.tasks[2]), ("b",)),
         ),
+        state={"outputs": {"a": {"result": 1}}},
         pending_work=("b", "c"),
         budget_counters={"tokens": 2, "cost": 1},
     )
@@ -83,6 +84,35 @@ def test_checkpoint_cli_creates_inspectable_synthetic_run(tmp_path, monkeypatch,
     checkpoint = CheckpointStore(tmp_path).get(digest)
     assert checkpoint.run_id == "synthetic-recovery"
     assert [task.state for task in checkpoint.tasks] == ["succeeded", "pending", "pending"]
+
+
+def test_cli_checkpoint_validation_is_bounded_and_machine_readable(tmp_path, monkeypatch, capsys):
+    plan = interrupted_plan()
+    checkpoint = Checkpoint(
+        FORMAT_VERSION,
+        plan.run_id,
+        graph_fingerprint(plan),
+        tuple(
+            TaskCheckpoint(t.task_id, "succeeded" if t.task_id == "a" else "pending",
+                           task_fingerprint(t), tuple(t.depends_on))
+            for t in plan.tasks
+        ),
+        pending_work=("b", "c"),
+    )
+    valid = tmp_path / "valid.json"
+    valid.write_text(json.dumps(checkpoint.to_dict()))
+    monkeypatch.setattr("sys.argv", ["omniagent", "checkpoint", "validate", str(valid)])
+    main()
+    assert json.loads(capsys.readouterr().out) == {
+        "valid": True, "run_id": "run", "format_version": FORMAT_VERSION
+    }
+    damaged = tmp_path / "damaged.json"
+    damaged.write_text(json.dumps({**checkpoint.to_dict(), "run_id": ""}))
+    monkeypatch.setattr("sys.argv", ["omniagent", "checkpoint", "validate", str(damaged)])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 1
+    assert json.loads(capsys.readouterr().out)["valid"] is False
 
 
 def test_recovery_requires_valid_dependency_outputs_and_artifacts():
@@ -136,6 +166,7 @@ def test_restore_reconciles_committed_events_without_rerunning(tmp_path):
             TaskCheckpoint("b", "pending", task_fingerprint(plan.tasks[1]), ("a",)),
             TaskCheckpoint("c", "pending", task_fingerprint(plan.tasks[2]), ("b",)),
         ),
+        state={"outputs": {"a": {"result": 1}}},
         pending_work=("b", "c"),
         budget_counters={"tokens": 0, "cost": 0},
     )
@@ -146,6 +177,49 @@ def test_restore_reconciles_committed_events_without_rerunning(tmp_path):
     assert result.state["outputs"]["a"] == {"x": 1}
     assert result.state["pending_work"] == ["b", "c"]
     assert result.state["budget_counters"] == {"tokens": 2, "cost": 1}
+
+
+def test_restore_cli_resumes_partial_graph_deterministically(tmp_path, monkeypatch, capsys):
+    from omniagent.trace import EventLedger
+
+    plan = interrupted_plan()
+    checkpoint = Checkpoint(
+        FORMAT_VERSION,
+        plan.run_id,
+        graph_fingerprint(plan),
+        (
+            TaskCheckpoint("a", "succeeded", task_fingerprint(plan.tasks[0]), (),
+                           ("artifact://a/result",)),
+            TaskCheckpoint("b", "pending", task_fingerprint(plan.tasks[1]), ("a",)),
+            TaskCheckpoint("c", "pending", task_fingerprint(plan.tasks[2]), ("b",)),
+        ),
+        state={"outputs": {"a": {"result": 1}}},
+        pending_work=("b", "c"),
+    )
+    store = CheckpointStore(tmp_path / "store")
+    digest = store.put(checkpoint)
+    plan_file = tmp_path / "plan.json"
+    plan_file.write_text(json.dumps({
+        "version": plan.version,
+        "run_id": plan.run_id,
+        "tasks": [
+            {"task_id": task.task_id, "agent": task.agent, "input": task.input,
+             "depends_on": list(task.depends_on)} for task in plan.tasks
+        ],
+    }))
+    events = tmp_path / "events.sqlite"
+    EventLedger(events)
+    monkeypatch.setattr("sys.argv", ["omniagent", "checkpoint", "recover", digest,
+                                      "--store", str(tmp_path / "store"), "--plan", str(plan_file),
+                                      "--events", str(events)])
+    main()
+    first = capsys.readouterr().out
+    main()
+    second = capsys.readouterr().out
+    assert first == second
+    recovery = json.loads(first)["recovery"]
+    assert recovery["reusable"] == ["a"]
+    assert recovery["rerunnable"] == ["b", "c"]
 
 
 def test_restore_replays_post_checkpoint_tool_result_without_dispatch(tmp_path):

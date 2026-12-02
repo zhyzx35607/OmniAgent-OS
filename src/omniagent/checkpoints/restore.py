@@ -65,6 +65,10 @@ class RestoreCoordinator:
         # The snapshot cursor is a commit boundary. The supervisor receives totals at
         # that boundary and must only apply trace events written after it.
         states["checkpoint_event_cursor"] = checkpoint.event_cursor
+        states.setdefault(
+            "artifact_refs",
+            sorted({ref for task in checkpoint.tasks for ref in task.artifact_refs}),
+        )
         tool_outcomes = dict(checkpoint.tool_outcomes or {})
         replayed_tool_keys: set[str] = set()
         tasks = {item.task_id: item for item in checkpoint.tasks}

@@ -373,6 +373,17 @@ class CheckpointStore:
                     os.link(temporary, target)
                 except FileExistsError:
                     pass
+                marker = self.root / f"{digest}.commit"
+                marker_fd, marker_tmp = tempfile.mkstemp(dir=self.root, prefix=".commit-")
+                try:
+                    with os.fdopen(marker_fd, "wb") as stream:
+                        stream.write(digest.encode("ascii"))
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    os.replace(marker_tmp, marker)
+                finally:
+                    if os.path.exists(marker_tmp):
+                        os.unlink(marker_tmp)
                 directory_fd = os.open(self.root, os.O_RDONLY)
                 try:
                     os.fsync(directory_fd)
@@ -380,6 +391,26 @@ class CheckpointStore:
                     os.close(directory_fd)
             finally:
                 os.unlink(temporary)
+        else:
+            # Repair a crash after publishing the blob but before publishing its marker.
+            if not (self.root / f"{digest}.commit").exists():
+                marker_fd, marker_tmp = tempfile.mkstemp(dir=self.root, prefix=".commit-")
+                try:
+                    with os.fdopen(marker_fd, "wb") as stream:
+                        stream.write(digest.encode("ascii"))
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    os.replace(marker_tmp, self.root / f"{digest}.commit")
+                finally:
+                    if os.path.exists(marker_tmp):
+                        os.unlink(marker_tmp)
+                directory_fd = os.open(self.root, os.O_RDONLY)
+                try:
+                    os.fsync(directory_fd)
+                finally:
+                    os.close(directory_fd)
+            else:
+                self._commit_marker(digest)
         self._index(digest)
         return digest
 
@@ -393,11 +424,21 @@ class CheckpointStore:
             raise ValueError("checkpoint payload exceeds configured size limit")
         if hashlib.sha256(payload).hexdigest() != digest:
             raise ValueError("checkpoint content hash mismatch")
+        self._commit_marker(digest)
         try:
             data = json.loads(payload)
         except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as error:
             raise ValueError("corrupted checkpoint content") from error
         return Checkpoint.from_dict(data)
+
+    def _commit_marker(self, digest: str) -> None:
+        marker = self.root / f"{digest}.commit"
+        try:
+            value = marker.read_text(encoding="ascii")
+        except (FileNotFoundError, UnicodeDecodeError) as error:
+            raise ValueError("checkpoint has no valid commit marker") from error
+        if value != digest:
+            raise ValueError("checkpoint commit marker mismatch")
 
     def latest(self, run_id: str) -> tuple[str, Checkpoint] | None:
         """Return newest valid checkpoint for a run; corrupt index entries are skipped."""

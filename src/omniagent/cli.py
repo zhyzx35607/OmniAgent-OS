@@ -140,6 +140,8 @@ def main() -> None:
     checkpoint_inspect = checkpoint_sub.add_parser("inspect")
     checkpoint_inspect.add_argument("digest")
     checkpoint_inspect.add_argument("--store", required=True)
+    checkpoint_validate = checkpoint_sub.add_parser("validate")
+    checkpoint_validate.add_argument("input", help="checkpoint JSON file, bounded to 4 MiB")
     checkpoint_recover = checkpoint_sub.add_parser("recover")
     checkpoint_recover.add_argument("digest")
     checkpoint_recover.add_argument("--store", required=True)
@@ -801,57 +803,70 @@ def main() -> None:
     elif args.command == "checkpoint":
         from .checkpoints import Checkpoint, CheckpointStore, TaskCheckpoint, plan_recovery
         from .checkpoints.core import (
-            FORMAT_VERSION as CHECKPOINT_FORMAT_VERSION,
-        )
-        from .checkpoints.core import (
+            DEFAULT_MAX_PAYLOAD_BYTES,
             graph_fingerprint,
             task_fingerprint,
         )
+        from .checkpoints.core import (
+            FORMAT_VERSION as CHECKPOINT_FORMAT_VERSION,
+        )
         from .orchestration import TaskState, load_plan
 
-        store = CheckpointStore(args.store)
-        if args.checkpoint_command == "create":
-            if args.plan:
-                plan = load_plan(args.plan)
-            else:
-                from .orchestration import OrchestrationPlan, TaskSpec
+        if args.checkpoint_command == "validate":
+            with Path(args.input).open("rb") as stream:
+                payload = stream.read(DEFAULT_MAX_PAYLOAD_BYTES + 1)
+            if len(payload) > DEFAULT_MAX_PAYLOAD_BYTES:
+                raise SystemExit("checkpoint input exceeds 4 MiB limit")
+            try:
+                validated = Checkpoint.from_dict(json.loads(payload))
+            except (UnicodeDecodeError, json.JSONDecodeError, ValueError, RecursionError) as error:
+                print(json.dumps({"valid": False, "diagnostic": str(error)}, sort_keys=True))
+                raise SystemExit(1) from error
+            print(json.dumps({"valid": True, "run_id": validated.run_id,
+                              "format_version": validated.format_version}, sort_keys=True))
+        else:
+            store = CheckpointStore(args.store)
+            if args.checkpoint_command == "create":
+                if args.plan:
+                    plan = load_plan(args.plan)
+                else:
+                    from .orchestration import OrchestrationPlan, TaskSpec
 
-                plan = OrchestrationPlan(
-                    1,
-                    "synthetic-recovery",
-                    (
-                        TaskSpec("collect", "research", input={"query": "sources"}),
-                        TaskSpec("analyze", "analyst", ("collect",), {"mode": "brief"}),
-                        TaskSpec("report", "writer", ("analyze",), {"format": "markdown"}),
+                    plan = OrchestrationPlan(
+                        1,
+                        "synthetic-recovery",
+                        (
+                            TaskSpec("collect", "research", input={"query": "sources"}),
+                            TaskSpec("analyze", "analyst", ("collect",), {"mode": "brief"}),
+                            TaskSpec("report", "writer", ("analyze",), {"format": "markdown"}),
+                        ),
+                    )
+                    plan.validate()
+                checkpoint = Checkpoint(
+                    CHECKPOINT_FORMAT_VERSION,
+                    plan.run_id,
+                    graph_fingerprint(plan),
+                    tuple(
+                        TaskCheckpoint(
+                            task.task_id,
+                            TaskState.SUCCEEDED.value if index == 0 else TaskState.PENDING.value,
+                            task_fingerprint(task),
+                            tuple(task.depends_on),
+                            (f"artifact://{task.task_id}/result",) if index == 0 else (),
+                        )
+                        for index, task in enumerate(plan.tasks)
                     ),
                 )
-                plan.validate()
-            checkpoint = Checkpoint(
-                CHECKPOINT_FORMAT_VERSION,
-                plan.run_id,
-                graph_fingerprint(plan),
-                tuple(
-                    TaskCheckpoint(
-                        task.task_id,
-                        TaskState.SUCCEEDED.value if index == 0 else TaskState.PENDING.value,
-                        task_fingerprint(task),
-                        tuple(task.depends_on),
-                        (f"artifact://{task.task_id}/result",) if index == 0 else (),
-                    )
-                    for index, task in enumerate(plan.tasks)
-                ),
-            )
-            print(json.dumps({"digest": store.put(checkpoint)}, sort_keys=True))
-        elif args.checkpoint_command == "inspect":
-            print(json.dumps(store.get(args.digest).to_dict(), sort_keys=True))
-        elif args.checkpoint_command == "recover":
-            from .checkpoints import RestoreCoordinator
+                print(json.dumps({"digest": store.put(checkpoint)}, sort_keys=True))
+            elif args.checkpoint_command == "inspect":
+                print(json.dumps(store.get(args.digest).to_dict(), sort_keys=True))
+            elif args.checkpoint_command == "recover":
+                from .checkpoints import RestoreCoordinator
 
-            restored = RestoreCoordinator(store, EventLedger(args.events)).restore(
-                args.digest, load_plan(args.plan)
-            )
-            print(
-                json.dumps(
+                restored = RestoreCoordinator(store, EventLedger(args.events)).restore(
+                    args.digest, load_plan(args.plan)
+                )
+                print(json.dumps(
                     {
                         "recovery": restored.recovery.to_dict(),
                         "state": restored.state,
@@ -859,17 +874,16 @@ def main() -> None:
                         "diagnostics": list(restored.diagnostics),
                     },
                     sort_keys=True,
-                )
-            )
-        else:
-            saved = store.get(args.digest)
-            available_artifacts = None
-            if args.artifacts:
-                available_artifacts = set(
-                    json.loads(Path(args.artifacts).read_text(encoding="utf-8"))
-                )
-            recovery = plan_recovery(saved, load_plan(args.plan), available_artifacts)
-            print(json.dumps(recovery.to_dict(), sort_keys=True))
+                ))
+            else:
+                saved = store.get(args.digest)
+                available_artifacts = None
+                if args.artifacts:
+                    available_artifacts = set(
+                        json.loads(Path(args.artifacts).read_text(encoding="utf-8"))
+                    )
+                recovery = plan_recovery(saved, load_plan(args.plan), available_artifacts)
+                print(json.dumps(recovery.to_dict(), sort_keys=True))
     elif args.command == "memory":
         from .memory import KnowledgeGraph
 
