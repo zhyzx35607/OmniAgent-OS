@@ -42,6 +42,7 @@ omniagent-cancellation-replay = "omniagent.cancellation_runtime.replay:main"
 omniagent-cancel-replay = "omniagent.cancellation_runtime.replay:main"
 omniagent-schedule-replay = "omniagent.schedule_replay.cli:main"
 omniagent-sandbox = "omniagent.sandbox.cli:main"
+omniagent-checkpoint-recovery = "omniagent.checkpoint_recovery.scenario:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/omniagent"]

@@ -203,6 +203,8 @@ class Supervisor:
         for event in events:
             # The trace is authoritative, including work committed after a snapshot.
             payload = event.payload
+            if event.sequence <= self.initial_state.get("checkpoint_event_cursor", 0):
+                continue
             if event.kind == "task.completed":
                 state[payload["task_id"]] = TaskState.SUCCEEDED
                 outputs[payload["task_id"]] = payload["output"]
