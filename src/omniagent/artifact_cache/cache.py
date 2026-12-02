@@ -94,6 +94,7 @@ class CacheDecision:
     reason: str
     value: Any = None
     provenance: dict[str, Any] | None = None
+    outcome: str = "miss"
 
 
 @dataclass(frozen=True)
@@ -128,6 +129,7 @@ class ArtifactCache:
         self.objects = self.root / "objects"
         self.objects.mkdir(parents=True, exist_ok=True)
         self.max_artifact_bytes = max_artifact_bytes
+        self._invalidated: set[str] = set()
 
     def put(self, key: ArtifactKey, value: Any, *, provenance: dict[str, Any]) -> str:
         payload = canonical_bytes({
@@ -146,36 +148,41 @@ class ArtifactCache:
         return digest
 
     def lookup(self, key: ArtifactKey) -> CacheDecision:
+        if key.digest in self._invalidated:
+            return CacheDecision(False, "invalidated", outcome="invalidation")
         index = self._index_path(key.digest)
         try:
             encoded_index = index.read_bytes()
             if len(encoded_index) > 256:
-                return CacheDecision(False, "integrity_failure")
+                return CacheDecision(False, "integrity_failure", outcome="corruption")
             data = json.loads(encoded_index)
             blob_digest = data["blob_digest"]
             if not isinstance(blob_digest, str) or len(blob_digest) != 64:
-                return CacheDecision(False, "integrity_failure")
+                return CacheDecision(False, "integrity_failure", outcome="corruption")
             path = self._path(blob_digest)
             if path.stat().st_size > self.max_artifact_bytes:
-                return CacheDecision(False, "integrity_failure")
+                return CacheDecision(False, "integrity_failure", outcome="corruption")
             payload = path.read_bytes()
             if _hash(payload) != blob_digest:
-                return CacheDecision(False, "integrity_failure")
+                return CacheDecision(False, "integrity_failure", outcome="corruption")
             record = json.loads(payload)
             if canonical_bytes(record) != payload or record.get("record_version") != RECORD_VERSION:
-                return CacheDecision(False, "integrity_failure")
+                return CacheDecision(False, "integrity_failure", outcome="corruption")
             if record.get("key") != key.__dict__:
-                return CacheDecision(False, "integrity_failure")
-            return CacheDecision(True, "cache_hit", record.get("value"), record.get("provenance"))
+                return CacheDecision(False, "integrity_failure", outcome="corruption")
+            return CacheDecision(
+                True, "cache_hit", record.get("value"), record.get("provenance"), "hit"
+            )
         except FileNotFoundError:
-            return CacheDecision(False, "cache_miss")
+            return CacheDecision(False, "cache_miss", outcome="miss")
         except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
-            return CacheDecision(False, "integrity_failure")
+            return CacheDecision(False, "integrity_failure", outcome="corruption")
 
     def invalidate(self, key: ArtifactKey) -> bool:
         """Remove the lookup pointer. Immutable blobs are reclaimed by collect_orphans."""
         try:
             self._index_path(key.digest).unlink()
+            self._invalidated.add(key.digest)
             return True
         except FileNotFoundError:
             return False

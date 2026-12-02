@@ -2,11 +2,36 @@
 
 from __future__ import annotations
 
+import os
+import platform
 import time
+from pathlib import Path
 from typing import Any
 
 from ..deadline_runtime import DeadlineContext, DeadlineExceeded
 from .protocol import Message, bounded_remaining_timeout_seconds, message
+
+
+def _cached_execute(spec: dict[str, Any], task_id: str, worker_id: str) -> Any:
+    """Use an explicitly configured shared cache for deterministic built-in operations."""
+    root = os.environ.get("OMNIAGENT_ARTIFACT_CACHE")
+    if not root or spec.get("operation") != "add":
+        return execute(spec)
+    from ..artifact_cache import ArtifactCache, Cacheability, CachedToolRunner, artifact_key
+
+    key = artifact_key(
+        spec,
+        tool={"name": spec["operation"], "version": 1},
+        environment={"python": platform.python_version(), "platform": platform.platform()},
+        policy={"worker": "deterministic-builtins-v1"},
+    )
+    runner = CachedToolRunner(ArtifactCache(Path(root)), event_sink=lambda event: None)
+    import asyncio
+
+    return asyncio.run(runner.run(
+        lambda _: execute(spec), spec, key=key, cacheability=Cacheability(),
+        run_id=task_id, invocation_id=task_id, tool_provenance={"worker_id": worker_id},
+    ))
 
 
 def execute(spec: dict[str, Any]) -> Any:
@@ -44,7 +69,7 @@ def worker_main() -> None:
                 flush=True,
             )
             return
-    result = execute(assignment.payload["spec"])
+    result = _cached_execute(assignment.payload["spec"], assignment.task_id, worker_id)
     if deadline is not None:
         try:
             deadline.ensure_live()
