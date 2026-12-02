@@ -117,7 +117,10 @@ def _terminate(process: subprocess.Popen[bytes]) -> None:
 def _bubblewrap_command(bwrap: str, root: Path, command: tuple[str, ...]) -> tuple[str, ...]:
     args = [bwrap, "--die-with-parent", "--new-session", "--unshare-pid", "--unshare-uts",
             "--unshare-net", "--as-pid-1", "--ro-bind", "/usr", "/usr"]
-    for runtime_path in ("/bin", "/lib", "/lib64", "/etc/alternatives"):
+    runtime_paths = {"/bin", "/lib", "/lib64", "/etc/alternatives"}
+    runtime_paths.update(str(Path(argument).absolute().parent)
+                         for argument in command[:1] if Path(argument).is_absolute())
+    for runtime_path in sorted(runtime_paths):
         if Path(runtime_path).exists():
             args.extend(("--ro-bind", runtime_path, runtime_path))
     args.extend(("--proc", "/proc", "--dev", "/dev"))
