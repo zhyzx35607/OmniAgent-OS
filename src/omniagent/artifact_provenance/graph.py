@@ -36,6 +36,8 @@ class ArtifactGraph:
     def add_artifact(self, artifact: Artifact, payload: bytes | None = None) -> None:
         if any(parent not in self.artifacts for parent in artifact.parents):
             raise ValueError("artifact references a missing parent")
+        if payload is not None and artifact.payload_digest != digest_bytes(payload):
+            raise ValueError("payload digest does not match artifact")
         previous = self.artifacts.get(artifact.artifact_id)
         if previous is not None and previous != artifact:
             raise ValueError("inconsistent artifact identifier")
@@ -43,8 +45,6 @@ class ArtifactGraph:
         for parent in artifact.parents:
             self.add_edge(Edge.create("derives_from", parent, artifact.artifact_id))
         if payload is not None:
-            if artifact.payload_digest != digest_bytes(payload):
-                raise ValueError("payload digest does not match artifact")
             self.payloads[artifact.artifact_id] = payload
 
     def add_edge(self, edge: Edge) -> None:
@@ -167,6 +167,13 @@ class GraphBuilder:
     def ingest(self, event: dict[str, Any]) -> Artifact:
         if not isinstance(event, dict):
             raise ValueError("run event must be an object")
+        payload = event.get("payload")
+        if payload is not None and not isinstance(payload, (str, bytes)):
+            raise ValueError("payload must be a string or bytes")
+        if isinstance(payload, str):
+            payload = payload.encode("utf-8")
+        parents = event.get("parents", ())
+        if not isinstance(parents, (list, tuple)):
+            raise ValueError("parents must be a list of artifact identities")
         return self.add(event.get("kind"), event.get("run_id"), event.get("key"),
-                        event.get("content", {}), payload=(event.get("payload") or "").encode()
-                        if "payload" in event else None, parents=event.get("parents", ()))
+                        event.get("content", {}), payload=payload, parents=parents)

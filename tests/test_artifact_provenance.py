@@ -47,6 +47,19 @@ def test_graph_rejects_missing_parent_cycle_and_identity_mismatch():
         Artifact("0" * 64, "input", "run", "source", {})
 
 
+def test_invalid_payload_does_not_partially_add_artifact():
+    graph = ArtifactGraph()
+    artifact = Artifact.create("input", "run", "source")
+    with pytest.raises(ValueError, match="payload digest"):
+        graph.add_artifact(artifact, b"payload")
+    assert graph.artifacts == {}
+    assert graph.edges == {}
+
+    builder = GraphBuilder()
+    with pytest.raises(ValueError, match="payload must be a string or bytes"):
+        builder.ingest({"kind": "input", "run_id": "run", "key": "source", "payload": 1})
+
+
 def test_jsonl_cli_emits_stable_graph(tmp_path, capsys):
     from omniagent.artifact_provenance.cli import main
 
