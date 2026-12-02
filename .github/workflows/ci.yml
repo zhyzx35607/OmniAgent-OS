@@ -17,5 +17,5 @@ jobs:
       - run: cargo test --manifest-path omniagent/tool_sandbox/Cargo.toml
       - run: cargo clippy --manifest-path omniagent/tool_sandbox/Cargo.toml --all-targets -- -D warnings
       - run: cargo build --manifest-path omniagent/tool_sandbox/Cargo.toml
-      - run: python omniagent/tool_sandbox/fixtures/verify.py target/debug/omniagent-tool-sandbox
+      - run: python omniagent/tool_sandbox/fixtures/verify.py "$(cargo metadata --manifest-path omniagent/tool_sandbox/Cargo.toml --no-deps --format-version 1 | python -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')/debug/omniagent-tool-sandbox"
       - run: pytest -q
