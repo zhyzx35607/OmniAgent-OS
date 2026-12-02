@@ -19,9 +19,17 @@ class Scheduler:
         max_lease_seconds: float | None = None,
         clock: Callable[[], float] = time.time,
     ):
-        if lease_seconds <= 0:
+        if (
+            not isinstance(lease_seconds, (int, float))
+            or isinstance(lease_seconds, bool)
+            or lease_seconds <= 0
+        ):
             raise ValueError("lease_seconds must be positive")
-        if max_lease_seconds is not None and max_lease_seconds < lease_seconds:
+        if max_lease_seconds is not None and (
+            not isinstance(max_lease_seconds, (int, float))
+            or isinstance(max_lease_seconds, bool)
+            or max_lease_seconds < lease_seconds
+        ):
             raise ValueError("max_lease_seconds must be at least lease_seconds")
         self.log, self.lease_seconds, self.clock = log, lease_seconds, clock
         self.max_lease_seconds = (
@@ -32,8 +40,9 @@ class Scheduler:
     def state(self) -> dict[str, Any]:
         return self.log.replay()
 
-    def submit(self, task_id: str, payload: dict[str, Any]) -> Task:
-        task = Task(task_id, payload, self.clock())
+    def submit(self, task_id: str, payload: dict[str, Any], run_id: str = "default") -> Task:
+        """Persist a task under its agent run identity (default keeps legacy callers valid)."""
+        task = Task(task_id, payload, self.clock(), run_id)
 
         def submit_event(state: dict[str, Any]):
             if task_id in state["tasks"]:
@@ -45,6 +54,7 @@ class Scheduler:
                         "task_id": task.task_id,
                         "payload": task.payload,
                         "submitted_at": task.submitted_at,
+                        "run_id": task.run_id,
                     },
                 )
             ], task
@@ -69,6 +79,7 @@ class Scheduler:
                             lease["worker_id"],
                             lease["fence"],
                             lease["expires_at"],
+                            lease.get("run_id", "default"),
                         )
                     return [], None
             events = [("worker.seen", {"worker_id": worker_id, "last_seen": now})]
@@ -82,7 +93,9 @@ class Scheduler:
             for task_id, task in sorted(state["tasks"].items()):
                 if task["status"] == "pending" and task_id not in occupied:
                     fence = state["fences"].get(task_id, 0) + 1
-                    lease = Lease(task_id, worker_id, fence, now + self.lease_seconds)
+                    lease = Lease(
+                        task_id, worker_id, fence, now + self.lease_seconds, task["run_id"]
+                    )
                     events.append(
                         (
                             "lease.assigned",
@@ -91,6 +104,7 @@ class Scheduler:
                                 "worker_id": worker_id,
                                 "fence": fence,
                                 "expires_at": lease.expires_at,
+                                "run_id": lease.run_id,
                             },
                         )
                     )
@@ -141,13 +155,14 @@ class Scheduler:
             elif task["status"] != "pending":
                 return [], None
             fence = state["fences"].get(task_id, 0) + 1
-            lease = Lease(task_id, worker_id, fence, now + self.lease_seconds)
+            lease = Lease(task_id, worker_id, fence, now + self.lease_seconds, task["run_id"])
             events.append(("worker.seen", {"worker_id": worker_id, "last_seen": now}))
             events.append(("lease.assigned", {
                 "task_id": task_id,
                 "worker_id": worker_id,
                 "fence": fence,
                 "expires_at": lease.expires_at,
+                "run_id": lease.run_id,
             }))
             return events, lease
 
@@ -170,6 +185,7 @@ class Scheduler:
                 worker_id,
                 fence,
                 min(now + self.lease_seconds, lease["expires_at"] + self.max_lease_seconds),
+                lease.get("run_id", "default"),
             )
             return [
                 (
@@ -179,6 +195,7 @@ class Scheduler:
                         "worker_id": worker_id,
                         "fence": fence,
                         "expires_at": renewed.expires_at,
+                        "run_id": renewed.run_id,
                     },
                 )
             ], renewed
@@ -225,7 +242,9 @@ class Scheduler:
                 or lease["expires_at"] <= now
             ):
                 return [], False
-            completion = Completion(task_id, worker_id, fence, result, now)
+            completion = Completion(
+                task_id, worker_id, fence, result, now, lease.get("run_id", "default")
+            )
             return [
                 (
                     "task.completed",
@@ -235,6 +254,7 @@ class Scheduler:
                         "fence": fence,
                         "result": result,
                         "completed_at": completion.completed_at,
+                        "run_id": completion.run_id,
                     },
                 )
             ], True

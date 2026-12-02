@@ -24,16 +24,18 @@ class Task(Record):
     task_id: str
     payload: dict[str, Any]
     submitted_at: float
+    run_id: str = "default"
 
     def __post_init__(self) -> None:
         _text(self.task_id, "task_id")
+        _text(self.run_id, "run_id")
         if not isinstance(self.payload, dict):
             raise ValueError("payload must be an object")
         _time(self.submitted_at, "submitted_at")
 
     @classmethod
     def decode(cls, encoded: str) -> Task:
-        return _decode(cls, encoded, {"task_id", "payload", "submitted_at"})
+        return _decode(cls, encoded, {"task_id", "payload", "submitted_at", "run_id"})
 
 
 @dataclass(frozen=True)
@@ -42,17 +44,19 @@ class Lease(Record):
     worker_id: str
     fence: int
     expires_at: float
+    run_id: str = "default"
 
     def __post_init__(self) -> None:
         _text(self.task_id, "task_id")
         _text(self.worker_id, "worker_id")
+        _text(self.run_id, "run_id")
         if isinstance(self.fence, bool) or not isinstance(self.fence, int) or self.fence < 1:
             raise ValueError("fence must be a positive integer")
         _time(self.expires_at, "expires_at")
 
     @classmethod
     def decode(cls, encoded: str) -> Lease:
-        return _decode(cls, encoded, {"task_id", "worker_id", "fence", "expires_at"})
+        return _decode(cls, encoded, {"task_id", "worker_id", "fence", "expires_at", "run_id"})
 
 
 @dataclass(frozen=True)
@@ -62,17 +66,21 @@ class Completion(Record):
     fence: int
     result: Any
     completed_at: float
+    run_id: str = "default"
 
     def __post_init__(self) -> None:
         _text(self.task_id, "task_id")
         _text(self.worker_id, "worker_id")
+        _text(self.run_id, "run_id")
         if isinstance(self.fence, bool) or not isinstance(self.fence, int) or self.fence < 1:
             raise ValueError("fence must be a positive integer")
         _time(self.completed_at, "completed_at")
 
     @classmethod
     def decode(cls, encoded: str) -> Completion:
-        return _decode(cls, encoded, {"task_id", "worker_id", "fence", "result", "completed_at"})
+        return _decode(
+            cls, encoded, {"task_id", "worker_id", "fence", "result", "completed_at", "run_id"}
+        )
 
 
 def _text(value: str, name: str) -> None:
