@@ -50,9 +50,10 @@ def test_renewal_expiry_and_explicit_reassignment(tmp_path):
     scheduler.submit("task", {})
     first = scheduler.acquire("worker-a")
     assert first is not None
-    assert scheduler.renew("task", "worker-a", first.fence) is not None
+    renewed = scheduler.renew("task", "worker-a", first.fence)
+    assert renewed is not None
 
-    clock.now = first.expires_at
+    clock.now = renewed.expires_at
     assert scheduler.renew("task", "worker-a", first.fence) is None
     second = scheduler.reassign("task", "worker-b")
     assert second is not None and second.fence == first.fence + 1
@@ -104,6 +105,28 @@ def test_bounded_jsonl_scenario_replays_deterministically(tmp_path):
         "accepted"
     ] is False
     assert rows[-1]["tasks"]["task-1"]["owner"] == "worker-b"
+
+
+def test_scenario_exercises_store_backed_lease_lifecycle():
+    actions = [
+        {"op": "submit", "task_id": "task"},
+        {"op": "acquire", "worker_id": "worker-a", "as": "old"},
+        {"op": "renew", "lease": "old"},
+        {"op": "revoke", "lease": "old"},
+        {"op": "acquire", "worker_id": "worker-b", "as": "current"},
+        {"op": "complete", "lease": "old", "result": "stale"},
+        {"op": "complete", "lease": "current", "result": "done"},
+    ]
+    for storage in ("jsonl", "sqlite"):
+        rows = [json.loads(line) for line in render_jsonl(actions, storage=storage).splitlines()]
+        transitions = [row for row in rows if row["type"] == "transition"]
+        assert [row["accepted"] for row in transitions] == [
+            True, True, True, True, True, False, True
+        ]
+        assert next(row for row in rows if row["type"] == "replay")["successful"]
+        assert rows[-1]["tasks"]["task"] == {
+            "status": "completed", "owner": "worker-b", "fence": 2
+        }
 
 
 def test_scenario_input_limits_are_enforced(tmp_path):

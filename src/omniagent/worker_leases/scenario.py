@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .core import Scheduler
-from .store import EventLog
+from .store import EventLog, SQLiteLeaseStore
 
 
 def read_scenario(
@@ -34,10 +34,15 @@ def read_scenario(
     return actions
 
 
-def render_jsonl(actions: list[dict[str, Any]]) -> str:
+def render_jsonl(actions: list[dict[str, Any]], *, storage: str = "jsonl") -> str:
     with tempfile.TemporaryDirectory(prefix="worker-leases-") as directory:
         clock = [100.0]
-        log = EventLog(Path(directory) / "events.jsonl")
+        if storage == "jsonl":
+            log = EventLog(Path(directory) / "events.jsonl")
+        elif storage == "sqlite":
+            log = SQLiteLeaseStore(Path(directory) / "events.sqlite")
+        else:
+            raise ValueError("storage must be 'jsonl' or 'sqlite'")
         scheduler = Scheduler(log, lease_seconds=5, clock=lambda: clock[0])
         leases: dict[str, Any] = {}
         rows: list[dict[str, Any]] = []
@@ -78,9 +83,13 @@ def render_jsonl(actions: list[dict[str, Any]]) -> str:
             else:
                 raise ValueError(f"unsupported scenario operation: {op}")
             rows.append(row)
-        events = log.events()
+        events = log.events() if isinstance(log, EventLog) else log.replay()["events"]
         rows.extend({"type": "lease_event", **event} for event in events)
-        replayed = EventLog(log.path).replay()
+        replayed = (
+            EventLog(log.path).replay()
+            if isinstance(log, EventLog)
+            else SQLiteLeaseStore(log.path).replay()
+        )
         rows.append(
             {
                 "type": "replay",

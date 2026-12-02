@@ -57,9 +57,14 @@ def test_zero_wall_limit_is_unbounded():
 
 
 def test_cpu_is_enforced_at_execution_boundary():
-    tool = policy(cpu_time_ms=1, wall_time_ms=3000).for_tool("cpu-bound")
+    tool = policy(cpu_time_ms=1, wall_time_ms=10000).for_tool("cpu-bound")
+
+    def burn_cpu(write):
+        while True:
+            pass
+
     with pytest.raises(BudgetExhausted) as caught:
-        execute_tool(tool, lambda write: sum(i * i for i in range(100_000_000)))
+        execute_tool(tool, burn_cpu)
     assert caught.value.reason is TerminationReason.CPU_LIMIT
 
 
