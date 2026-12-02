@@ -6,6 +6,8 @@ import pytest
 
 from omniagent.checkpoint_recovery.scenario import run_scenario
 from omniagent.checkpoints import Checkpoint, CheckpointStore
+from omniagent.checkpoints.core import graph_fingerprint, task_fingerprint
+from omniagent.orchestration import OrchestrationPlan, TaskSpec, TaskState
 
 
 def test_crash_restart_skips_committed_side_effect_and_is_deterministic(tmp_path):
@@ -21,6 +23,7 @@ def test_crash_restart_skips_committed_side_effect_and_is_deterministic(tmp_path
     }
     assert first["tokens"] == 3
     assert first["cost"] == 1.0
+    assert first["replay_inputs"] == {"receipt": {"template": "receipt"}}
 
 
 def test_store_rejects_tampered_checkpoint_content(tmp_path):
@@ -36,3 +39,27 @@ def test_store_rejects_tampered_checkpoint_content(tmp_path):
 def test_checkpoint_document_rejects_unknown_fields():
     with pytest.raises(ValueError, match="invalid checkpoint document"):
         Checkpoint.from_dict({"format_version": 3, "tasks": [], "extra": True})
+
+
+def test_previous_checkpoint_version_migrates_without_replay_inputs():
+    plan = OrchestrationPlan(1, "legacy", (TaskSpec("work", "agent"),))
+    task = plan.tasks[0]
+    legacy = {
+        "format_version": 3,
+        "run_id": plan.run_id,
+        "graph_fingerprint": graph_fingerprint(plan),
+        "tasks": [{
+            "task_id": task.task_id,
+            "state": TaskState.PENDING.value,
+            "fingerprint": task_fingerprint(task),
+            "dependencies": [],
+            "artifact_refs": [],
+        }],
+        "event_cursor": 0,
+        "state": None,
+        "pending_work": [],
+        "budget_counters": None,
+        "tool_outcomes": None,
+    }
+    recovered = Checkpoint.from_dict(legacy)
+    assert recovered.replay_inputs is None

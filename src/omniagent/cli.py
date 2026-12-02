@@ -800,7 +800,13 @@ def main() -> None:
         print(json.dumps(Supervisor(plan, agents, args.store).run(), sort_keys=True))
     elif args.command == "checkpoint":
         from .checkpoints import Checkpoint, CheckpointStore, TaskCheckpoint, plan_recovery
-        from .checkpoints.core import graph_fingerprint, task_fingerprint
+        from .checkpoints.core import (
+            FORMAT_VERSION as CHECKPOINT_FORMAT_VERSION,
+        )
+        from .checkpoints.core import (
+            graph_fingerprint,
+            task_fingerprint,
+        )
         from .orchestration import TaskState, load_plan
 
         store = CheckpointStore(args.store)
@@ -821,7 +827,7 @@ def main() -> None:
                 )
                 plan.validate()
             checkpoint = Checkpoint(
-                FORMAT_VERSION,
+                CHECKPOINT_FORMAT_VERSION,
                 plan.run_id,
                 graph_fingerprint(plan),
                 tuple(

@@ -61,6 +61,7 @@ class RestoreCoordinator:
             raise ValueError("checkpoint outputs contain an unknown task")
         states["pending_work"] = list(checkpoint.pending_work)
         states["budget_counters"] = dict(checkpoint.budget_counters or {})
+        states["replay_inputs"] = dict(checkpoint.replay_inputs or {})
         # The snapshot cursor is a commit boundary. The supervisor receives totals at
         # that boundary and must only apply trace events written after it.
         states["checkpoint_event_cursor"] = checkpoint.event_cursor
@@ -130,6 +131,7 @@ class RestoreCoordinator:
         pending_work: tuple[str, ...] = (),
         budget_counters: dict[str, int | float] | None = None,
         tool_outcomes: dict[str, Any] | None = None,
+        replay_inputs: dict[str, Any] | None = None,
     ) -> str:
         events = self.ledger.events(plan.run_id)
         checkpoint = Checkpoint(
@@ -142,6 +144,7 @@ class RestoreCoordinator:
             pending_work,
             budget_counters,
             tool_outcomes,
+            replay_inputs,
         )
         return self.store.put(checkpoint)
 

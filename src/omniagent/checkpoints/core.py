@@ -12,7 +12,7 @@ from typing import Any
 
 from ..orchestration import OrchestrationPlan, TaskState
 
-FORMAT_VERSION = 3
+FORMAT_VERSION = 4
 DEFAULT_MAX_PAYLOAD_BYTES = 4 * 1024 * 1024
 
 
@@ -42,6 +42,7 @@ class Checkpoint:
     pending_work: tuple[str, ...] = ()
     budget_counters: dict[str, int | float] | None = None
     tool_outcomes: dict[str, Any] | None = None
+    replay_inputs: dict[str, Any] | None = None
 
     def validate(self) -> None:
         if self.format_version != FORMAT_VERSION:
@@ -54,6 +55,8 @@ class Checkpoint:
             raise ValueError("checkpoint state must be an object")
         if self.tool_outcomes is not None and not isinstance(self.tool_outcomes, dict):
             raise ValueError("tool outcomes must be an object")
+        if self.replay_inputs is not None and not isinstance(self.replay_inputs, dict):
+            raise ValueError("replay inputs must be an object")
         if any(not isinstance(item, str) or not item for item in self.pending_work):
             raise ValueError("pending work entries must be non-empty strings")
         if self.budget_counters is not None:
@@ -72,6 +75,7 @@ class Checkpoint:
                     "state": self.state,
                     "budget_counters": self.budget_counters,
                     "tool_outcomes": self.tool_outcomes,
+                    "replay_inputs": self.replay_inputs,
                 }
             )
         except (TypeError, ValueError) as error:
@@ -106,6 +110,7 @@ class Checkpoint:
             "pending_work": list(self.pending_work),
             "budget_counters": self.budget_counters,
             "tool_outcomes": self.tool_outcomes,
+            "replay_inputs": self.replay_inputs,
         }
 
     @classmethod
@@ -131,12 +136,19 @@ class Checkpoint:
                 "budget_counters": None,
             }
             data["tool_outcomes"] = None
-        elif type(version) is int and version == 2 and set(data) == v2_required:
+            data["replay_inputs"] = None
+        elif type(version) is int and version == 2 and set(data) in (
+            v2_required,
+            v2_required | {"replay_inputs"},
+        ):
             data = {**data, "format_version": FORMAT_VERSION, "tool_outcomes": None}
+            data["replay_inputs"] = None
+        elif type(version) is int and version == 3 and set(data) == v2_required | {"tool_outcomes"}:
+            data = {**data, "format_version": FORMAT_VERSION, "replay_inputs": None}
         elif (
             type(version) is not int
             or version != FORMAT_VERSION
-            or set(data) != v2_required | {"tool_outcomes"}
+            or set(data) != v2_required | {"tool_outcomes", "replay_inputs"}
         ):
             if type(version) is int and version > FORMAT_VERSION:
                 raise ValueError(f"unsupported checkpoint format version {version}")
@@ -155,6 +167,8 @@ class Checkpoint:
             raise ValueError("invalid checkpoint metadata types")
         if data["format_version"] != FORMAT_VERSION:
             raise ValueError(f"unsupported checkpoint format version {data['format_version']}")
+        if data["replay_inputs"] is not None and not isinstance(data["replay_inputs"], dict):
+            raise ValueError("invalid checkpoint replay inputs")
         for item in data["tasks"]:
             if not isinstance(item, dict) or set(item) != {
                 "task_id",
@@ -193,6 +207,7 @@ class Checkpoint:
             tuple(data["pending_work"]),
             data["budget_counters"],
             data["tool_outcomes"],
+            data["replay_inputs"],
         )
         result.validate()
         return result

@@ -58,6 +58,7 @@ def run_scenario(root: str | Path) -> dict[str, Any]:
             state={"outputs": {"charge": {"transaction": "tx-001"}},
                    "committed_tasks": ["charge"]},
             budget_counters={"tokens": 2, "cost": 1.0},
+            replay_inputs={"receipt": {"template": "receipt"}},
         )
     )
     calls: list[str] = []
@@ -90,6 +91,7 @@ def run_scenario(root: str | Path) -> dict[str, Any]:
         "cost": result["cost"],
         "states": result["states"],
         "recovered": list(restored.recovery.reusable),
+        "replay_inputs": restored.state["replay_inputs"],
     }
 
 
