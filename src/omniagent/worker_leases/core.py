@@ -74,7 +74,7 @@ class Scheduler:
             events = [("worker.seen", {"worker_id": worker_id, "last_seen": now})]
             for task_id, lease in sorted(state["leases"].items()):
                 if lease["expires_at"] <= now:
-                    events.append(("lease.expired", {"task_id": task_id, "at": now}))
+                    events.append(("lease.expired", {**lease, "at": now}))
                     state["tasks"][task_id]["status"] = "pending"
             occupied = set(state["leases"]) - {
                 data["task_id"] for kind, data in events if kind == "lease.expired"
@@ -105,6 +105,53 @@ class Scheduler:
             return events, None
 
         return self.log.transact(acquire)
+
+    def acquire(self, worker_id: str) -> Lease | None:
+        """Acquire the next pending task, reclaiming expired ownership first."""
+        return self.poll(worker_id)
+
+    def expire(self, task_id: str) -> bool:
+        """Expire a task's lease when its deadline has passed."""
+        now = self.clock()
+
+        def expire_lease(state: dict[str, Any]):
+            lease = state["leases"].get(task_id)
+            if lease is None or lease["expires_at"] > now:
+                return [], False
+            return [("lease.expired", {**lease, "at": now})], True
+
+        return self.log.transact(expire_lease)
+
+    def reassign(self, task_id: str, worker_id: str) -> Lease | None:
+        """Atomically reclaim an expired task for a named worker."""
+        now = self.clock()
+
+        def reassign_lease(state: dict[str, Any]):
+            if not isinstance(worker_id, str) or not worker_id.strip():
+                raise ValueError("worker_id must be a non-empty string")
+            task = state["tasks"].get(task_id)
+            if task is None or task["status"] == "completed":
+                return [], None
+            events = []
+            old = state["leases"].get(task_id)
+            if old is not None:
+                if old["expires_at"] > now:
+                    return [], None
+                events.append(("lease.expired", {**old, "at": now}))
+            elif task["status"] != "pending":
+                return [], None
+            fence = state["fences"].get(task_id, 0) + 1
+            lease = Lease(task_id, worker_id, fence, now + self.lease_seconds)
+            events.append(("worker.seen", {"worker_id": worker_id, "last_seen": now}))
+            events.append(("lease.assigned", {
+                "task_id": task_id,
+                "worker_id": worker_id,
+                "fence": fence,
+                "expires_at": lease.expires_at,
+            }))
+            return events, lease
+
+        return self.log.transact(reassign_lease)
 
     def renew(self, task_id: str, worker_id: str, fence: int) -> Lease | None:
         now = self.clock()

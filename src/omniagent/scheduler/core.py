@@ -107,10 +107,12 @@ def _validate_graph(tasks: tuple[TaskSpec, ...]) -> dict[str, TaskSpec]:
 
 
 def simulate(tasks: tuple[TaskSpec, ...] | list[TaskSpec], budget: ResourceBudget,
-             policy: SchedulingPolicy = SchedulingPolicy(), *, seed: int = 0,
+             policy: SchedulingPolicy | None = None, *, seed: int = 0,
              cancelled: tuple[str, ...] = (), quota_ledger: QuotaLedger | None = None,
              tenant_id: str = "default") -> ScheduleResult:
     """Simulate task execution using stable logical time and stable tie-breaking."""
+    if policy is None:
+        policy = SchedulingPolicy()
     if type(seed) is not int:
         raise ValueError("seed must be an integer")
     indexed = _validate_graph(tuple(tasks))

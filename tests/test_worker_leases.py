@@ -41,10 +41,50 @@ def test_concurrent_claims_are_serialized(tmp_path):
     assert sum(claim is not None for claim in claims) == 1
 
 
+def test_renewal_expiry_and_explicit_reassignment(tmp_path):
+    clock = Clock()
+    scheduler = Scheduler(EventLog(tmp_path / "leases.jsonl"), lease_seconds=4, clock=clock)
+    scheduler.submit("task", {})
+    first = scheduler.acquire("worker-a")
+    assert first is not None
+    assert scheduler.renew("task", "worker-a", first.fence) is not None
+
+    clock.now = first.expires_at
+    assert scheduler.renew("task", "worker-a", first.fence) is None
+    second = scheduler.reassign("task", "worker-b")
+    assert second is not None and second.fence == first.fence + 1
+    assert not scheduler.complete("task", "worker-a", first.fence, "stale")
+    assert scheduler.complete("task", "worker-b", second.fence, "current")
+
+
+def test_replay_rejects_stale_completion_event(tmp_path):
+    path = tmp_path / "leases.jsonl"
+    clock = Clock()
+    scheduler = Scheduler(EventLog(path), lease_seconds=4, clock=clock)
+    scheduler.submit("task", {})
+    lease = scheduler.acquire("worker-a")
+    assert lease is not None
+    clock.now = lease.expires_at
+    assert scheduler.reassign("task", "worker-b") is not None
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(
+            '{"sequence":6,"kind":"task.completed","data":{"task_id":"task",'
+            '"worker_id":"worker-a","fence":1,"result":"stale","completed_at":15}}\n'
+        )
+    try:
+        EventLog(path).replay()
+    except ValueError as error:
+        assert "invalid worker lease event" in str(error)
+    else:
+        raise AssertionError("replay accepted a completion from an obsolete fencing token")
+
+
 def test_fault_scenario_output_is_byte_deterministic():
     first = render_jsonl(2026)
     assert first == render_jsonl(2026)
     rows = [json.loads(line) for line in first.splitlines()]
+    assert all(row["version"] == 1 for row in rows)
+    assert next(row for row in rows if row["type"] == "renewal_race")["rejected"]
     assert next(row for row in rows if row["type"] == "stale_commit")["rejected"]
     assert rows[-1]["owner"] == "worker-b"
     assert all(row["version"] == 1 for row in rows)

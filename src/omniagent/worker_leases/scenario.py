@@ -51,6 +51,17 @@ def run_scenario(seed: int = 7) -> list[dict[str, Any]]:
 
         # Worker A pauses beyond expiry. Worker B recovers the task with a higher fence.
         clock.now = first.expires_at
+        renewal_won_race = scheduler.renew(first.task_id, first.worker_id, first.fence)
+        output.append(
+            {
+                "type": "renewal_race",
+                "worker_id": first.worker_id,
+                "fence": first.fence,
+                "accepted": renewal_won_race is not None,
+                "rejected": renewal_won_race is None,
+                "at": clock.now,
+            }
+        )
         output.append(
             {
                 "type": "lease_transition",
@@ -129,7 +140,9 @@ def _transition(
 def render_jsonl(seed: int = 7) -> str:
     """Return canonical JSONL suitable for replay comparisons and CLI output."""
     return "".join(
-        json.dumps({"version": 1, **record}, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        json.dumps(
+            {"version": 1, **record}, sort_keys=True, separators=(",", ":"), allow_nan=False
+        )
         + "\n"
         for record in run_scenario(seed)
     )

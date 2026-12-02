@@ -178,19 +178,53 @@ def _apply(state: State, event: dict[str, Any]) -> None:
     elif kind == "lease.assigned":
         task_id = data["task_id"]
         previous = state["fences"].get(task_id, 0)
-        if data["fence"] != previous + 1 or task_id not in state["tasks"]:
+        if (
+            data["fence"] != previous + 1
+            or task_id not in state["tasks"]
+            or task_id in state["leases"]
+            or state["tasks"][task_id]["status"] != "pending"
+        ):
             raise ValueError("non-monotonic or unknown lease assignment")
         state["leases"][task_id] = data
         state["fences"][task_id] = data["fence"]
         task = state["tasks"][task_id]
         task["status"], task["attempts"] = "leased", task["attempts"] + 1
     elif kind == "lease.renewed":
+        current = state["leases"].get(data["task_id"])
+        if (
+            current is None
+            or current["worker_id"] != data["worker_id"]
+            or current["fence"] != data["fence"]
+            or data["expires_at"] < current["expires_at"]
+        ):
+            raise ValueError("renewal does not match current lease")
         state["leases"][data["task_id"]] = data
     elif kind in {"lease.expired", "lease.released"}:
+        lease = state["leases"].get(data["task_id"])
+        if lease is None:
+            raise ValueError("cannot end a missing lease")
+        if "fence" in data and (
+            lease["worker_id"] != data["worker_id"] or lease["fence"] != data["fence"]
+        ):
+            raise ValueError("lease-ending event has a stale token")
+        if kind == "lease.expired" and data.get("at", lease["expires_at"]) < lease["expires_at"]:
+            raise ValueError("lease expired before its deadline")
+        if kind == "lease.released" and (
+            lease["worker_id"] != data["worker_id"] or lease["fence"] != data["fence"]
+        ):
+            raise ValueError("release does not match current lease")
         state["leases"].pop(data["task_id"], None)
         if state["tasks"][data["task_id"]]["status"] != "completed":
             state["tasks"][data["task_id"]]["status"] = "pending"
     elif kind == "task.completed":
+        lease = state["leases"].get(data["task_id"])
+        if (
+            lease is None
+            or lease["worker_id"] != data["worker_id"]
+            or lease["fence"] != data["fence"]
+            or data["completed_at"] >= lease["expires_at"]
+        ):
+            raise ValueError("completion does not match an active current lease")
         state["leases"].pop(data["task_id"], None)
         state["tasks"][data["task_id"]]["status"] = "completed"
         state["completions"][data["task_id"]] = data
