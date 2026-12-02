@@ -5,7 +5,13 @@ from __future__ import annotations
 import pytest
 
 from omniagent.checkpoint_recovery.scenario import run_scenario
-from omniagent.checkpoints import Checkpoint, CheckpointStore
+from omniagent.checkpoints import (
+    Checkpoint,
+    CheckpointStore,
+    SideEffectCheckpoint,
+    TaskCheckpoint,
+    plan_recovery,
+)
 from omniagent.checkpoints.core import graph_fingerprint, task_fingerprint
 from omniagent.orchestration import OrchestrationPlan, TaskSpec, TaskState
 
@@ -63,3 +69,24 @@ def test_previous_checkpoint_version_migrates_without_replay_inputs():
     }
     recovered = Checkpoint.from_dict(legacy)
     assert recovered.replay_inputs is None
+
+
+def test_ambiguous_side_effect_requires_operator_and_committed_effect_is_stable():
+    plan = OrchestrationPlan(1, "effects", (TaskSpec("charge", "billing"),))
+    task = plan.tasks[0]
+    base = dict(format_version=4, run_id=plan.run_id, graph_fingerprint=graph_fingerprint(plan))
+    ambiguous = Checkpoint(
+        **base,
+        tasks=(TaskCheckpoint("charge", "running", task_fingerprint(task), (), attempt=1,
+                              side_effect=SideEffectCheckpoint("ambiguous", "charge-1")),),
+    )
+    decision = plan_recovery(ambiguous, plan)
+    assert decision.operator_required == ("charge",)
+    assert decision.rerunnable == ()
+    committed = Checkpoint(
+        **base,
+        tasks=(TaskCheckpoint("charge", "running", task_fingerprint(task), (), attempt=1,
+                              side_effect=SideEffectCheckpoint("committed", "charge-1")),),
+    )
+    assert plan_recovery(committed, plan).reusable == ("charge",)
+    assert plan_recovery(committed, plan).to_dict() == plan_recovery(committed, plan).to_dict()

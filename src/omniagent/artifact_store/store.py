@@ -51,6 +51,8 @@ class ArtifactRef:
     run_scope: str
     provenance: Mapping[str, Any]
     schema_version: int = SCHEMA_VERSION
+    task_id: str = "default"
+    parent_digests: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if self.schema_version != SCHEMA_VERSION:
@@ -65,6 +67,11 @@ class ArtifactRef:
             raise ValueError("producer run is required")
         if not isinstance(self.run_scope, str) or not self.run_scope:
             raise ValueError("run scope is required")
+        if not isinstance(self.task_id, str) or not self.task_id:
+            raise ValueError("task id is required")
+        if any(not isinstance(item, str) or not _DIGEST_RE.fullmatch(item)
+               for item in self.parent_digests):
+            raise ValueError("parent digests must be sha256 digests")
         if not isinstance(self.provenance, Mapping):
             raise ValueError("provenance must be an object")
         try:
@@ -81,16 +88,20 @@ class ArtifactRef:
             "producer_run": self.producer_run,
             "run_scope": self.run_scope,
             "provenance": dict(self.provenance),
+            "task_id": self.task_id,
+            "parent_digests": list(self.parent_digests),
         }
 
     @classmethod
     def from_dict(cls, value: Mapping[str, Any]) -> ArtifactRef:
         required = {"schema_version", "digest", "size", "media_type", "producer_run", "provenance"}
-        allowed = required | {"run_scope"}
-        if not isinstance(value, Mapping) or set(value) not in (required, allowed):
+        allowed = required | {"run_scope", "task_id", "parent_digests"}
+        if not isinstance(value, Mapping) or not required.issubset(value) or set(value) - allowed:
             raise ValueError("invalid artifact reference fields")
         data = dict(value)
         data.setdefault("run_scope", data["producer_run"])
+        data.setdefault("task_id", "default")
+        data["parent_digests"] = tuple(data.get("parent_digests", ()))
         return cls(**data)
 
 
@@ -129,6 +140,8 @@ class FileArtifactStore:
         provenance: Mapping[str, Any],
         max_bytes: int | None = None,
         run_scope: str | None = None,
+        task_id: str = "default",
+        parent_digests: Iterable[str] = (),
     ) -> ArtifactRef:
         """Write a binary stream to a temporary file, then atomically install by digest."""
         limit = (
@@ -140,7 +153,9 @@ class FileArtifactStore:
             raise ValueError("max_bytes must be non-negative")
         # Reject bad reference metadata before consuming input or leaving an unreferenced blob.
         scope = run_scope or producer_run
-        ArtifactRef("sha256:" + "0" * 64, 0, media_type, producer_run, scope, provenance)
+        parents = tuple(parent_digests)
+        ArtifactRef("sha256:" + "0" * 64, 0, media_type, producer_run, scope, provenance,
+                    task_id=task_id, parent_digests=parents)
         fd, temporary = tempfile.mkstemp(dir=self.root, prefix=".artifact-")
         digest = hashlib.sha256()
         size = 0
@@ -190,7 +205,11 @@ class FileArtifactStore:
                     os.replace(temporary_manifest, manifest)
                     _fsync_dir(manifest.parent)
                 self._record_metadata(digest_id, size, media_type, scope)
-            return ArtifactRef(digest_id, size, media_type, producer_run, scope, dict(provenance))
+            reference = ArtifactRef(digest_id, size, media_type, producer_run, scope,
+                                    dict(provenance), task_id=task_id,
+                                    parent_digests=parents)
+            self._write_manifest(reference)
+            return reference
         finally:
             Path(temporary).unlink(missing_ok=True)
 
@@ -234,6 +253,64 @@ class FileArtifactStore:
             if path.is_file()
         }
         return ["sha256:" + value for value in sorted(present - referenced)]
+
+    def _write_manifest(self, reference: ArtifactRef) -> None:
+        identity = hashlib.sha256(reference.run_scope.encode()).hexdigest()
+        task = hashlib.sha256(reference.task_id.encode()).hexdigest()
+        directory = self.root / "manifests" / identity
+        directory.mkdir(parents=True, exist_ok=True)
+        producer = hashlib.sha256(reference.producer_run.encode()).hexdigest()
+        target = directory / f"{task}-{producer}-{reference.digest[7:]}.json"
+        temporary = target.with_name(target.name + ".tmp")
+        temporary.write_text(json.dumps(reference.to_dict(), sort_keys=True,
+                                        separators=(",", ":")))
+        with temporary.open("rb") as stream:
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+        _fsync_dir(directory)
+
+    def inspect(self, digest: str) -> dict[str, Any]:
+        """Return verified metadata and all run/task manifests for a digest."""
+        metadata = next((item for item in self.list_artifacts()
+                         if item["digest"] == digest), None)
+        if metadata is None:
+            raise ArtifactStoreError("artifact metadata not found")
+        self.verify(digest)
+        manifests = []
+        for path in sorted((self.root / "manifests").glob("*/*.json")):
+            value = json.loads(path.read_text())
+            if value.get("digest") == digest:
+                manifests.append(value)
+        return {"artifact": metadata, "manifests": manifests}
+
+    def collection_plan(self) -> dict[str, Any]:
+        """Plan deterministic collection while preserving active and pinned references."""
+        index = self._read_index()
+        protected_scopes = {scope for scope, state in index["runs"].items()
+                            if state.get("active")}
+        protected = {digest for digest, record in index["artifacts"].items()
+                     if record.get("retained") or protected_scopes.intersection(
+                         record["run_scopes"])}
+        manifests_dir = self.root / "manifests"
+        manifests = [json.loads(path.read_text()) for path in
+                     sorted(manifests_dir.glob("*/*.json"))] if manifests_dir.exists() else []
+        protected.update(manifest["digest"] for manifest in manifests
+                         if manifest.get("run_scope") in protected_scopes)
+        parents_by_digest: dict[str, set[str]] = {}
+        for manifest in manifests:
+            parents_by_digest.setdefault(manifest["digest"], set()).update(
+                manifest.get("parent_digests", ()))
+        pending = list(protected)
+        while pending:
+            for parent in parents_by_digest.get(pending.pop(), ()):
+                if parent not in protected:
+                    protected.add(parent)
+                    pending.append(parent)
+        removed = sorted(set(index["artifacts"]) - protected)
+        return {"removed": removed,
+                "reclaimed_bytes": sum(
+                    self._path(item).stat().st_size for item in removed if self._path(item).exists()
+                )}
 
     def audit(self) -> list[dict[str, Any]]:
         """Verify every stored object and return deterministic JSON-compatible records."""
@@ -324,12 +401,12 @@ class FileArtifactStore:
         """Remove unpinned artifacts outside active runs and report reclaimed bytes."""
         with self._quota_lock:
             index = self._read_index()
-            protected_scopes = {scope for scope, state in index["runs"].items()
-                                if state.get("active")}
+            plan = self.collection_plan()
+            removable = set(plan["removed"])
             removed = []
             reclaimed = 0
             for digest, record in sorted(index["artifacts"].items()):
-                if record.get("retained") or protected_scopes.intersection(record["run_scopes"]):
+                if digest not in removable:
                     continue
                 path = self._path(digest)
                 try:
@@ -347,6 +424,14 @@ class FileArtifactStore:
                         os.replace(temporary_manifest, manifest)
                     self._run_digests.get(scope, set()).discard(digest)
                     self._run_usage.pop(scope, None)
+                manifests_dir = self.root / "manifests"
+                if manifests_dir.exists():
+                    for manifest in manifests_dir.glob("*/*.json"):
+                        try:
+                            if json.loads(manifest.read_text()).get("digest") == digest:
+                                manifest.unlink()
+                        except (OSError, json.JSONDecodeError) as error:
+                            raise IntegrityError("artifact manifest is unreadable") from error
                 reclaimed += size
                 removed.append(digest)
                 del index["artifacts"][digest]

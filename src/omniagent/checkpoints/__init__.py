@@ -4,6 +4,7 @@ from .core import (
     Checkpoint,
     CheckpointStore,
     RecoveryPlan,
+    SideEffectCheckpoint,
     TaskCheckpoint,
     plan_recovery,
 )
@@ -14,6 +15,7 @@ __all__ = [
     "CheckpointStore",
     "RecoveryPlan",
     "TaskCheckpoint",
+    "SideEffectCheckpoint",
     "plan_recovery",
     "RestoreCoordinator",
     "RestoreResult",

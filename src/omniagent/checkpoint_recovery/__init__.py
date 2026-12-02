@@ -10,6 +10,7 @@ from ..checkpoints import (
     RecoveryPlan,
     RestoreCoordinator,
     RestoreResult,
+    SideEffectCheckpoint,
     TaskCheckpoint,
     plan_recovery,
 )
@@ -21,5 +22,6 @@ __all__ = [
     "RestoreCoordinator",
     "RestoreResult",
     "TaskCheckpoint",
+    "SideEffectCheckpoint",
     "plan_recovery",
 ]

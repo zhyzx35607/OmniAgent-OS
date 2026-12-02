@@ -1,6 +1,7 @@
 """Behavioral coverage for cache identity, replay safety, and run events."""
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 
 from omniagent.artifact_cache import (
     ArtifactCache,
@@ -73,3 +74,33 @@ def test_sensitive_and_nondeterministic_runs_bypass_cache(tmp_path):
         )) == "ok"
     assert [event["reason"] for event in events] == ["sensitive_value", "nondeterministic_tool"]
     assert not list(cache.objects.iterdir())
+
+
+def test_invalidation_environment_separation_and_concurrent_publish(tmp_path):
+    cache = ArtifactCache(tmp_path)
+    key = _key({"value": 9})
+    changed_environment = artifact_key(
+        {"value": 9}, tool={"name": "sum", "version": "1.0.0", "contract": {"output": "integer"}},
+        environment={"python": "3.12", "locale": "C.UTF-8"}, policy={"network": "denied"},
+    )
+    assert changed_environment.digest != key.digest
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(lambda _: cache.put(key, 9, provenance={"run_id": "stable"}), range(16)))
+    assert cache.lookup(key).value == 9
+    assert cache.invalidate(key)
+    assert cache.lookup(key).outcome == "invalidation"
+
+
+def test_metadata_and_reads_are_bounded(tmp_path):
+    cache = ArtifactCache(tmp_path, max_artifact_bytes=1024)
+    key = _key({"value": 1})
+    import pytest
+
+    with pytest.raises(ValueError, match="metadata"):
+        cache.put(key, 1, provenance={"detail": "x" * 70_000})
+
+    cache.put(key, 1, provenance={"run_id": "run"})
+    index = cache._index_path(key.digest)
+    blob = cache._path(__import__("json").loads(index.read_bytes())["blob_digest"])
+    blob.write_bytes(b"x" * 1025)
+    assert cache.lookup(key).outcome == "corruption"

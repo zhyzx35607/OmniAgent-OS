@@ -136,6 +136,28 @@ def test_metadata_verification_gc_and_active_run_retention(tmp_path):
     assert not store._path(expired.digest).exists()
 
 
+def test_task_manifests_duplicate_ingest_and_stable_collection_plan(tmp_path):
+    store = FileArtifactStore(tmp_path)
+    parent = store.publish(io.BytesIO(b"parent"), media_type="text/plain",
+                           producer_run="run-parent", task_id="source", provenance={})
+    payload = b"same bytes"
+    first = store.publish(io.BytesIO(payload), media_type="text/plain", producer_run="run-a",
+                          task_id="task-a", provenance={})
+    duplicate = store.publish(io.BytesIO(payload), media_type="text/plain", producer_run="run-b",
+                              task_id="task-b", provenance={}, parent_digests=[parent.digest])
+    orphan = store.publish(io.BytesIO(b"orphan"), media_type="text/plain",
+                           producer_run="run-orphan", provenance={})
+    assert first.digest == duplicate.digest
+    details = store.inspect(first.digest)
+    assert {item["task_id"] for item in details["manifests"]} == {"task-a", "task-b"}
+    assert any(item["parent_digests"] == [parent.digest] for item in details["manifests"])
+    store.set_run_active("run-b", True)
+    assert store.collection_plan() == store.collection_plan()
+    assert store.collection_plan() == {
+        "removed": [orphan.digest], "reclaimed_bytes": len(b"orphan")
+    }
+
+
 def test_cli_ingest_fetch_verify_and_gc_end_to_end(tmp_path):
     store_root = tmp_path / "store"
     original = b"end-to-end fixture\x00payload"
