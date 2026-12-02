@@ -14,6 +14,8 @@ from typing import Any
 KEY_VERSION = 1
 RECORD_VERSION = 1
 DEFAULT_MAX_BYTES = 16 * 1024 * 1024
+MAX_METADATA_BYTES = 64 * 1024
+MAX_INDEX_BYTES = 256
 
 
 def canonical_bytes(value: Any) -> bytes:
@@ -38,6 +40,17 @@ class ArtifactKey:
     policy_digest: str
     encoding_version: int = 1
     key_version: int = KEY_VERSION
+
+
+@dataclass(frozen=True)
+class ArtifactManifest:
+    """Bounded identity and provenance envelope stored with each immutable value."""
+
+    record_version: int
+    key: dict[str, Any]
+    value: Any
+    provenance: dict[str, Any]
+    created_at: float
 
 
 def artifact_key(
@@ -132,6 +145,11 @@ class ArtifactCache:
         self._invalidated: set[str] = set()
 
     def put(self, key: ArtifactKey, value: Any, *, provenance: dict[str, Any]) -> str:
+        if not isinstance(provenance, dict):
+            raise ValueError("provenance must be an object")
+        metadata = canonical_bytes({"key": key.__dict__, "provenance": provenance})
+        if len(metadata) > MAX_METADATA_BYTES:
+            raise ValueError("artifact metadata exceeds configured size limit")
         payload = canonical_bytes({
             "record_version": RECORD_VERSION,
             "key": key.__dict__,
@@ -152,23 +170,27 @@ class ArtifactCache:
             return CacheDecision(False, "invalidated", outcome="invalidation")
         index = self._index_path(key.digest)
         try:
-            encoded_index = index.read_bytes()
-            if len(encoded_index) > 256:
+            encoded_index = self._read_bounded(index, MAX_INDEX_BYTES)
+            if len(encoded_index) > MAX_INDEX_BYTES:
                 return CacheDecision(False, "integrity_failure", outcome="corruption")
             data = json.loads(encoded_index)
             blob_digest = data["blob_digest"]
-            if not isinstance(blob_digest, str) or len(blob_digest) != 64:
+            if (not isinstance(blob_digest, str) or len(blob_digest) != 64
+                    or any(char not in "0123456789abcdef" for char in blob_digest)):
                 return CacheDecision(False, "integrity_failure", outcome="corruption")
             path = self._path(blob_digest)
-            if path.stat().st_size > self.max_artifact_bytes:
-                return CacheDecision(False, "integrity_failure", outcome="corruption")
-            payload = path.read_bytes()
+            payload = self._read_bounded(path, self.max_artifact_bytes)
             if _hash(payload) != blob_digest:
                 return CacheDecision(False, "integrity_failure", outcome="corruption")
             record = json.loads(payload)
             if canonical_bytes(record) != payload or record.get("record_version") != RECORD_VERSION:
                 return CacheDecision(False, "integrity_failure", outcome="corruption")
             if record.get("key") != key.__dict__:
+                return CacheDecision(False, "integrity_failure", outcome="corruption")
+            if not isinstance(record.get("provenance"), dict):
+                return CacheDecision(False, "integrity_failure", outcome="corruption")
+            metadata = canonical_bytes({"key": record["key"], "provenance": record["provenance"]})
+            if len(metadata) > MAX_METADATA_BYTES:
                 return CacheDecision(False, "integrity_failure", outcome="corruption")
             return CacheDecision(
                 True, "cache_hit", record.get("value"), record.get("provenance"), "hit"
@@ -177,6 +199,15 @@ class ArtifactCache:
             return CacheDecision(False, "cache_miss", outcome="miss")
         except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
             return CacheDecision(False, "integrity_failure", outcome="corruption")
+
+    @staticmethod
+    def _read_bounded(path: Path, maximum: int) -> bytes:
+        """Read at most maximum+1 bytes, handling a concurrent file replacement safely."""
+        with path.open("rb") as stream:
+            payload = stream.read(maximum + 1)
+        if len(payload) > maximum:
+            raise ValueError("stored cache entry exceeds configured size limit")
+        return payload
 
     def invalidate(self, key: ArtifactKey) -> bool:
         """Remove the lookup pointer. Immutable blobs are reclaimed by collect_orphans."""

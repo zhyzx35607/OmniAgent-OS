@@ -3,6 +3,7 @@
 from .cache import (
     ArtifactCache,
     ArtifactKey,
+    ArtifactManifest,
     Cacheability,
     CacheDecision,
     CacheEvent,
@@ -14,6 +15,7 @@ from .runner import CachedToolRunner
 __all__ = [
     "ArtifactCache",
     "ArtifactKey",
+    "ArtifactManifest",
     "CacheDecision",
     "CacheEvent",
     "Cacheability",

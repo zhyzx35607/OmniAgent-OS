@@ -89,3 +89,18 @@ def test_invalidation_environment_separation_and_concurrent_publish(tmp_path):
     assert cache.lookup(key).value == 9
     assert cache.invalidate(key)
     assert cache.lookup(key).outcome == "invalidation"
+
+
+def test_metadata_and_reads_are_bounded(tmp_path):
+    cache = ArtifactCache(tmp_path, max_artifact_bytes=1024)
+    key = _key({"value": 1})
+    import pytest
+
+    with pytest.raises(ValueError, match="metadata"):
+        cache.put(key, 1, provenance={"detail": "x" * 70_000})
+
+    cache.put(key, 1, provenance={"run_id": "run"})
+    index = cache._index_path(key.digest)
+    blob = cache._path(__import__("json").loads(index.read_bytes())["blob_digest"])
+    blob.write_bytes(b"x" * 1025)
+    assert cache.lookup(key).outcome == "corruption"
