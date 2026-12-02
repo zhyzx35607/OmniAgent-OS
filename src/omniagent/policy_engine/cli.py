@@ -19,8 +19,21 @@ def _scenario(row: Any, policy: Policy, bound: int) -> dict[str, Any]:
     action = row.get("action", {})
     subject = row.get("subject", {})
     resource = row.get("resource", {})
-    if not all(isinstance(value, dict) for value in (action, subject, resource)):
+    if (not all(isinstance(value, dict) for value in (action, subject, resource))
+            or set(action) - {"name", "capabilities"}
+            or set(subject) - {"id", "capabilities", "context"}
+            or set(resource) - {"id", "kind", "attributes"}):
         raise ValueError("action, subject, and resource must be objects")
+    for row_value, field in ((action, "capabilities"), (subject, "capabilities")):
+        values = row_value.get(field, [])
+        if not isinstance(values, list) or any(not isinstance(value, str) or not value
+                                               for value in values):
+            raise ValueError(f"{field} must be an array of nonempty strings")
+    if not isinstance(action.get("name"), str) or not isinstance(subject.get("id"), str):
+        raise ValueError("action.name and subject.id are required strings")
+    if not isinstance(row.get("now", 0), (int, float)) or isinstance(
+            row.get("now", 0), bool):
+        raise ValueError("now must be a number")
     decision = evaluate(
         policy,
         action=Action(action["name"], frozenset(action.get("capabilities", []))),
@@ -40,6 +53,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-evaluations", type=int, default=1000)
     args = parser.parse_args(argv)
     try:
+        if args.max_evaluations < 0:
+            raise ValueError("max-evaluations must be nonnegative")
         policy = Policy.load(args.policy)
         content = Path(args.scenarios).read_text(encoding="utf-8")
         try:

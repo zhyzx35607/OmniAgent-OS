@@ -1,0 +1,19 @@
+[
+  {
+    "action": {"name": "write"},
+    "subject": {
+      "id": "agent-a",
+      "capabilities": ["storage.write"],
+      "context": {"environment": "production"}
+    },
+    "resource": {"id": "bucket-a", "kind": "object-store"},
+    "now": 10,
+    "request_limits": {"cpu": 2}
+  },
+  {
+    "action": {"name": "write"},
+    "subject": {"id": "agent-a"},
+    "resource": {"id": "bucket-a", "kind": "object-store"},
+    "now": 10
+  }
+]

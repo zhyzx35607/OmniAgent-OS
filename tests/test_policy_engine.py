@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from omniagent.policy_engine import Action, Policy, Resource, Subject, evaluate
 from omniagent.policy_engine.cli import main
 
@@ -53,3 +55,21 @@ def test_json_cli_emits_machine_readable_decision(tmp_path, capsys):
     output = json.loads(capsys.readouterr().out)
     assert output["allowed"] is True
     assert output["matched_rules"] == ["ok"]
+
+
+def test_direct_models_validate_and_explanations_include_all_failed_conditions():
+    with pytest.raises(ValueError, match="action name"):
+        Action("")
+    with pytest.raises(ValueError, match="max_rules"):
+        Policy((), max_rules=0)
+    policy = Policy.from_dict({"rules": [{
+        "id": "scoped", "effect": "allow", "actions": ["write"],
+        "capabilities": ["storage.write"], "context": {"environment": "prod"},
+    }]})
+    decision = evaluate(policy, action=Action("read"), subject=Subject("agent"),
+                        resource=Resource("bucket"))
+    assert decision.rejected_conditions == (
+        {"rule_id": "scoped", "condition": "action mismatch"},
+        {"rule_id": "scoped", "condition": "missing capabilities"},
+        {"rule_id": "scoped", "condition": "context mismatch"},
+    )

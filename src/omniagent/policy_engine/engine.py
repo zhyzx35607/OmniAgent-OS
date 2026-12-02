@@ -17,6 +17,10 @@ class Action:
     name: str
     capabilities: frozenset[str] = frozenset()
 
+    def __post_init__(self) -> None:
+        _nonempty(self.name, "action name")
+        _strings(self.capabilities, "action capabilities")
+
 
 @dataclass(frozen=True)
 class Subject:
@@ -24,12 +28,22 @@ class Subject:
     capabilities: frozenset[str] = frozenset()
     context: dict[str, str] | None = None
 
+    def __post_init__(self) -> None:
+        _nonempty(self.id, "subject id")
+        _strings(self.capabilities, "subject capabilities")
+        _string_map(self.context or {}, "subject context")
+
 
 @dataclass(frozen=True)
 class Resource:
     id: str = ""
     kind: str = ""
     attributes: dict[str, str] | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.id, str) or not isinstance(self.kind, str):
+            raise ValueError("resource id and kind must be strings")
+        _string_map(self.attributes or {}, "resource attributes")
 
 
 @dataclass(frozen=True)
@@ -45,11 +59,39 @@ class PolicyRule:
     expires_at: float | None = None
     reason: str = ""
 
+    def __post_init__(self) -> None:
+        _nonempty(self.id, "rule id")
+        if self.effect not in ("allow", "deny"):
+            raise ValueError("effect must be allow or deny")
+        for label, values in (("actions", self.actions), ("subjects", self.subjects),
+                              ("resources", self.resources), ("capabilities", self.capabilities)):
+            _strings(values, label)
+        _string_map(self.context or {}, "context")
+        limits = self.limits or {}
+        if not isinstance(limits, dict) or set(limits) - _LIMITS or any(
+                not isinstance(value, (int, float)) or isinstance(value, bool)
+                or not math.isfinite(value) or value < 0 for value in limits.values()):
+            raise ValueError("limits must be finite nonnegative known resources")
+        if self.expires_at is not None and (
+                not isinstance(self.expires_at, (int, float)) or isinstance(self.expires_at, bool)
+                or not math.isfinite(self.expires_at)):
+            raise ValueError("expires_at must be a finite timestamp")
+        if not isinstance(self.reason, str):
+            raise ValueError("reason must be a string")
+
 
 @dataclass(frozen=True)
 class Policy:
     rules: tuple[PolicyRule, ...]
     max_rules: int = 1000
+
+    def __post_init__(self) -> None:
+        if (isinstance(self.max_rules, bool) or not isinstance(self.max_rules, int)
+                or self.max_rules < 1 or len(self.rules) > self.max_rules):
+            raise ValueError("policy max_rules must be positive and bound its rules")
+        ids = [rule.id for rule in self.rules]
+        if len(ids) != len(set(ids)):
+            raise ValueError("rule ids must be unique")
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Policy:
@@ -62,9 +104,6 @@ class Policy:
         if len(rows) > bound:
             raise ValueError("policy exceeds max_rules")
         rules = tuple(_rule(row) for row in rows)
-        ids = [rule.id for rule in rules]
-        if len(ids) != len(set(ids)):
-            raise ValueError("rule ids must be unique")
         return cls(rules, bound)
 
     @classmethod
@@ -92,6 +131,23 @@ def _read_object(path: str | Path) -> dict[str, Any]:
     return value
 
 
+def _nonempty(value: Any, label: str) -> None:
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"{label} must be a nonempty string")
+
+
+def _strings(values: Any, label: str) -> None:
+    if not isinstance(values, (set, frozenset, tuple, list)) or any(
+            not isinstance(item, str) or not item for item in values):
+        raise ValueError(f"{label} must contain nonempty strings")
+
+
+def _string_map(values: Any, label: str) -> None:
+    if not isinstance(values, dict) or any(not isinstance(k, str) or not isinstance(v, str)
+                                          for k, v in values.items()):
+        raise ValueError(f"{label} must map strings to strings")
+
+
 def _string_tuple(row: dict[str, Any], field: str, default: tuple[str, ...]) -> tuple[str, ...]:
     value = row.get(field, list(default))
     if not isinstance(value, list) or any(not isinstance(item, str) or not item for item in value):
@@ -113,9 +169,7 @@ def _rule(raw: Any) -> PolicyRule:
     limits = raw.get("limits", {})
     expires = raw.get("expires_at")
     reason = raw.get("reason", "")
-    if not isinstance(context, dict) or any(not isinstance(k, str) or not isinstance(v, str)
-                                           for k, v in context.items()):
-        raise ValueError("context must map strings to strings")
+    _string_map(context, "context")
     if not isinstance(limits, dict) or set(limits) - _LIMITS:
         raise ValueError("limits contain an unknown resource")
     if any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or v < 0
@@ -137,7 +191,9 @@ def evaluate(policy: Policy, *, action: Action, subject: Subject, resource: Reso
              request_limits: dict[str, float] | None = None, now: float = 0,
              max_evaluations: int = 1000) -> Decision:
     """Evaluate a bounded prefix. Any matching deny defeats every matching allow."""
-    if max_evaluations < 0 or not math.isfinite(now):
+    if (isinstance(max_evaluations, bool) or not isinstance(max_evaluations, int)
+            or max_evaluations < 0 or not isinstance(now, (int, float))
+            or isinstance(now, bool) or not math.isfinite(now)):
         raise ValueError("evaluation bound and current time are invalid")
     requested = request_limits or {}
     if set(requested) - _LIMITS or any(not isinstance(v, (int, float)) or isinstance(v, bool)
@@ -159,9 +215,9 @@ def evaluate(policy: Policy, *, action: Action, subject: Subject, resource: Reso
             (any(key in requested and requested[key] > limit
                  for key, limit in (rule.limits or {}).items()), "resource limit exceeded"),
         )
-        failure = next((reason for failed, reason in conditions if failed), None)
-        if failure:
-            rejected.append({"rule_id": rule.id, "condition": failure})
+        failures = [reason for failed, reason in conditions if failed]
+        if failures:
+            rejected.extend({"rule_id": rule.id, "condition": failure} for failure in failures)
         else:
             matched.append(rule)
     evaluated = len(policy.rules[:max_evaluations])

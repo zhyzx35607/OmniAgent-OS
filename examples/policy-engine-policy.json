@@ -1,0 +1,31 @@
+{
+  "rules": [
+    {
+      "id": "write-grant",
+      "effect": "allow",
+      "actions": ["write"],
+      "subjects": ["agent-a"],
+      "resources": ["bucket-a"],
+      "capabilities": ["storage.write"],
+      "limits": {"cpu": 4, "timeout": 30},
+      "reason": "scoped write grant"
+    },
+    {
+      "id": "expired-deny",
+      "effect": "deny",
+      "actions": ["write"],
+      "subjects": ["agent-a"],
+      "resources": ["bucket-a"],
+      "expires_at": 10
+    },
+    {
+      "id": "emergency-deny",
+      "effect": "deny",
+      "actions": ["write"],
+      "subjects": ["agent-a"],
+      "resources": ["bucket-a"],
+      "context": {"environment": "production"},
+      "reason": "production writes paused"
+    }
+  ]
+}
