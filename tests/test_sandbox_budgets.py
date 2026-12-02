@@ -13,17 +13,22 @@ from omniagent.sandbox_budgets import (
 
 
 def policy(**limits):
-    return BudgetPolicy("run-1", BudgetLimits(**{
-        "cpu_time_ms": 100, "memory_bytes": 1_000_000,
-        "output_bytes": 16, "wall_time_ms": 100,
-        **limits,
-    }))
+    return BudgetPolicy(
+        "run-1",
+        BudgetLimits(
+            **{
+                "cpu_time_ms": 100,
+                "memory_bytes": 1_000_000,
+                "output_bytes": 16,
+                "wall_time_ms": 100,
+                **limits,
+            }
+        ),
+    )
 
 
 def test_tool_inherits_tightest_run_limits_and_caps_output():
-    tool = policy(output_bytes=12).for_tool(
-        "tool-1", BudgetLimits(50, 2_000_000, 4, 200)
-    )
+    tool = policy(output_bytes=12).for_tool("tool-1", BudgetLimits(50, 2_000_000, 4, 200))
     assert tool.limits == BudgetLimits(50, 1_000_000, 4, 100)
     with pytest.raises(BudgetExhausted) as caught:
         execute_tool(tool, lambda write: write(b"12345"))
@@ -38,12 +43,24 @@ def test_wall_and_worker_reported_cpu_and_memory_have_stable_reasons():
         execute_tool(tool, lambda write: time.sleep(0.02))
     assert caught.value.reason is TerminationReason.WALL_LIMIT
     with pytest.raises(BudgetExhausted) as caught:
-        execute_tool(policy(cpu_time_ms=1).for_tool("cpu"), lambda write: None,
-                     cpu_time_ms=2)
+        execute_tool(policy(cpu_time_ms=1).for_tool("cpu"), lambda write: None, cpu_time_ms=2)
     assert caught.value.reason is TerminationReason.CPU_LIMIT
     with pytest.raises(BudgetExhausted) as caught:
-        execute_tool(policy(memory_bytes=4).for_tool("memory"), lambda write: None,
-                     memory_bytes=5)
+        execute_tool(policy(memory_bytes=4).for_tool("memory"), lambda write: None, memory_bytes=5)
+    assert caught.value.reason is TerminationReason.MEMORY_LIMIT
+
+
+def test_cpu_is_enforced_at_execution_boundary():
+    tool = policy(cpu_time_ms=1, wall_time_ms=3000).for_tool("cpu-bound")
+    with pytest.raises(BudgetExhausted) as caught:
+        execute_tool(tool, lambda write: sum(i * i for i in range(100_000_000)))
+    assert caught.value.reason is TerminationReason.CPU_LIMIT
+
+
+def test_memory_is_enforced_at_execution_boundary():
+    tool = policy(memory_bytes=64 * 1024 * 1024, wall_time_ms=3000).for_tool("memory-bound")
+    with pytest.raises(BudgetExhausted) as caught:
+        execute_tool(tool, lambda write: bytearray(256 * 1024 * 1024))
     assert caught.value.reason is TerminationReason.MEMORY_LIMIT
 
 

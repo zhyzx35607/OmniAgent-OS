@@ -2,8 +2,15 @@
 
 from __future__ import annotations
 
+import multiprocessing
+import signal
 import threading
 import time
+
+try:
+    import resource
+except ImportError:  # pragma: no cover
+    resource = None
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -30,15 +37,19 @@ class BudgetLimits:
                 raise ValueError(f"{name} must be a nonnegative integer")
 
     def to_dict(self) -> dict[str, int]:
-        return {"cpu_time_ms": self.cpu_time_ms, "memory_bytes": self.memory_bytes,
-                "output_bytes": self.output_bytes, "wall_time_ms": self.wall_time_ms}
+        return {
+            "cpu_time_ms": self.cpu_time_ms,
+            "memory_bytes": self.memory_bytes,
+            "output_bytes": self.output_bytes,
+            "wall_time_ms": self.wall_time_ms,
+        }
 
     def inherited(self, override: BudgetLimits | None) -> BudgetLimits:
         if override is None:
             return self
-        return BudgetLimits(**{
-            key: min(value, getattr(override, key)) for key, value in self.to_dict().items()
-        })
+        return BudgetLimits(
+            **{key: min(value, getattr(override, key)) for key, value in self.to_dict().items()}
+        )
 
 
 @dataclass(frozen=True)
@@ -72,8 +83,13 @@ class BudgetEvent:
     usage: dict[str, int]
 
     def to_dict(self) -> dict[str, object]:
-        return {"run_id": self.run_id, "tool_id": self.tool_id, "event": self.event,
-                "termination_reason": self.termination_reason, "usage": self.usage}
+        return {
+            "run_id": self.run_id,
+            "tool_id": self.tool_id,
+            "event": self.event,
+            "termination_reason": self.termination_reason,
+            "usage": self.usage,
+        }
 
 
 class BudgetExhausted(RuntimeError):
@@ -94,32 +110,36 @@ def execute_tool[T](
     budget: ToolBudget,
     operation: Callable[[Callable[[bytes], None]], T],
     *,
-    cpu_time_ms: int = 0,
-    memory_bytes: int = 0,
+    cpu_time_ms: int | None = None,
+    memory_bytes: int | None = None,
 ) -> BudgetResult:
     """Run a callable with a hard wall deadline and capped output collector.
 
-    Tool code emits bytes through ``write``. CPU and memory measurements are
-    supplied by the sandbox worker, since portable Python cannot measure a
-    thread's memory footprint or preempt arbitrary CPU-bound Python code.
+    Callable executes in an isolated process with POSIX CPU/address-space rlimits.
     """
-    if type(cpu_time_ms) is not int or cpu_time_ms < 0:
-        raise ValueError("cpu_time_ms must be a nonnegative integer")
-    if type(memory_bytes) is not int or memory_bytes < 0:
-        raise ValueError("memory_bytes must be a nonnegative integer")
     started = time.monotonic_ns()
     output = bytearray()
     lock = threading.Lock()
     limit = budget.limits
+    if cpu_time_ms is not None and (type(cpu_time_ms) is not int or cpu_time_ms < 0):
+        raise ValueError("cpu_time_ms must be a nonnegative integer")
+    if memory_bytes is not None and (type(memory_bytes) is not int or memory_bytes < 0):
+        raise ValueError("memory_bytes must be a nonnegative integer")
+
+    measured = {"cpu_time_ms": cpu_time_ms or 0, "memory_bytes": memory_bytes or 0}
 
     def usage() -> dict[str, int]:
-        return {"cpu_time_ms": cpu_time_ms, "memory_bytes": memory_bytes,
-                "output_bytes": len(output),
-                "wall_time_ms": (time.monotonic_ns() - started) // 1_000_000}
+        return {
+            "cpu_time_ms": measured["cpu_time_ms"],
+            "memory_bytes": measured["memory_bytes"],
+            "output_bytes": len(output),
+            "wall_time_ms": (time.monotonic_ns() - started) // 1_000_000,
+        }
 
     def fail(reason: TerminationReason) -> None:
-        event = BudgetEvent(budget.run_id, budget.tool_id, "budget.exhausted", reason.value,
-                            usage())
+        event = BudgetEvent(
+            budget.run_id, budget.tool_id, "budget.exhausted", reason.value, usage()
+        )
         raise BudgetExhausted(reason, event)
 
     def check(*, check_wall: bool = True) -> None:
@@ -141,16 +161,86 @@ def execute_tool[T](
                 fail(TerminationReason.OUTPUT_LIMIT)
         check()
 
+    def worker(conn, cpu_limit, mem_limit):
+        try:
+            if resource is not None:
+                if cpu_limit:
+                    secs = max(1, (cpu_limit + 999) // 1000)
+                    resource.setrlimit(resource.RLIMIT_CPU, (secs, secs))
+                if mem_limit:
+                    resource.setrlimit(resource.RLIMIT_AS, (mem_limit, mem_limit))
+            result = operation(lambda chunk: conn.send(("output", chunk)))
+            conn.send(("result", result))
+        except BaseException as error:
+            try:
+                conn.send(("error", type(error).__name__, str(error)))
+            except (BrokenPipeError, OSError):
+                pass
+        finally:
+            conn.close()
+
     check()
+    method = "fork" if "fork" in multiprocessing.get_all_start_methods() else "spawn"
+    ctx = multiprocessing.get_context(method)
+    receiver, sender = ctx.Pipe(duplex=False)
+    proc = ctx.Process(target=worker, args=(sender, limit.cpu_time_ms, limit.memory_bytes))
     try:
-        value = operation(write)
+        proc.start()
+        sender.close()
+        value = None
+        while proc.is_alive() or receiver.poll():
+            proc.join(0.005)
+            if receiver.poll():
+                try:
+                    message = receiver.recv()
+                except EOFError:
+                    break
+                if message[0] == "output":
+                    write(message[1])
+                elif message[0] == "result":
+                    value = message[1]
+                else:
+                    if message[1] == "MemoryError":
+                        fail(TerminationReason.MEMORY_LIMIT)
+                    error = RuntimeError(f"tool {message[1]}: {message[2]}")
+                    error.budget_event = BudgetEvent(
+                        budget.run_id,
+                        budget.tool_id,
+                        "tool.failed",
+                        TerminationReason.TOOL_ERROR.value,
+                        usage(),
+                    )
+                    raise error
+            elapsed_ms = (time.monotonic_ns() - started) // 1_000_000
+            if limit.wall_time_ms and elapsed_ms >= limit.wall_time_ms:
+                proc.terminate()
+                proc.join()
+                fail(TerminationReason.WALL_LIMIT)
+            check()
+        if proc.exitcode and proc.exitcode < 0:
+            reason = (
+                TerminationReason.CPU_LIMIT
+                if proc.exitcode in (-signal.SIGXCPU, -signal.SIGKILL)
+                else TerminationReason.MEMORY_LIMIT
+            )
+            fail(reason)
         check()
     except BudgetExhausted:
+        if proc.is_alive():
+            proc.kill()
+            proc.join()
         raise
     except Exception as error:
-        event = BudgetEvent(budget.run_id, budget.tool_id, "tool.failed",
-                            TerminationReason.TOOL_ERROR.value, usage())
+        event = BudgetEvent(
+            budget.run_id,
+            budget.tool_id,
+            "tool.failed",
+            TerminationReason.TOOL_ERROR.value,
+            usage(),
+        )
         error.budget_event = event
         raise
+    finally:
+        receiver.close()
     event = BudgetEvent(budget.run_id, budget.tool_id, "tool.completed", None, usage())
     return BudgetResult(value, bytes(output), event)
