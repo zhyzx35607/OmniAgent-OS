@@ -46,4 +46,25 @@ def test_ingestion_is_idempotent_and_reports_contradiction_paths(tmp_path):
     )
     paths = graph.explanation(claim["id"], max_hops=1)
     assert len(paths) == 2
+    assert [path["provenance"][0]["event_id"] for path in paths] == ["7", "8"]
+    assert all(path["source"]["id"].startswith("source:") for path in claim["evidence"])
+    graph.close()
+
+
+def test_duplicate_evidence_retains_each_run_and_invocation(tmp_path):
+    graph = EvidenceGraph(tmp_path / "evidence.sqlite")
+    evidence = [{"content": "40% free", "source_ref": "artifact://disk", "tool": "df"}]
+    first = Event(
+        11, "run-a", "agent.claim", 1.0, {"claim": "disk has space", "evidence": evidence}
+    )
+    second = Event(
+        3, "run-b", "agent.claim", 2.0, {"claim": "disk has space", "evidence": evidence}
+    )
+    graph.ingest("run-a", [first])
+    graph.ingest("run-b", [second])
+    evidence = graph.report()["claims"][0]["evidence"][0]
+    assert evidence["provenance"] == [
+        {"run_id": "run-a", "event_id": "11"}, {"run_id": "run-b", "event_id": "3"}
+    ]
+    assert evidence["tool_invocations"] == ["df"]
     graph.close()

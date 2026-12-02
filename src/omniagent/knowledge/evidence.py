@@ -37,6 +37,13 @@ class Evidence:
 
 
 @dataclass(frozen=True)
+class SourceReference:
+    id: str
+    uri: str
+    kind: str
+
+
+@dataclass(frozen=True)
 class EvidenceEdge:
     id: str
     claim_id: str
@@ -53,7 +60,7 @@ class EvidenceGraph:
         self.db.execute("PRAGMA foreign_keys=ON")
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS claims(id TEXT PRIMARY KEY, text TEXT NOT NULL,
-                polarity TEXT NOT NULL CHECK(polarity IN ('support', 'refute')));
+                polarity TEXT NOT NULL CHECK(polarity IN ('asserted', 'positive', 'negative')));
             CREATE TABLE IF NOT EXISTS evidence(id TEXT PRIMARY KEY, content TEXT NOT NULL,
                 source_ref TEXT NOT NULL, tool_invocation TEXT, run_id TEXT NOT NULL,
                 event_id TEXT NOT NULL);
@@ -65,6 +72,10 @@ class EvidenceGraph:
                 FOREIGN KEY(evidence_id) REFERENCES evidence(id));
             CREATE TABLE IF NOT EXISTS provenance(evidence_id TEXT NOT NULL, run_id TEXT NOT NULL,
                 event_id TEXT NOT NULL, PRIMARY KEY(evidence_id, run_id, event_id),
+                FOREIGN KEY(evidence_id) REFERENCES evidence(id));
+            CREATE TABLE IF NOT EXISTS invocations(
+                evidence_id TEXT NOT NULL, invocation TEXT NOT NULL,
+                PRIMARY KEY(evidence_id, invocation),
                 FOREIGN KEY(evidence_id) REFERENCES evidence(id));
         """)
         self.db.commit()
@@ -87,7 +98,8 @@ class EvidenceGraph:
                         raise ValueError(f"unsupported claim polarity: {polarity}")
                     claim_id = _stable_id("claim", text.casefold())
                     cursor = self.db.execute(
-                        "INSERT OR IGNORE INTO claims VALUES (?, ?, ?)", (claim_id, text, "support")
+                        "INSERT OR IGNORE INTO claims VALUES (?, ?, ?)",
+                        (claim_id, text, "asserted"),
                     )
                     added_claims += cursor.rowcount
                     evidence_items = item.get("evidence", [])
@@ -121,6 +133,11 @@ class EvidenceGraph:
                             "INSERT OR IGNORE INTO provenance VALUES (?, ?, ?)",
                             (evidence_id, run_id, str(event.sequence)),
                         )
+                        if tool:
+                            self.db.execute(
+                                "INSERT OR IGNORE INTO invocations VALUES (?, ?)",
+                                (evidence_id, str(tool)),
+                            )
                         relation = "supports" if polarity == "support" else "refutes"
                         edge_id = _stable_id("edge", claim_id, evidence_id, relation)
                         cursor = self.db.execute(
@@ -152,6 +169,18 @@ class EvidenceGraph:
                             "content": row["content"],
                             "source_ref": row["source_ref"],
                             "tool_invocation": row["tool_invocation"],
+                            "source": {
+                                "id": _stable_id("source", row["source_ref"]),
+                                "uri": row["source_ref"],
+                                "kind": "artifact" if row["source_ref"] else "event",
+                            },
+                            "tool_invocations": [
+                                value[0]
+                                for value in self.db.execute(
+                                    "SELECT invocation FROM invocations WHERE evidence_id=? "
+                                    "ORDER BY invocation", (row["id"],)
+                                )
+                            ],
                             "provenance": [
                                 dict(p)
                                 for p in self.db.execute(
@@ -199,7 +228,9 @@ class EvidenceGraph:
                 "edge_id": evidence["edge_id"],
                 "evidence_id": evidence["id"],
                 "relation": evidence["relation"],
+                "content": evidence["content"],
                 "source_ref": evidence["source_ref"],
+                "tool_invocations": evidence["tool_invocations"],
                 "provenance": evidence["provenance"],
             }
             for evidence in claim["evidence"]
@@ -212,4 +243,4 @@ class EvidenceGraph:
         self.db.close()
 
 
-__all__ = ["Claim", "Evidence", "EvidenceEdge", "EvidenceGraph"]
+__all__ = ["Claim", "Evidence", "EvidenceEdge", "EvidenceGraph", "SourceReference"]
