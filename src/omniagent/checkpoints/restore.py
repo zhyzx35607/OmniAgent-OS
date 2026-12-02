@@ -54,6 +54,11 @@ class RestoreCoordinator:
         if checkpoint.event_cursor and events[-1].sequence < checkpoint.event_cursor:
             raise ValueError("stale checkpoint event cursor is beyond event log")
         states = dict(checkpoint.state or {})
+        outputs = states.get("outputs", {})
+        if not isinstance(outputs, dict):
+            raise ValueError("checkpoint outputs state must be an object")
+        if any(task_id not in {task.task_id for task in checkpoint.tasks} for task_id in outputs):
+            raise ValueError("checkpoint outputs contain an unknown task")
         states["pending_work"] = list(checkpoint.pending_work)
         states["budget_counters"] = dict(checkpoint.budget_counters or {})
         tool_outcomes = dict(checkpoint.tool_outcomes or {})
@@ -71,8 +76,8 @@ class RestoreCoordinator:
                         raise ValueError(f"duplicate committed task event for {task_id}")
                     committed_after_cursor.add(task_id)
                     outputs = states.setdefault("outputs", {})
-                    if not isinstance(outputs, dict):
-                        raise ValueError("checkpoint outputs state must be an object")
+                    if not isinstance(outputs, dict) or "output" not in event.payload:
+                        raise ValueError("committed task event has no valid output")
                     outputs[task_id] = event.payload["output"]
                     counters = states["budget_counters"]
                     for name in ("tokens", "cost"):
@@ -95,9 +100,13 @@ class RestoreCoordinator:
         states["committed_tasks"] = sorted(committed)
         available = set(states.get("artifact_refs", []))
         recovery = plan_recovery(checkpoint, plan, available_artifacts=available)
-        rerunnable = tuple(task for task in recovery.rerunnable if task not in committed)
+        committed_outputs = states.get("outputs", {})
+        reusable_with_output = set(recovery.reusable) & set(committed_outputs)
+        missing_output = set(recovery.reusable) - reusable_with_output
+        rerunnable_set = set(recovery.rerunnable) | missing_output
+        rerunnable = tuple(task for task in sorted(rerunnable_set) if task not in committed)
         recovery = RecoveryPlan(
-            tuple(sorted(set(recovery.reusable) | committed)),
+            tuple(sorted(reusable_with_output | committed)),
             rerunnable,
             recovery.blocked,
             recovery.reasons,
@@ -132,3 +141,25 @@ class RestoreCoordinator:
             tool_outcomes,
         )
         return self.store.put(checkpoint)
+
+    def resume(
+        self,
+        digest: str,
+        plan: OrchestrationPlan,
+        agents: dict,
+        *,
+        policy=None,
+    ) -> dict[str, Any]:
+        """Restore committed state and execute only work not committed in the trace."""
+        from ..orchestration import Supervisor
+
+        restored = self.restore(digest, plan)
+        if restored.recovery.blocked:
+            raise ValueError("checkpoint contains incompatible tasks")
+        return Supervisor(
+            plan,
+            agents,
+            self.ledger.sqlite_path,
+            policy=policy,
+            initial_state=restored.state,
+        ).run()

@@ -218,6 +218,47 @@ def test_crash_restart_reuses_committed_tool_effect_and_replays_only_after_curso
     assert effects == ["charge:1"]
 
 
+def test_resume_skips_committed_work_and_produces_deterministic_result(tmp_path):
+    from omniagent.checkpoints import RestoreCoordinator
+    from omniagent.orchestration import AgentResult
+    from omniagent.trace import EventLedger
+
+    def scenario(root):
+        plan = interrupted_plan()
+        ledger = EventLedger(root / "events.sqlite")
+        store = CheckpointStore(root / "checkpoints")
+        effects = []
+
+        def agent(inputs, dependencies):
+            effects.append(inputs["x"])
+            return AgentResult(True, {"value": inputs["x"]})
+
+        # Model a worker crash after a side effect and its committed completion event.
+        ledger.append("run", "task.completed", 0,
+                      {"task_id": "a", "output": {"value": 1}, "tokens": 1, "cost": 0})
+        checkpoint = Checkpoint(
+            FORMAT_VERSION, plan.run_id, graph_fingerprint(plan),
+            tuple(TaskCheckpoint(t.task_id, "pending", task_fingerprint(t), t.depends_on)
+                  for t in plan.tasks),
+            state={"outputs": {}}, pending_work=("a", "b", "c"),
+            budget_counters={"tokens": 0, "cost": 0},
+        )
+        digest = store.put(checkpoint)
+        result = RestoreCoordinator(store, ledger).resume(
+            digest, plan, {"agent": agent}
+        )
+        return result, effects
+
+    first, effects1 = scenario(tmp_path / "first")
+    second, effects2 = scenario(tmp_path / "second")
+    for result in (first, second):
+        result.pop("events")
+        result.pop("replayed_events")
+    assert first == second
+    assert effects1 == effects2 == [2, 3]
+    assert first["outputs"] == {"a": {"value": 1}, "b": {"value": 2}, "c": {"value": 3}}
+
+
 def test_checkpoint_v2_migrates_without_losing_payload(tmp_path):
     plan = interrupted_plan()
     task = TaskCheckpoint("a", "pending", task_fingerprint(plan.tasks[0]), ())

@@ -134,7 +134,8 @@ class Supervisor:
     def __init__(self, plan: OrchestrationPlan, agents: dict[str, Callable[..., AgentResult]],
                  store: str | Path, *, policy: Policy | None = None,
                  cancellation: CancellationToken | None = None,
-                 drain_grace_seconds: float = 0.1):
+                 drain_grace_seconds: float = 0.1,
+                 initial_state: dict[str, Any] | None = None):
         plan.validate()
         self.plan, self.agents, self.ledger, self.policy = plan, agents, EventLedger(store), policy
         self.cancellation = cancellation or CancellationToken()
@@ -143,6 +144,7 @@ class Supervisor:
                 or not math.isfinite(drain_grace_seconds) or drain_grace_seconds < 0):
             raise ValueError("drain_grace_seconds must be finite and non-negative")
         self.drain_grace_seconds = drain_grace_seconds
+        self.initial_state = initial_state or {}
         self.tasks = {task.task_id: task for task in plan.tasks}
 
     def _run_agent(self, task_id: str, dependencies: dict[str, Any],
@@ -181,7 +183,25 @@ class Supervisor:
         attempts = {task_id: 0 for task_id in self.tasks}
         spent_tokens: int = 0
         spent_cost: float = 0.0
+        recovered_outputs = self.initial_state.get("outputs", {})
+        if not isinstance(recovered_outputs, dict):
+            raise ValueError("recovered outputs must be an object")
+        for task_id, output in recovered_outputs.items():
+            if task_id not in self.tasks or not isinstance(output, dict):
+                raise ValueError("recovered outputs contain an unknown task or invalid output")
+            outputs[task_id] = output
+            state[task_id] = TaskState.SUCCEEDED
+        counters = self.initial_state.get("budget_counters", {})
+        if not isinstance(counters, dict):
+            raise ValueError("recovered budget counters must be an object")
+        spent_tokens = counters.get("tokens", 0)
+        spent_cost = counters.get("cost", 0)
+        if (isinstance(spent_tokens, bool) or not isinstance(spent_tokens, int) or spent_tokens < 0
+                or isinstance(spent_cost, bool) or not isinstance(spent_cost, (int, float))
+                or spent_cost < 0):
+            raise ValueError("recovered budget counters are invalid")
         for event in events:
+            # The trace is authoritative, including work committed after a snapshot.
             payload = event.payload
             if event.kind == "task.completed":
                 state[payload["task_id"]] = TaskState.SUCCEEDED
