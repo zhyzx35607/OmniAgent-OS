@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -83,11 +84,16 @@ def test_conflicts_invalid_types_and_cli_json(capsys, tmp_path) -> None:
 def test_cli_fixture_is_stable_bounded_and_reports_conflicts(tmp_path) -> None:
     fixture = "tests/data/provenance_graph_multirun.jsonl"
     base = [sys.executable, "-m", "omniagent.provenance_graph.cli"]
+    environment = os.environ.copy()
+    source_path = str(Path(__file__).resolve().parents[1] / "src")
+    environment["PYTHONPATH"] = os.pathsep.join(
+        part for part in (source_path, environment.get("PYTHONPATH", "")) if part
+    )
     first = subprocess.run(
-        [*base, "ingest", fixture], check=True, capture_output=True, text=True
+        [*base, "ingest", fixture], check=True, capture_output=True, text=True, env=environment
     ).stdout
     second = subprocess.run(
-        [*base, "ingest", fixture], check=True, capture_output=True, text=True
+        [*base, "ingest", fixture], check=True, capture_output=True, text=True, env=environment
     ).stdout
     assert first == second
     graph = ProvenanceGraph.from_jsonl(first)
@@ -98,6 +104,7 @@ def test_cli_fixture_is_stable_bounded_and_reports_conflicts(tmp_path) -> None:
         check=True,
         capture_output=True,
         text=True,
+        env=environment,
     ).stdout
     assert json.loads(bounded) == {"operation": "ancestors", "nodes": [result.node_id]}
 
@@ -105,7 +112,9 @@ def test_cli_fixture_is_stable_bounded_and_reports_conflicts(tmp_path) -> None:
     record = json.loads(Path(fixture).read_text(encoding="utf-8").splitlines()[0])
     record["content"] = {"changed": True}
     invalid.write_text(json.dumps(record) + "\n", encoding="utf-8")
-    failed = subprocess.run([*base, "ingest", str(invalid)], capture_output=True, text=True)
+    failed = subprocess.run(
+        [*base, "ingest", str(invalid)], capture_output=True, text=True, env=environment
+    )
     assert failed.returncode == 2
     assert json.loads(failed.stderr) == {
         "error": "line 1: invalid node record: node_id does not match stable content identity"
