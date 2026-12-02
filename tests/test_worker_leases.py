@@ -50,9 +50,10 @@ def test_renewal_expiry_and_explicit_reassignment(tmp_path):
     scheduler.submit("task", {})
     first = scheduler.acquire("worker-a")
     assert first is not None
-    assert scheduler.renew("task", "worker-a", first.fence) is not None
+    renewed = scheduler.renew("task", "worker-a", first.fence)
+    assert renewed is not None
 
-    clock.now = first.expires_at
+    clock.now = renewed.expires_at
     assert scheduler.renew("task", "worker-a", first.fence) is None
     second = scheduler.reassign("task", "worker-b")
     assert second is not None and second.fence == first.fence + 1

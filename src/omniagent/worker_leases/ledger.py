@@ -17,6 +17,8 @@ from .model import Lease, json_value, valid_id
 class EventLog:
     """Append-only JSONL log; replay validates every transition deterministically."""
 
+    _mutation_lock = threading.RLock()
+
     def __init__(self, path: str | Path):
         self.path = Path(path)
         self._lock = threading.RLock()
@@ -280,7 +282,7 @@ class Scheduler:
 
     def _mutate(self, fn):
         if isinstance(self.store, EventLog):
-            with self._lock:
+            with EventLog._mutation_lock:
                 state = self.store.replay()
                 result = fn(state, None)
                 return result
