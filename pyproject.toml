@@ -34,6 +34,7 @@ omniagent-sandbox-budget-replay = "omniagent.sandbox_budgets.replay:main"
 omniagent-egress = "omniagent.sandbox_egress.cli:main"
 omniagent-sandbox-filesystems = "omniagent.sandbox_filesystems.cli:main"
 omniagent-event-streams = "omniagent.event_streams.scenario:main"
+omniagent-capability-leases = "omniagent.capability_leases.scenario:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/omniagent"]
