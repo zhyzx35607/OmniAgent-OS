@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import fcntl
+import json
 import sqlite3
 import threading
 import time
@@ -139,11 +139,23 @@ class SQLiteLeaseStore:
         self.path = str(path)
         self._lock = threading.RLock()
         with self.connect() as db:
-            db.executescript("""
-                CREATE TABLE IF NOT EXISTS tasks(task_id TEXT PRIMARY KEY, payload TEXT NOT NULL, run_id TEXT, status TEXT NOT NULL, fence INTEGER NOT NULL DEFAULT 0, worker_id TEXT, acquired_at REAL, expires_at REAL, result TEXT);
-                CREATE TABLE IF NOT EXISTS lease_requests(request_id TEXT PRIMARY KEY, task_id TEXT, fence INTEGER, worker_id TEXT NOT NULL);
-                CREATE TABLE IF NOT EXISTS events(sequence INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, data TEXT NOT NULL);
-            """)
+            db.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS tasks(
+                    task_id TEXT PRIMARY KEY, payload TEXT NOT NULL, run_id TEXT,
+                    status TEXT NOT NULL, fence INTEGER NOT NULL DEFAULT 0,
+                    worker_id TEXT, acquired_at REAL, expires_at REAL, result TEXT
+                );
+                CREATE TABLE IF NOT EXISTS lease_requests(
+                    request_id TEXT PRIMARY KEY, task_id TEXT, fence INTEGER,
+                    worker_id TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS events(
+                    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                    kind TEXT NOT NULL, data TEXT NOT NULL
+                );
+                """
+            )
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=30, isolation_level=None)
@@ -300,7 +312,8 @@ class Scheduler:
                     if prior["worker_id"] != worker_id or prior["task_id"] is None:
                         return None
                     row = db.execute(
-                        "SELECT * FROM tasks WHERE task_id=? AND fence=? AND worker_id=? AND expires_at>?",
+                        "SELECT * FROM tasks WHERE task_id=? AND fence=? "
+                        "AND worker_id=? AND expires_at>?",
                         (prior["task_id"], prior["fence"], worker_id, now),
                     ).fetchone()
                     return self.store.lease(row)
@@ -347,7 +360,8 @@ class Scheduler:
                     "at": now,
                 }
                 db.execute(
-                    "UPDATE tasks SET status='pending',worker_id=NULL,expires_at=NULL WHERE task_id=?",
+                    "UPDATE tasks SET status='pending',worker_id=NULL,expires_at=NULL "
+                    "WHERE task_id=?",
                     (row["task_id"],),
                 )
                 self._db_emit("lease.expired", data)
@@ -363,7 +377,8 @@ class Scheduler:
             expiry = now + self.lease_seconds
             fence = row["fence"] + 1
             db.execute(
-                "UPDATE tasks SET status='leased',fence=?,worker_id=?,acquired_at=?,expires_at=? WHERE task_id=?",
+                "UPDATE tasks SET status='leased',fence=?,worker_id=?,acquired_at=?,"
+                "expires_at=? WHERE task_id=?",
                 (fence, worker_id, now, expiry, row["task_id"]),
             )
             if request_id:
@@ -420,7 +435,6 @@ class Scheduler:
                 status != "leased"
                 or owner != worker_id
                 or old_fence != fence
-                or old_exp <= now
                 or current_exp <= now
             ):
                 return None
@@ -478,7 +492,8 @@ class Scheduler:
                 self.store.append("lease.revoked", data)
             else:
                 db.execute(
-                    "UPDATE tasks SET status='pending',worker_id=NULL,expires_at=NULL WHERE task_id=?",
+                    "UPDATE tasks SET status='pending',worker_id=NULL,expires_at=NULL "
+                    "WHERE task_id=?",
                     (task_id,),
                 )
                 self._db_emit("lease.revoked", data)
@@ -578,7 +593,8 @@ class Scheduler:
                     (now,),
                 ).fetchall():
                     db.execute(
-                        "UPDATE tasks SET status='pending',worker_id=NULL,expires_at=NULL WHERE task_id=?",
+                        "UPDATE tasks SET status='pending',worker_id=NULL,expires_at=NULL "
+                        "WHERE task_id=?",
                         (row["task_id"],),
                     )
                     self._db_emit(
