@@ -70,7 +70,12 @@ class EventSubscription:
 
     async def get(self) -> EventEnvelope:
         async with self._channel._condition:
-            while not self._state.queue and not self._state.closed and not self._channel._closed:
+            while (
+                not self._state.queue
+                and not self._state.closed
+                and not self._channel._closed
+                and not self._channel._cancelled
+            ):
                 await self._channel._condition.wait()
             if self._state.queue:
                 event = self._state.queue.popleft()
@@ -91,6 +96,7 @@ class EventSubscription:
             "capacity": self._state.capacity,
             "received": self._state.received,
             "dropped": self._state.dropped,
+            "closed": self._state.closed or self._channel._closed or self._channel._cancelled,
             "high_watermark": self._state.high_watermark,
             "disconnected": self._state.disconnected,
         }
@@ -105,6 +111,7 @@ class EventChannel:
         self._condition = asyncio.Condition()
         self._subscribers: list[_SubscriberState] = []
         self._last_sequence: dict[str, int] = {}
+        self._terminal_runs: set[str] = set()
         self._closed = False
         self._cancelled = False
         self._published = 0
@@ -136,12 +143,16 @@ class EventChannel:
             previous = self._last_sequence.get(event.run_id)
             if previous is not None and event.sequence <= previous:
                 raise ValueError("sequence must increase monotonically per run")
+            if event.run_id in self._terminal_runs:
+                raise ValueError("cannot publish after a terminal run event")
             active = [state for state in self._subscribers if not state.closed]
             while any(self._must_wait(state, event, policy) for state in active):
                 await self._condition.wait()
                 if self._closed or self._cancelled:
                     raise ChannelClosed("channel is closed")
                 active = [state for state in self._subscribers if not state.closed]
+            if self._closed or self._cancelled:
+                raise ChannelClosed("channel is closed")
             for state in active:
                 selected = state.policy if policy is None else policy
                 if len(state.queue) >= state.capacity:
@@ -164,6 +175,8 @@ class EventChannel:
                     state.received += 1
                     state.high_watermark = max(state.high_watermark, len(state.queue))
             self._last_sequence[event.run_id] = event.sequence
+            if event.terminal:
+                self._terminal_runs.add(event.run_id)
             self._published += 1
             self._condition.notify_all()
 
@@ -190,8 +203,6 @@ class EventChannel:
             self._cancelled = True
             for state in self._subscribers:
                 state.closed = True
-                terminal_events = [event for event in state.queue if event.terminal]
-                state.queue = deque(terminal_events[-state.capacity :])
             self._condition.notify_all()
 
     @property

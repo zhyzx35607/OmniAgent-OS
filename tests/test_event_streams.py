@@ -67,6 +67,10 @@ def test_sequence_validation_is_monotonic_per_run() -> None:
         with pytest.raises(ValueError, match="sequence"):
             await channel.publish(event(1))
 
+        await channel.publish(event(2, terminal=True))
+        with pytest.raises(ValueError, match="terminal"):
+            await channel.publish(event(3))
+
     asyncio.run(run())
 
 
@@ -93,12 +97,12 @@ def test_cancel_preserves_queued_terminal_and_bounds_retained_events() -> None:
         channel = EventChannel(capacity=3)
         subscriber = channel.subscribe(capacity=2, policy=OverflowPolicy.DROP_OLDEST)
         await channel.publish(event(1))
-        await channel.publish(event(2, terminal=True))
+        await channel.publish(event(2))
         await channel.publish(event(3, terminal=True))
 
         await channel.cancel()
 
-        assert await subscriber.get() == event(2, terminal=True)
+        assert await subscriber.get() == event(2)
         assert await subscriber.get() == event(3, terminal=True)
         with pytest.raises(ChannelClosed):
             await subscriber.get()

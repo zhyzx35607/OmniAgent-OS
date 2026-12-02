@@ -38,13 +38,13 @@ async def _run() -> dict[str, Any]:
     metrics = channel.metrics
     await channel.shutdown()
     cancellation_channel = EventChannel(capacity=1)
-    cancellation_subscriber = cancellation_channel.subscribe()
+    cancellation_subscriber = cancellation_channel.subscribe(capacity=1)
     await cancellation_channel.publish(
         EventEnvelope("run-cancel", "agent-1", 0, 0.0, {"kind": "cancelled"}, True)
     )
     blocked_publish = asyncio.create_task(
         cancellation_channel.publish(
-            EventEnvelope("run-cancel", "agent-1", 1, 1.0, {"kind": "blocked"})
+            EventEnvelope("run-blocked", "agent-1", 0, 1.0, {"kind": "blocked"})
         )
     )
     await asyncio.sleep(0)
