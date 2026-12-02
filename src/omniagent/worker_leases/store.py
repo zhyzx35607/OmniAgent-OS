@@ -110,6 +110,17 @@ class EventLog:
             finally:
                 fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
+    def events(self) -> list[dict[str, Any]]:
+        """Return the validated append-only history in sequence order."""
+        if not self.path.exists():
+            return []
+        with self.path.open(encoding="utf-8") as stream:
+            fcntl.flock(stream.fileno(), fcntl.LOCK_SH)
+            try:
+                return _replay_stream(stream)["events"]
+            finally:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+
     def transact(self, operation: Any) -> T:
         """Run operation against current state and durably append its event batch."""
         with self._lock, self.path.open("a+", encoding="utf-8") as stream:
@@ -145,6 +156,7 @@ def _empty_state() -> State:
         "completions": {},
         "fences": {},
         "requests": {},
+        "events": [],
         "sequence": 0,
     }
 
@@ -176,6 +188,16 @@ def _apply(state: State, event: dict[str, Any]) -> None:
     elif kind == "worker.seen":
         state["workers"][data["worker_id"]] = data["last_seen"]
     elif kind == "request.bound":
+        prior = state["requests"].get(data["request_id"])
+        if prior is not None:
+            raise ValueError("duplicate acquisition request id")
+        lease = state["leases"].get(data["task_id"])
+        if (
+            lease is None
+            or lease["fence"] != data["fence"]
+            or lease["worker_id"] != data["worker_id"]
+        ):
+            raise ValueError("request binding does not match active lease")
         state["requests"][data["request_id"]] = data
     elif kind == "lease.assigned":
         task_id = data["task_id"]
@@ -239,3 +261,4 @@ def _apply(state: State, event: dict[str, Any]) -> None:
     else:
         raise ValueError("unknown worker lease event")
     state["sequence"] = event["sequence"]
+    state["events"].append(event)

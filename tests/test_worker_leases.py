@@ -149,6 +149,23 @@ def test_duplicate_acquisition_request_returns_original_lease(tmp_path):
     first = scheduler.poll("worker", request_id="delivery-1")
     duplicate = scheduler.poll("worker", request_id="delivery-1")
     assert first == duplicate
+    assert scheduler.poll("different-worker", request_id="delivery-1") is None
+
+
+def test_expiry_instant_rejects_commit_and_fences_successor(tmp_path):
+    clock = Clock()
+    scheduler = Scheduler(
+        SQLiteLeaseStore(tmp_path / "boundary.sqlite"), lease_seconds=4, clock=clock
+    )
+    scheduler.submit("task", {})
+    expired = scheduler.acquire("worker-a")
+    assert expired is not None
+    clock.now = expired.expires_at
+    assert not scheduler.complete("task", "worker-a", expired.fence, "too late")
+    successor = scheduler.acquire("worker-b")
+    assert successor is not None and successor.fence == expired.fence + 1
+    assert not scheduler.complete("task", "worker-a", expired.fence, "stale")
+    assert scheduler.complete("task", "worker-b", successor.fence, "current")
 
 
 def test_run_identity_is_durable_across_recovery_and_completion(tmp_path):

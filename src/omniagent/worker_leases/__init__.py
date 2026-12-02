@@ -1,6 +1,7 @@
-"""Fenced worker leases with a replayable event log."""
+"""Fenced worker leases with transactional event-log and SQLite stores."""
 
-from .ledger import EventLog, Scheduler, SQLiteLeaseStore
+from .core import Scheduler
 from .model import Lease
+from .store import EventLog, LeaseStore, SQLiteLeaseStore
 
-__all__ = ["EventLog", "Lease", "Scheduler", "SQLiteLeaseStore"]
+__all__ = ["EventLog", "Lease", "LeaseStore", "Scheduler", "SQLiteLeaseStore"]
