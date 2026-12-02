@@ -39,6 +39,7 @@ omniagent-dependency-analysis = "omniagent.dependency_analysis.cli:main"
 omniagent-tool-provenance = "omniagent.tool_provenance.cli:main"
 omniagent-cancellation-replay = "omniagent.cancellation_runtime.replay:main"
 omniagent-cancel-replay = "omniagent.cancellation_runtime.replay:main"
+omniagent-schedule-replay = "omniagent.schedule_replay.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/omniagent"]

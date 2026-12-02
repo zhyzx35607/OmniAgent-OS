@@ -1,0 +1,6 @@
+{"capacity":1,"resource":"cpu","sequence":0,"type":"resource","version":1}
+{"dependencies":[],"resources":{"cpu":1},"sequence":1,"task_id":"alpha","type":"task","version":1}
+{"dependencies":[],"resources":{"cpu":1},"sequence":2,"task_id":"beta","type":"task","version":1}
+{"dependencies":["alpha"],"resources":{"cpu":1},"sequence":3,"task_id":"gamma","type":"task","version":1}
+{"sequence":4,"task_id":"alpha","type":"complete","version":1}
+{"sequence":5,"task_id":"beta","type":"complete","version":1}
