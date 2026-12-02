@@ -14,4 +14,8 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -e '.[dev]'
       - run: ruff check .
+      - run: cargo test --manifest-path omniagent/tool_sandbox/Cargo.toml
+      - run: cargo clippy --manifest-path omniagent/tool_sandbox/Cargo.toml --all-targets -- -D warnings
+      - run: cargo build --manifest-path omniagent/tool_sandbox/Cargo.toml
+      - run: python omniagent/tool_sandbox/fixtures/verify.py target/debug/omniagent-tool-sandbox
       - run: pytest -q
