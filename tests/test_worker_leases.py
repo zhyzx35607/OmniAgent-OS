@@ -1,7 +1,7 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
 
-from omniagent.worker_leases import EventLog, Scheduler
+from omniagent.worker_leases import EventLog, Scheduler, SQLiteLeaseStore
 from omniagent.worker_leases.scenario import render_jsonl
 
 
@@ -47,3 +47,38 @@ def test_fault_scenario_output_is_byte_deterministic():
     rows = [json.loads(line) for line in first.splitlines()]
     assert next(row for row in rows if row["type"] == "stale_commit")["rejected"]
     assert rows[-1]["owner"] == "worker-b"
+    assert all(row["version"] == 1 for row in rows)
+
+
+def test_sqlite_atomic_claims_and_bounded_renewal(tmp_path):
+    clock = Clock()
+    store_path = tmp_path / "leases.sqlite"
+    scheduler = Scheduler(
+        SQLiteLeaseStore(store_path), lease_seconds=4, max_lease_seconds=8, clock=clock
+    )
+    scheduler.submit("task", {})
+    schedulers = [
+        Scheduler(SQLiteLeaseStore(store_path), lease_seconds=4, max_lease_seconds=8, clock=clock)
+        for _ in range(8)
+    ]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        claims = list(
+            pool.map(lambda pair: pair[1].poll(f"worker-{pair[0]}"), enumerate(schedulers))
+        )
+    owner = next(claim for claim in claims if claim)
+    assert sum(claim is not None for claim in claims) == 1
+    clock.now = owner.expires_at - 1
+    renewed = schedulers[0].renew(owner.task_id, owner.worker_id, owner.fence)
+    assert renewed and renewed.expires_at <= owner.expires_at + 8
+    clock.now = renewed.expires_at
+    successor = schedulers[0].poll("recovery")
+    assert successor and successor.fence == owner.fence + 1
+    assert not schedulers[0].complete("task", owner.worker_id, owner.fence, "stale")
+
+
+def test_duplicate_acquisition_request_returns_original_lease(tmp_path):
+    scheduler = Scheduler(SQLiteLeaseStore(tmp_path / "requests.sqlite"))
+    scheduler.submit("task", {})
+    first = scheduler.poll("worker", request_id="delivery-1")
+    duplicate = scheduler.poll("worker", request_id="delivery-1")
+    assert first == duplicate

@@ -5,6 +5,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import sqlite3
 from pathlib import Path
 from threading import RLock
 from typing import Any, Protocol, TypeVar
@@ -17,6 +18,76 @@ class LeaseStore(Protocol):
     def transact(self, operation: Any) -> Any: ...
 
     def replay(self) -> State: ...
+
+
+class SQLiteLeaseStore:
+    """Transactional SQLite event store, safe for concurrent coordinators."""
+
+    def __init__(self, path: str | Path):
+        self.path = str(path)
+        Path(self.path).parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as connection:
+            connection.execute(
+                "CREATE TABLE IF NOT EXISTS lease_events "
+                "(sequence INTEGER PRIMARY KEY, kind TEXT NOT NULL, data TEXT NOT NULL)"
+            )
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(self.path, timeout=30, isolation_level=None)
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA synchronous=FULL")
+        return connection
+
+    def replay(self) -> State:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT sequence, kind, data FROM lease_events ORDER BY sequence"
+            ).fetchall()
+        state = _empty_state()
+        for sequence, kind, encoded in rows:
+            event = {"sequence": sequence, "kind": kind, "data": json.loads(encoded)}
+            if sequence != state["sequence"] + 1:
+                raise ValueError("non-contiguous lease event sequence")
+            _apply(state, event)
+        return state
+
+    def transact(self, operation: Any) -> T:
+        with self._connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            try:
+                rows = connection.execute(
+                    "SELECT sequence, kind, data FROM lease_events ORDER BY sequence"
+                ).fetchall()
+                state = _empty_state()
+                for sequence, kind, encoded in rows:
+                    event = {"sequence": sequence, "kind": kind, "data": json.loads(encoded)}
+                    if sequence != state["sequence"] + 1:
+                        raise ValueError("non-contiguous lease event sequence")
+                    _apply(state, event)
+                events, result = operation(state)
+                sequence = state["sequence"]
+                for kind, data in events:
+                    sequence += 1
+                    event = {"sequence": sequence, "kind": kind, "data": data}
+                    _apply(state, event)
+                    connection.execute(
+                        "INSERT INTO lease_events(sequence, kind, data) VALUES (?, ?, ?)",
+                        (
+                            sequence,
+                            kind,
+                            json.dumps(
+                                data,
+                                sort_keys=True,
+                                separators=(",", ":"),
+                                allow_nan=False,
+                            ),
+                        ),
+                    )
+                connection.commit()
+                return result
+            except BaseException:
+                connection.rollback()
+                raise
 
 
 class EventLog:
@@ -73,6 +144,7 @@ def _empty_state() -> State:
         "leases": {},
         "completions": {},
         "fences": {},
+        "requests": {},
         "sequence": 0,
     }
 
@@ -101,6 +173,8 @@ def _apply(state: State, event: dict[str, Any]) -> None:
         state["tasks"][data["task_id"]] = {**data, "status": "pending", "attempts": 0}
     elif kind == "worker.seen":
         state["workers"][data["worker_id"]] = data["last_seen"]
+    elif kind == "request.bound":
+        state["requests"][data["request_id"]] = data
     elif kind == "lease.assigned":
         task_id = data["task_id"]
         previous = state["fences"].get(task_id, 0)

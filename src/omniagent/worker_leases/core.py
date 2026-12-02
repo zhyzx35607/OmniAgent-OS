@@ -16,11 +16,17 @@ class Scheduler:
         log: LeaseStore,
         *,
         lease_seconds: float = 30.0,
+        max_lease_seconds: float | None = None,
         clock: Callable[[], float] = time.time,
     ):
         if lease_seconds <= 0:
             raise ValueError("lease_seconds must be positive")
+        if max_lease_seconds is not None and max_lease_seconds < lease_seconds:
+            raise ValueError("max_lease_seconds must be at least lease_seconds")
         self.log, self.lease_seconds, self.clock = log, lease_seconds, clock
+        self.max_lease_seconds = (
+            max_lease_seconds if max_lease_seconds is not None else lease_seconds
+        )
 
     @property
     def state(self) -> dict[str, Any]:
@@ -45,12 +51,26 @@ class Scheduler:
 
         return self.log.transact(submit_event)
 
-    def poll(self, worker_id: str) -> Lease | None:
+    def poll(self, worker_id: str, request_id: str | None = None) -> Lease | None:
         now = self.clock()
         if not isinstance(worker_id, str) or not worker_id.strip():
             raise ValueError("worker_id must be a non-empty string")
+        if request_id is not None and (not isinstance(request_id, str) or not request_id.strip()):
+            raise ValueError("request_id must be a non-empty string")
 
         def acquire(state: dict[str, Any]):
+            if request_id is not None:
+                prior = state["requests"].get(request_id)
+                if prior is not None:
+                    lease = state["leases"].get(prior["task_id"])
+                    if lease is not None and lease["fence"] == prior["fence"]:
+                        return [], Lease(
+                            lease["task_id"],
+                            lease["worker_id"],
+                            lease["fence"],
+                            lease["expires_at"],
+                        )
+                    return [], None
             events = [("worker.seen", {"worker_id": worker_id, "last_seen": now})]
             for task_id, lease in sorted(state["leases"].items()):
                 if lease["expires_at"] <= now:
@@ -74,6 +94,13 @@ class Scheduler:
                             },
                         )
                     )
+                    if request_id is not None:
+                        events.append(
+                            (
+                                "request.bound",
+                                {"request_id": request_id, "task_id": task_id, "fence": fence},
+                            )
+                        )
                     return events, lease
             return events, None
 
@@ -91,7 +118,12 @@ class Scheduler:
                 or lease["expires_at"] <= now
             ):
                 return [], None
-            renewed = Lease(task_id, worker_id, fence, now + self.lease_seconds)
+            renewed = Lease(
+                task_id,
+                worker_id,
+                fence,
+                min(now + self.lease_seconds, lease["expires_at"] + self.max_lease_seconds),
+            )
             return [
                 (
                     "lease.renewed",

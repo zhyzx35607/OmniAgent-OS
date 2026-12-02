@@ -29,7 +29,7 @@ def run_scenario(seed: int = 7) -> list[dict[str, Any]]:
     if isinstance(seed, bool) or not isinstance(seed, int):
         raise ValueError("seed must be an integer")
     clock = _Clock()
-    output: list[dict[str, Any]] = [{"type": "scenario", "seed": seed}]
+    output: list[dict[str, Any]] = [{"version": 1, "type": "scenario", "seed": seed}]
     with tempfile.TemporaryDirectory(prefix="omniagent-lease-") as directory:
         path = Path(directory) / "events.jsonl"
         log = EventLog(path)
@@ -129,7 +129,8 @@ def _transition(
 def render_jsonl(seed: int = 7) -> str:
     """Return canonical JSONL suitable for replay comparisons and CLI output."""
     return "".join(
-        json.dumps(record, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n"
+        json.dumps({"version": 1, **record}, sort_keys=True, separators=(",", ":"), allow_nan=False)
+        + "\n"
         for record in run_scenario(seed)
     )
 

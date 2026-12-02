@@ -2,6 +2,6 @@
 
 from .core import Scheduler
 from .model import Completion, Lease, Task
-from .store import EventLog, LeaseStore
+from .store import EventLog, LeaseStore, SQLiteLeaseStore
 
-__all__ = ["Completion", "EventLog", "Lease", "LeaseStore", "Scheduler", "Task"]
+__all__ = ["Completion", "EventLog", "Lease", "LeaseStore", "SQLiteLeaseStore", "Scheduler", "Task"]
