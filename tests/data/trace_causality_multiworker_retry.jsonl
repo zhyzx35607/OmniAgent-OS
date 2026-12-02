@@ -1,0 +1,9 @@
+{"event_id":"a-start","run_id":"r1","task_id":"a","attempt":1,"worker_id":"w1","kind":"start","timestamp":0,"parent_ids":[]}
+{"event_id":"a-end","run_id":"r1","task_id":"a","attempt":1,"worker_id":"w1","kind":"end","timestamp":4,"parent_ids":["a-start"]}
+{"event_id":"b-start-1","run_id":"r1","task_id":"b","attempt":1,"worker_id":"w1","kind":"start","timestamp":4,"parent_ids":["a-end"]}
+{"event_id":"b-fail","run_id":"r1","task_id":"b","attempt":1,"worker_id":"w1","kind":"failed","timestamp":6,"parent_ids":["b-start-1"]}
+{"event_id":"b-retry","run_id":"r1","task_id":"b","attempt":2,"worker_id":"w1","kind":"retry","timestamp":6,"parent_ids":["b-fail"]}
+{"event_id":"b-start-2","run_id":"r1","task_id":"b","attempt":2,"worker_id":"w2","kind":"start","timestamp":8,"parent_ids":["b-retry"]}
+{"event_id":"b-end-2","run_id":"r1","task_id":"b","attempt":2,"worker_id":"w2","kind":"end","timestamp":11,"parent_ids":["b-start-2"]}
+{"event_id":"c-start","run_id":"r1","task_id":"c","attempt":1,"worker_id":"w3","kind":"start","timestamp":11,"parent_ids":["b-end-2"]}
+{"event_id":"c-end","run_id":"r1","task_id":"c","attempt":1,"worker_id":"w3","kind":"end","timestamp":13,"parent_ids":["c-start"]}
