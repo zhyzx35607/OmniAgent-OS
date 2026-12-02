@@ -136,6 +136,21 @@ def test_metadata_verification_gc_and_active_run_retention(tmp_path):
     assert not store._path(expired.digest).exists()
 
 
+def test_verified_range_read_and_explicit_delete(tmp_path):
+    store = FileArtifactStore(tmp_path)
+    ref = store.publish(io.BytesIO(b"0123456789"), media_type="text/plain",
+                        producer_run="r", provenance={})
+    assert store.read_range(ref, 3, 7) == b"3456"
+    with pytest.raises(ValueError):
+        store.read_range(ref, 7, 11)
+    store._path(ref.digest).write_bytes(b"012345678X")
+    with pytest.raises(IntegrityError):
+        store.read_range(ref, 0, 1)
+    store._path(ref.digest).write_bytes(b"0123456789")
+    assert store.delete(ref.digest) == 10
+    assert store.list_artifacts() == []
+
+
 def test_task_manifests_duplicate_ingest_and_stable_collection_plan(tmp_path):
     store = FileArtifactStore(tmp_path)
     parent = store.publish(io.BytesIO(b"parent"), media_type="text/plain",
@@ -172,6 +187,12 @@ def test_cli_ingest_fetch_verify_and_gc_end_to_end(tmp_path):
         input=original, capture_output=True, check=True, env=environment,
     )
     ref = json.loads(ingest.stdout)["reference"]
+    duplicate = subprocess.run(
+        [sys.executable, "-m", "omniagent.artifact_store.cli", "--store", str(store_root),
+         "ingest", "--media-type", "application/octet-stream", "--producer-run", "fixture"],
+        input=original, capture_output=True, check=True, env=environment,
+    )
+    assert json.loads(duplicate.stdout)["reference"]["digest"] == ref["digest"]
     reference_file = tmp_path / "reference.json"
     reference_file.write_text(json.dumps(ref))
     store = FileArtifactStore(store_root)

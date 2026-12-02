@@ -244,6 +244,53 @@ class FileArtifactStore:
         if "sha256:" + digest.hexdigest() != reference.digest:
             raise IntegrityError("artifact digest does not match reference")
 
+    def read_range(self, reference: ArtifactRef, start: int, end: int | None = None,
+                   *, authorized_runs: Iterable[str] | None = None) -> bytes:
+        """Return [start:end) after verifying the complete referenced object."""
+        stop = reference.size if end is None else end
+        if isinstance(start, bool) or isinstance(stop, bool) or start < 0 or stop < start:
+            raise ValueError("range must satisfy 0 <= start <= end")
+        if stop > reference.size:
+            raise ValueError("range end exceeds artifact size")
+        offset = 0
+        result = bytearray()
+        for chunk in self.open(reference, authorized_runs=authorized_runs):
+            chunk_end = offset + len(chunk)
+            left, right = max(start, offset), min(stop, chunk_end)
+            if left < right:
+                result.extend(chunk[left - offset:right - offset])
+            offset = chunk_end
+        return bytes(result)
+
+    def delete(self, digest: str) -> int:
+        """Explicitly delete an artifact, including its references and metadata."""
+        path = self._path(digest)
+        with self._quota_lock, _exclusive_lock(self._lock_path):
+            index = self._read_index()
+            record = index["artifacts"].pop(digest, None)
+            if record is None:
+                raise ArtifactStoreError("artifact metadata not found")
+            size = path.stat().st_size if path.exists() else 0
+            path.unlink(missing_ok=True)
+            for scope in record["run_scopes"]:
+                run_manifest = self.root / "runs" / hashlib.sha256(scope.encode()).hexdigest()
+                if run_manifest.exists():
+                    remaining = [item for item in run_manifest.read_text().splitlines()
+                                 if item != digest]
+                    run_manifest.write_text("".join(item + "\n" for item in remaining))
+                self._run_digests.get(scope, set()).discard(digest)
+                self._run_usage.pop(scope, None)
+            manifests = self.root / "manifests"
+            if manifests.exists():
+                for item in manifests.glob("*/*.json"):
+                    try:
+                        if json.loads(item.read_text()).get("digest") == digest:
+                            item.unlink()
+                    except (OSError, json.JSONDecodeError) as error:
+                        raise IntegrityError("artifact manifest is unreadable") from error
+            self._write_index(index)
+            return size
+
     def inspect_orphans(self, references: Iterable[ArtifactRef] = ()) -> list[str]:
         """Return sorted stored digests absent from the supplied reference set."""
         referenced = {ref.digest[7:] for ref in references}
