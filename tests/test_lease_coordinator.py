@@ -29,6 +29,26 @@ def test_lease_transitions_fence_writes_and_replay_history():
     replay = LeaseCoordinator.replay(clock, coordinator.events)
     assert replay.history() == coordinator.history()
     assert replay.leases["worker"].active is False
+    assert replay.persistence.values["result"] == (renewed.token, "second")
+
+
+def test_replay_rejects_non_monotonic_tokens_and_failure_keeps_state_unchanged():
+    class FailingInjector:
+        def fail(self, point):
+            return point == "renew"
+
+    clock = Clock()
+    coordinator = LeaseCoordinator(clock, failures=FailingInjector())
+    lease = coordinator.acquire("worker", 4)
+    with pytest.raises(ValueError, match="injected_failure:renew"):
+        coordinator.renew("worker", lease.token, 4)
+    assert coordinator.leases["worker"] == lease
+    assert len(coordinator.events) == 1
+
+    malformed = [coordinator.events[0], coordinator.events[0]]
+    malformed[1] = malformed[1].__class__(2, "acquire", "other", 1, 0, 4)
+    with pytest.raises(ValueError, match="non_monotonic_fencing_token"):
+        LeaseCoordinator.replay(clock, malformed)
 
 
 def test_scenario_json_is_deterministic_and_rejects_stale_commit():

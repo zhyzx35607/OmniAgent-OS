@@ -9,16 +9,23 @@ from .core import InMemoryPersistence, LeaseCoordinator, StaleFence
 
 
 class TickClock:
+    def __init__(self) -> None:
+        self.tick = 10
+
     def now(self) -> int:
-        return 10
+        return self.tick
 
 
 def run_scenario() -> dict[str, object]:
     store = InMemoryPersistence()
-    coordinator = LeaseCoordinator(TickClock(), store)
+    clock = TickClock()
+    coordinator = LeaseCoordinator(clock, store)
     first = coordinator.acquire("worker-a", 5)
     coordinator.commit("worker-a", first.token, "job-7", "partial")
+    # Worker A becomes partitioned until its lease expires.
+    clock.tick = first.expires_at
     coordinator.expire()
+    clock.tick += 1
     second = coordinator.acquire("worker-b", 5)
     coordinator.commit("worker-b", second.token, "job-7", "recovered")
     try:
@@ -30,7 +37,11 @@ def run_scenario() -> dict[str, object]:
         "scenario": "partition_recovery",
         "history": coordinator.history(),
         "rejected_stale_writes": int(rejected),
-        "recovery": {"stored_value": store.values["job-7"][1], "stale_token_rejected": rejected},
+        "recovery": {
+            "stored_value": store.values["job-7"][1],
+            "stale_token_rejected": rejected,
+            "recovered_token": second.token,
+        },
     }
 
 
