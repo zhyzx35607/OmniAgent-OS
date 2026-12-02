@@ -23,9 +23,13 @@ class LeaseCoordinator:
             raise ValueError("lease_seconds must be positive")
         if max_lease_seconds is not None and max_lease_seconds < lease_seconds:
             raise ValueError("max_lease_seconds must be at least lease_seconds")
+        if max_lease_seconds is not None and max_lease_seconds <= 0:
+            raise ValueError("max_lease_seconds must be positive")
         self.store = store
         self.lease_seconds = lease_seconds
-        self.max_lease_seconds = max_lease_seconds or lease_seconds
+        self.max_lease_seconds = (
+            max_lease_seconds if max_lease_seconds is not None else lease_seconds
+        )
         self.clock = clock
 
     def submit(self, task_id: str, payload: dict[str, Any]) -> Task:
@@ -51,9 +55,14 @@ class LeaseCoordinator:
         def claim(db):
             if request_id is not None:
                 prior = db.execute(
-                    "SELECT task_id,fence FROM lease_requests WHERE request_id=?", (request_id,)
+                    "SELECT task_id,fence,worker_id FROM lease_requests WHERE request_id=?",
+                    (request_id,),
                 ).fetchone()
                 if prior is not None:
+                    # A request id identifies one delivery by one worker. Reusing it
+                    # cannot silently claim another task or impersonate its owner.
+                    if prior["worker_id"] != worker_id:
+                        return None
                     if prior["task_id"] is None:
                         return None
                     row = db.execute(
@@ -74,7 +83,11 @@ class LeaseCoordinator:
             ).fetchone()
             if task is None:
                 if request_id is not None:
-                    db.execute("INSERT INTO lease_requests VALUES(?,NULL,NULL)", (request_id,))
+                    db.execute(
+                        "INSERT INTO lease_requests(request_id,task_id,fence,worker_id) "
+                        "VALUES(?,NULL,NULL,?)",
+                        (request_id, worker_id),
+                    )
                 return None
             task_id = task["task_id"]
             fence = db.execute(
@@ -87,7 +100,10 @@ class LeaseCoordinator:
             )
             db.execute("UPDATE tasks SET status='leased' WHERE task_id=?", (task_id,))
             if request_id is not None:
-                db.execute("INSERT INTO lease_requests VALUES(?,?,?)", (request_id, task_id, fence))
+                db.execute(
+                    "INSERT INTO lease_requests(request_id,task_id,fence,worker_id) "
+                    "VALUES(?,?,?,?)", (request_id, task_id, fence, worker_id)
+                )
             return lease
 
         return self.store.transaction(claim)
@@ -103,7 +119,10 @@ class LeaseCoordinator:
             if row is None:
                 return None
             expiry = min(now + self.lease_seconds, row["expires_at"] + self.max_lease_seconds)
-            db.execute("UPDATE leases SET expires_at=? WHERE task_id=?", (expiry, task_id))
+            db.execute(
+                "UPDATE leases SET expires_at=? WHERE task_id=? AND fence=?",
+                (expiry, task_id, fence),
+            )
             return Lease(task_id, worker_id, fence, row["acquired_at"], expiry)
 
         return self.store.transaction(extend)

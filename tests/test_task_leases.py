@@ -51,6 +51,7 @@ def test_request_retries_expiry_boundary_and_versioned_scenario():
         coordinator.submit("task", {})
         first = coordinator.acquire("worker", "request")
         assert first == coordinator.acquire("worker", "request")
+        assert coordinator.acquire("impostor", "request") is None
         clock.now = first.expires_at
         assert coordinator.acquire("worker", "request") is None
         second = coordinator.acquire("successor", "new-request")

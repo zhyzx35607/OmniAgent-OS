@@ -37,7 +37,7 @@ class SQLiteLeaseStore:
                     fence INTEGER NOT NULL, acquired_at REAL NOT NULL, expires_at REAL NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS lease_requests (
-                    request_id TEXT PRIMARY KEY, task_id TEXT, fence INTEGER
+                    request_id TEXT PRIMARY KEY, task_id TEXT, fence INTEGER, worker_id TEXT
                 );
                 CREATE TABLE IF NOT EXISTS completions (
                     task_id TEXT PRIMARY KEY REFERENCES tasks(task_id), worker_id TEXT NOT NULL,
@@ -45,6 +45,10 @@ class SQLiteLeaseStore:
                 );
                 """
             )
+            # Databases created by the initial release had no worker_id column.
+            columns = {row["name"] for row in db.execute("PRAGMA table_info(lease_requests)")}
+            if "worker_id" not in columns:
+                db.execute("ALTER TABLE lease_requests ADD COLUMN worker_id TEXT")
 
     def _connect(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, timeout=30, isolation_level=None)
