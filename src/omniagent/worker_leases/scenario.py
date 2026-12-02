@@ -8,7 +8,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from .ledger import EventLog, Scheduler
+from .core import Scheduler
+from .store import EventLog, SQLiteLeaseStore
 
 
 def read_scenario(
@@ -33,10 +34,15 @@ def read_scenario(
     return actions
 
 
-def render_jsonl(actions: list[dict[str, Any]]) -> str:
+def render_jsonl(actions: list[dict[str, Any]], *, storage: str = "jsonl") -> str:
     with tempfile.TemporaryDirectory(prefix="worker-leases-") as directory:
         clock = [100.0]
-        log = EventLog(Path(directory) / "events.jsonl")
+        if storage == "jsonl":
+            log = EventLog(Path(directory) / "events.jsonl")
+        elif storage == "sqlite":
+            log = SQLiteLeaseStore(Path(directory) / "events.sqlite")
+        else:
+            raise ValueError("storage must be 'jsonl' or 'sqlite'")
         scheduler = Scheduler(log, lease_seconds=5, clock=lambda: clock[0])
         leases: dict[str, Any] = {}
         rows: list[dict[str, Any]] = []
@@ -77,18 +83,30 @@ def render_jsonl(actions: list[dict[str, Any]]) -> str:
             else:
                 raise ValueError(f"unsupported scenario operation: {op}")
             rows.append(row)
-        events = log.events()
+        events = log.events() if isinstance(log, EventLog) else log.replay()["events"]
         rows.extend({"type": "lease_event", **event} for event in events)
-        replayed = EventLog(log.path).replay()
+        replayed = (
+            EventLog(log.path).replay()
+            if isinstance(log, EventLog)
+            else SQLiteLeaseStore(log.path).replay()
+        )
         rows.append(
-            {"type": "replay", "successful": replayed == log.replay(), "event_count": len(events)}
+            {
+                "type": "replay",
+                "successful": replayed == log.replay(),
+                "event_count": len(events),
+            }
         )
         tasks = {}
         for task_id, task in sorted(replayed["tasks"].items()):
+            lease = replayed["leases"].get(task_id)
+            completion = replayed["completions"].get(task_id)
             tasks[task_id] = {
                 "status": task["status"],
-                "owner": task["owner"],
-                "fence": task["fence"],
+                "owner": lease["worker_id"] if lease else (
+                    completion["worker_id"] if completion else None
+                ),
+                "fence": replayed["fences"].get(task_id, 0),
             }
         rows.append({"type": "final", "tasks": tasks})
         return "".join(
@@ -107,7 +125,9 @@ def _lease(lease):
         "task_id": lease.task_id,
         "worker_id": lease.worker_id,
         "fence": lease.fence,
+        "acquired_at": lease.acquired_at,
         "expires_at": lease.expires_at,
+        "state": lease.state,
     }
 
 

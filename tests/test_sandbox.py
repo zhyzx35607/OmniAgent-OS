@@ -180,13 +180,14 @@ def test_concurrent_runs_have_execution_scoped_usage(tmp_path):
 
 def test_cpu_limit_is_enforced(tmp_path):
     profile = SandboxProfile(
-        str(tmp_path), timeout_seconds=4, cpu_seconds=1, require_isolation=False
+        str(tmp_path), timeout_seconds=10, cpu_seconds=2, require_isolation=False
     )
     result = SubprocessExecutor().execute(
         (sys.executable, "-c", "x=0\nwhile True: x += 1"), profile=profile
     )
     assert result.status == ExecutionStatus.RESOURCE_EXHAUSTED
-    assert result.resource_usage["cpu_ns"] >= 1_000_000_000
+    assert result.reason == "resource limit exceeded"
+    assert result.resource_usage["cpu_ns"] >= 2_000_000_000
 
 
 def test_subprocess_deadline_kills_descendant_after_parent_exits(tmp_path):

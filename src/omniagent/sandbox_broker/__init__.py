@@ -1,6 +1,6 @@
 """Narrow capability broker for local agent tool execution."""
 
-from .broker import ExecutionResult, LocalBackend, SandboxBroker
+from .broker import BackendCapabilities, ExecutionResult, LocalBackend, SandboxBroker
 from .model import (
     DecisionKind,
     DecisionRecord,
@@ -13,6 +13,8 @@ from .model import (
     ResourceLimits,
 )
 
-__all__ = ["DecisionKind", "DecisionRecord", "ExecutionRequest", "ExecutionResult",
-           "FilesystemCapability", "LocalBackend", "NetworkCapability", "Policy",
-           "ProcessCapability", "ReasonCode", "ResourceLimits", "SandboxBroker"]
+__all__ = [
+    "BackendCapabilities", "DecisionKind", "DecisionRecord", "ExecutionRequest", "ExecutionResult",
+    "FilesystemCapability", "LocalBackend", "NetworkCapability", "Policy",
+    "ProcessCapability", "ReasonCode", "ResourceLimits", "SandboxBroker",
+]

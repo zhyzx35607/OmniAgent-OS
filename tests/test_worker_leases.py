@@ -50,9 +50,10 @@ def test_renewal_expiry_and_explicit_reassignment(tmp_path):
     scheduler.submit("task", {})
     first = scheduler.acquire("worker-a")
     assert first is not None
-    assert scheduler.renew("task", "worker-a", first.fence) is not None
+    renewed = scheduler.renew("task", "worker-a", first.fence)
+    assert renewed is not None
 
-    clock.now = first.expires_at
+    clock.now = renewed.expires_at
     assert scheduler.renew("task", "worker-a", first.fence) is None
     second = scheduler.reassign("task", "worker-b")
     assert second is not None and second.fence == first.fence + 1
@@ -106,6 +107,28 @@ def test_bounded_jsonl_scenario_replays_deterministically(tmp_path):
     assert rows[-1]["tasks"]["task-1"]["owner"] == "worker-b"
 
 
+def test_scenario_exercises_store_backed_lease_lifecycle():
+    actions = [
+        {"op": "submit", "task_id": "task"},
+        {"op": "acquire", "worker_id": "worker-a", "as": "old"},
+        {"op": "renew", "lease": "old"},
+        {"op": "revoke", "lease": "old"},
+        {"op": "acquire", "worker_id": "worker-b", "as": "current"},
+        {"op": "complete", "lease": "old", "result": "stale"},
+        {"op": "complete", "lease": "current", "result": "done"},
+    ]
+    for storage in ("jsonl", "sqlite"):
+        rows = [json.loads(line) for line in render_jsonl(actions, storage=storage).splitlines()]
+        transitions = [row for row in rows if row["type"] == "transition"]
+        assert [row["accepted"] for row in transitions] == [
+            True, True, True, True, True, False, True
+        ]
+        assert next(row for row in rows if row["type"] == "replay")["successful"]
+        assert rows[-1]["tasks"]["task"] == {
+            "status": "completed", "owner": "worker-b", "fence": 2
+        }
+
+
 def test_scenario_input_limits_are_enforced(tmp_path):
     path = tmp_path / "oversized.jsonl"
     path.write_text('{"op":"submit","task_id":"one"}\n', encoding="utf-8")
@@ -149,6 +172,23 @@ def test_duplicate_acquisition_request_returns_original_lease(tmp_path):
     first = scheduler.poll("worker", request_id="delivery-1")
     duplicate = scheduler.poll("worker", request_id="delivery-1")
     assert first == duplicate
+    assert scheduler.poll("different-worker", request_id="delivery-1") is None
+
+
+def test_expiry_instant_rejects_commit_and_fences_successor(tmp_path):
+    clock = Clock()
+    scheduler = Scheduler(
+        SQLiteLeaseStore(tmp_path / "boundary.sqlite"), lease_seconds=4, clock=clock
+    )
+    scheduler.submit("task", {})
+    expired = scheduler.acquire("worker-a")
+    assert expired is not None
+    clock.now = expired.expires_at
+    assert not scheduler.complete("task", "worker-a", expired.fence, "too late")
+    successor = scheduler.acquire("worker-b")
+    assert successor is not None and successor.fence == expired.fence + 1
+    assert not scheduler.complete("task", "worker-a", expired.fence, "stale")
+    assert scheduler.complete("task", "worker-b", successor.fence, "current")
 
 
 def test_run_identity_is_durable_across_recovery_and_completion(tmp_path):

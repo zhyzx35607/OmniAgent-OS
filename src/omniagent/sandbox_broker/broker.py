@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import json
 import os
+import resource
 import selectors
 import shutil
 import signal
+import stat
 import subprocess
 import threading
 import time
@@ -34,23 +36,50 @@ class ExecutionResult:
     stderr: str
     cancelled: bool = False
     limited: bool = False
+    termination: str = "exited"
+
+
+@dataclass(frozen=True)
+class BackendCapabilities:
+    backend: str
+    available: bool
+    cpu_limit: bool
+    memory_limit: bool
+    process_limit: bool
+    filesystem_isolation: bool
+    network_isolation: bool
+    detail: str
 
 
 class LocalBackend:
     """Bubblewrap-isolated runner with deterministic env and output/deadline bounds."""
+
+    @staticmethod
+    def capabilities() -> BackendCapabilities:
+        linux = os.name == "posix" and Path("/proc").is_dir()
+        bwrap = shutil.which("bwrap") if linux else None
+        return BackendCapabilities(
+            "linux-bubblewrap" if linux else "unix-rlimit", bool(bwrap or os.name == "posix"),
+            hasattr(resource, "RLIMIT_CPU"), hasattr(resource, "RLIMIT_AS"),
+            hasattr(resource, "RLIMIT_NPROC"), bool(bwrap), bool(bwrap),
+            "bubblewrap provides filesystem and network namespaces" if bwrap else
+            "bubblewrap unavailable; namespace isolation is unavailable",
+        )
 
     def execute(self, request: ExecutionRequest, *, cancelled: threading.Event | None = None
                 ) -> ExecutionResult:
         root = canonical_root(request.workspace)
         bwrap = shutil.which("bwrap")
         if bwrap is None:
-            return ExecutionResult(request.run_id, 127, "", "bubblewrap is required for isolation")
+            return ExecutionResult(request.run_id, 127, "", "bubblewrap is required for isolation",
+                                  termination="backend_unavailable")
         env = {"PATH": os.defpath, "LANG": "C", "LC_ALL": "C"}
         command = _bubblewrap_command(bwrap, root, request.command)
         try:
             process = subprocess.Popen(
                 command, cwd=root, env=env, stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True,
+                preexec_fn=_resource_limits(request),
             )
         except OSError as exc:
             return ExecutionResult(request.run_id, 127, "", str(exc))
@@ -61,6 +90,7 @@ class LocalBackend:
         output = {"stdout": bytearray(), "stderr": bytearray()}
         total = 0
         limited = False
+        termination = "exited"
         was_cancelled = False
         started = time.monotonic()
         termination_sent = False
@@ -72,6 +102,12 @@ class LocalBackend:
                         _terminate(process)
                     elif time.monotonic() - started >= request.limits.wall_seconds:
                         limited = termination_sent = True
+                        termination = "wall_timeout"
+                        _terminate(process)
+                    elif (request.limits.filesystem_bytes
+                          and _filesystem_usage(root) > request.limits.filesystem_bytes):
+                        limited = termination_sent = True
+                        termination = "filesystem_limit"
                         _terminate(process)
                 events = selector.select(0.02)
                 for key, _ in events:
@@ -85,6 +121,7 @@ class LocalBackend:
                     total += kept
                     if kept < len(block):
                         limited = True
+                        termination = "output_limit"
                         if not termination_sent:
                             termination_sent = True
                             _terminate(process)
@@ -93,10 +130,31 @@ class LocalBackend:
         finally:
             selector.close()
         process.wait()
+        if (not termination_sent and request.limits.filesystem_bytes
+                and _filesystem_usage(root) > request.limits.filesystem_bytes):
+            limited = True
+            termination = "filesystem_limit"
+        if process.returncode is not None and request.limits.cpu_seconds and process.returncode in (
+                -signal.SIGXCPU, 128 + signal.SIGXCPU):
+            limited = True
+            termination = "cpu_limit"
+        elif process.returncode is not None and process.returncode in (
+                -signal.SIGKILL, 128 + signal.SIGKILL):
+            # Linux reports SIGKILL for both RLIMIT_AS OOM and external kill; only
+            # classify it as memory exhaustion when a memory ceiling was requested.
+            if request.limits.memory_bytes:
+                limited = True
+                termination = "memory_limit"
+        if limited and termination == "exited" and process.returncode is not None:
+            if process.returncode in (-signal.SIGXCPU, 128 + signal.SIGXCPU):
+                termination = "cpu_limit"
+            elif process.returncode in (-signal.SIGKILL, 128 + signal.SIGKILL):
+                termination = "resource_limit"
         return ExecutionResult(
             request.run_id, process.returncode,
             bytes(output["stdout"]).decode("utf-8", "replace"),
             bytes(output["stderr"]).decode("utf-8", "replace"), was_cancelled, limited,
+            "cancelled" if was_cancelled else termination,
         )
 
 
@@ -112,6 +170,34 @@ def _terminate(process: subprocess.Popen[bytes]) -> None:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
+
+
+def _resource_limits(request: ExecutionRequest):
+    """Apply portable Unix rlimits in the child before executing any user code."""
+    def apply() -> None:
+        limits = request.limits
+        if limits.cpu_seconds:
+            resource.setrlimit(resource.RLIMIT_CPU, (limits.cpu_seconds, limits.cpu_seconds))
+        if limits.memory_bytes:
+            resource.setrlimit(resource.RLIMIT_AS, (limits.memory_bytes, limits.memory_bytes))
+        resource.setrlimit(resource.RLIMIT_NPROC, (limits.process_count, limits.process_count))
+    return apply
+
+
+def _filesystem_usage(root: Path) -> int:
+    """Count regular-file bytes in the workspace without following symlinks."""
+    total = 0
+    for directory, subdirectories, filenames in os.walk(root, followlinks=False):
+        subdirectories[:] = [name for name in subdirectories
+                             if not (Path(directory) / name).is_symlink()]
+        for name in filenames:
+            try:
+                info = (Path(directory) / name).stat(follow_symlinks=False)
+            except OSError:
+                continue
+            if stat.S_ISREG(info.st_mode):
+                total += info.st_size
+    return total
 
 
 def _bubblewrap_command(bwrap: str, root: Path, command: tuple[str, ...]) -> tuple[str, ...]:
@@ -146,6 +232,42 @@ class SandboxBroker:
         with self._lock:
             return tuple(self._records)
 
+    def resolve(self, request: ExecutionRequest) -> DecisionRecord:
+        """Return a deterministic policy decision without starting a process."""
+        try:
+            root = canonical_root(request.workspace)
+        except (OSError, ValueError):
+            return self._preview(request, DecisionKind.DENY, ReasonCode.PATH_ESCAPE,
+                                 "workspace is not an existing directory")
+        denied = self._authorize(request, root)
+        if denied:
+            return self._preview(request, *denied)
+        limits, ceiling = request.limits, self.policy.limits
+        if any((limits.wall_seconds > ceiling.wall_seconds,
+                limits.cpu_seconds > ceiling.cpu_seconds,
+                limits.memory_bytes > ceiling.memory_bytes,
+                limits.filesystem_bytes > ceiling.filesystem_bytes,
+                limits.output_bytes > ceiling.output_bytes,
+                limits.process_count > ceiling.process_count)):
+            return self._preview(request, DecisionKind.LIMIT, ReasonCode.RESOURCE_LIMIT,
+                                 "requested resource ceiling exceeds policy")
+        return self._preview(request, DecisionKind.ALLOW, ReasonCode.ALLOWED,
+                             "request resolves within policy")
+
+    def _preview(self, request: ExecutionRequest, kind: DecisionKind, reason: ReasonCode,
+                 detail: str) -> DecisionRecord:
+        return DecisionRecord(len(self.decisions), request.run_id, kind, reason, detail,
+                              {"command": list(request.command),
+                               "filesystem": [_stable_fs(item, request.workspace)
+                                              for item in request.filesystem],
+                               "network": list(request.network),
+                               "limits": {"wall_seconds": request.limits.wall_seconds,
+                                          "cpu_seconds": request.limits.cpu_seconds,
+                                          "memory_bytes": request.limits.memory_bytes,
+                                          "filesystem_bytes": request.limits.filesystem_bytes,
+                                          "output_bytes": request.limits.output_bytes,
+                                          "process_count": request.limits.process_count}})
+
     def execute(self, request: ExecutionRequest, *, cancellation: threading.Event | None = None
                 ) -> ExecutionResult:
         try:
@@ -165,6 +287,7 @@ class SandboxBroker:
         limits, ceiling = request.limits, self.policy.limits
         if (limits.wall_seconds > ceiling.wall_seconds or limits.cpu_seconds > ceiling.cpu_seconds
                 or limits.memory_bytes > ceiling.memory_bytes
+                or limits.filesystem_bytes > ceiling.filesystem_bytes
                 or limits.output_bytes > ceiling.output_bytes
                 or limits.process_count > ceiling.process_count):
             self._record(request, DecisionKind.LIMIT, ReasonCode.RESOURCE_LIMIT,
@@ -177,7 +300,14 @@ class SandboxBroker:
         if result.cancelled:
             self._record(request, DecisionKind.LIMIT, ReasonCode.CANCELLED, "execution cancelled")
         elif result.limited:
-            self._record(request, DecisionKind.LIMIT, ReasonCode.RESOURCE_LIMIT,
+            reason = {"wall_timeout": ReasonCode.WALL_TIMEOUT,
+                      "output_limit": ReasonCode.OUTPUT_LIMIT,
+                      "cpu_limit": ReasonCode.CPU_LIMIT,
+                      "memory_limit": ReasonCode.MEMORY_LIMIT,
+                      "filesystem_limit": ReasonCode.FILESYSTEM_LIMIT,
+                      "resource_limit": ReasonCode.RESOURCE_LIMIT}.get(
+                          result.termination, ReasonCode.RESOURCE_LIMIT)
+            self._record(request, DecisionKind.LIMIT, reason,
                          "execution resource limit reached")
         elif result.returncode == 127:
             self._record(request, DecisionKind.DENY, ReasonCode.BACKEND_FAILURE,
@@ -230,6 +360,7 @@ class SandboxBroker:
                                      "limits": {"wall_seconds": request.limits.wall_seconds,
                                                 "cpu_seconds": request.limits.cpu_seconds,
                                                 "memory_bytes": request.limits.memory_bytes,
+                                                "filesystem_bytes": request.limits.filesystem_bytes,
                                                 "output_bytes": request.limits.output_bytes,
                                                 "process_count": request.limits.process_count}})
             self._records.append(record)

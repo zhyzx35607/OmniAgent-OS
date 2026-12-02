@@ -15,6 +15,29 @@ class Lease:
     expires_at: float
     run_id: str | None = None
 
+    @property
+    def state(self) -> str:
+        """A lease record is active while represented by this value."""
+        return "active"
+
+
+@dataclass(frozen=True, slots=True)
+class Task:
+    task_id: str
+    payload: dict[str, Any]
+    submitted_at: float
+    run_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class Completion:
+    task_id: str
+    worker_id: str
+    fence: int
+    result: Any
+    completed_at: float
+    run_id: str
+
 
 def valid_id(value: str, name: str) -> str:
     if not isinstance(value, str) or not value.strip():
