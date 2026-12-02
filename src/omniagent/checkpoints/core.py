@@ -23,12 +23,23 @@ def _canonical(value: Any) -> bytes:
 
 
 @dataclass(frozen=True)
+class SideEffectCheckpoint:
+    """Durable disposition of externally visible work performed by a task."""
+
+    status: str = "none"
+    idempotency_key: str | None = None
+
+
+@dataclass(frozen=True)
 class TaskCheckpoint:
     task_id: str
     state: str
     fingerprint: str
     dependencies: tuple[str, ...]
     artifact_refs: tuple[str, ...] = ()
+    attempt: int = 0
+    max_attempts: int = 1
+    side_effect: SideEffectCheckpoint = SideEffectCheckpoint()
 
 
 @dataclass(frozen=True)
@@ -43,6 +54,7 @@ class Checkpoint:
     budget_counters: dict[str, int | float] | None = None
     tool_outcomes: dict[str, Any] | None = None
     replay_inputs: dict[str, Any] | None = None
+    causal_position: int | None = None
 
     def validate(self) -> None:
         if self.format_version != FORMAT_VERSION:
@@ -51,6 +63,10 @@ class Checkpoint:
             raise ValueError("checkpoint requires run_id, graph fingerprint, and tasks")
         if type(self.event_cursor) is not int or self.event_cursor < 0:
             raise ValueError("checkpoint event cursor must be a non-negative integer")
+        if self.causal_position is not None and (
+            type(self.causal_position) is not int or self.causal_position != self.event_cursor
+        ):
+            raise ValueError("causal position must match event cursor")
         if self.state is not None and not isinstance(self.state, dict):
             raise ValueError("checkpoint state must be an object")
         if self.tool_outcomes is not None and not isinstance(self.tool_outcomes, dict):
@@ -97,6 +113,15 @@ class Checkpoint:
                 raise ValueError(f"empty artifact reference for task {task.task_id}")
             if task.task_id in task.dependencies:
                 raise ValueError(f"task cannot depend on itself: {task.task_id}")
+            if (type(task.attempt) is not int or task.attempt < 0
+                    or type(task.max_attempts) is not int or task.max_attempts < 1
+                    or task.attempt > task.max_attempts):
+                raise ValueError(f"invalid retry status for task {task.task_id}")
+            if task.side_effect.status not in {"none", "pending", "committed", "ambiguous"}:
+                raise ValueError(f"invalid side-effect status for task {task.task_id}")
+            if (task.side_effect.idempotency_key is not None
+                    and not task.side_effect.idempotency_key):
+                raise ValueError(f"invalid side-effect key for task {task.task_id}")
 
     def to_dict(self) -> dict[str, Any]:
         self.validate()
@@ -111,6 +136,9 @@ class Checkpoint:
             "budget_counters": self.budget_counters,
             "tool_outcomes": self.tool_outcomes,
             "replay_inputs": self.replay_inputs,
+            "causal_position": (
+                self.event_cursor if self.causal_position is None else self.causal_position
+            ),
         }
 
     @classmethod
@@ -127,7 +155,41 @@ class Checkpoint:
             "state",
         }
         v2_required = required | {"pending_work", "budget_counters"}
-        if type(version) is int and version == 1 and set(data) == required:
+        latest_required = v2_required | {"tool_outcomes", "replay_inputs", "causal_position"}
+        task_legacy = {"task_id", "state", "fingerprint", "dependencies", "artifact_refs"}
+        legacy_source_version = type(version) is int and version < FORMAT_VERSION
+        if legacy_source_version:
+            data = dict(data)
+            if version == 1 and set(data) == required:
+                data.update(pending_work=[], budget_counters=None, tool_outcomes=None,
+                            replay_inputs=None, causal_position=data["event_cursor"])
+                data["format_version"] = FORMAT_VERSION
+            elif version == 2 and set(data) in (
+                v2_required,
+                v2_required | {"replay_inputs"},
+                v2_required | {"causal_position"},
+                v2_required | {"replay_inputs", "causal_position"},
+            ):
+                data.update(format_version=FORMAT_VERSION, tool_outcomes=None,
+                            replay_inputs=None, causal_position=data["event_cursor"])
+            elif version == 3 and set(data) == v2_required | {"tool_outcomes"}:
+                data.update(format_version=FORMAT_VERSION, replay_inputs=None,
+                            causal_position=data["event_cursor"])
+            else:
+                raise ValueError("invalid checkpoint document")
+        if isinstance(data, dict) and type(version) is int and version == FORMAT_VERSION:
+            if set(data) == latest_required - {"causal_position"}:
+                data = {**data, "causal_position": data.get("event_cursor", 0)}
+            if isinstance(data.get("tasks"), list):
+                converted = []
+                for item in data["tasks"]:
+                    if isinstance(item, dict) and set(item) == task_legacy:
+                        item = {**item, "attempt": 0, "max_attempts": 1,
+                                "side_effect": {"status": "none", "idempotency_key": None}}
+                    converted.append(item)
+                data = {**data, "tasks": converted}
+        if (not legacy_source_version and type(version) is int and version == 1
+                and set(data) == required):
             # Version 1 did not distinguish pending work, budgets, or tool outcomes.
             data = {
                 **data,
@@ -137,18 +199,30 @@ class Checkpoint:
             }
             data["tool_outcomes"] = None
             data["replay_inputs"] = None
-        elif type(version) is int and version == 2 and set(data) in (
+            data["causal_position"] = data["event_cursor"]
+        elif not legacy_source_version and type(version) is int and version == 2 and set(data) in (
             v2_required,
             v2_required | {"replay_inputs"},
         ):
             data = {**data, "format_version": FORMAT_VERSION, "tool_outcomes": None}
             data["replay_inputs"] = None
-        elif type(version) is int and version == 3 and set(data) == v2_required | {"tool_outcomes"}:
+            data["causal_position"] = data["event_cursor"]
+        elif (not legacy_source_version and type(version) is int and version == 3
+              and set(data) == v2_required | {"tool_outcomes"}):
             data = {**data, "format_version": FORMAT_VERSION, "replay_inputs": None}
-        elif (
+            data["causal_position"] = data["event_cursor"]
+        if legacy_source_version and isinstance(data, dict) and isinstance(data.get("tasks"), list):
+            normalized = []
+            for item in data["tasks"]:
+                if isinstance(item, dict) and set(item) == task_legacy:
+                    item = {**item, "attempt": 0, "max_attempts": 1,
+                            "side_effect": {"status": "none", "idempotency_key": None}}
+                normalized.append(item)
+            data = {**data, "tasks": normalized}
+        if not (legacy_source_version and isinstance(data, dict)) and (
             type(version) is not int
             or version != FORMAT_VERSION
-            or set(data) != v2_required | {"tool_outcomes", "replay_inputs"}
+            or set(data) != latest_required
         ):
             if type(version) is int and version > FORMAT_VERSION:
                 raise ValueError(f"unsupported checkpoint format version {version}")
@@ -176,6 +250,9 @@ class Checkpoint:
                 "fingerprint",
                 "dependencies",
                 "artifact_refs",
+                "attempt",
+                "max_attempts",
+                "side_effect",
             }:
                 raise ValueError("invalid checkpoint task")
             if (
@@ -186,6 +263,10 @@ class Checkpoint:
                 or not all(isinstance(value, str) for value in item["dependencies"])
                 or not isinstance(item["artifact_refs"], list)
                 or not all(isinstance(value, str) for value in item["artifact_refs"])
+                or type(item["attempt"]) is not int
+                or type(item["max_attempts"]) is not int
+                or not isinstance(item["side_effect"], dict)
+                or set(item["side_effect"]) != {"status", "idempotency_key"}
             ):
                 raise ValueError("invalid checkpoint task field types")
             tasks.append(
@@ -195,6 +276,9 @@ class Checkpoint:
                     item["fingerprint"],
                     tuple(item["dependencies"]),
                     tuple(item["artifact_refs"]),
+                    item["attempt"],
+                    item["max_attempts"],
+                    SideEffectCheckpoint(**item["side_effect"]),
                 )
             )
         result = cls(
@@ -208,7 +292,10 @@ class Checkpoint:
             data["budget_counters"],
             data["tool_outcomes"],
             data["replay_inputs"],
+            data["causal_position"],
         )
+        if result.causal_position == result.event_cursor:
+            result = cls(**{**result.__dict__, "causal_position": None})
         result.validate()
         return result
 
@@ -247,6 +334,7 @@ class RecoveryPlan:
     rerunnable: tuple[str, ...]
     blocked: tuple[str, ...]
     reasons: dict[str, str]
+    operator_required: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -254,6 +342,7 @@ class RecoveryPlan:
             "rerunnable": list(self.rerunnable),
             "blocked": list(self.blocked),
             "reasons": self.reasons,
+            "operator_required": list(self.operator_required),
         }
 
     @property
@@ -277,6 +366,7 @@ def plan_recovery(
     saved = {task.task_id: task for task in checkpoint.tasks}
     now = {task.task_id: task for task in current.tasks}
     blocked: dict[str, str] = {}
+    operator_required: set[str] = set()
     rerunnable: set[str] = set()
     reusable: set[str] = set()
     if checkpoint.run_id != current.run_id:
@@ -302,7 +392,13 @@ def plan_recovery(
             else:
                 reusable.add(task_id)
         else:
-            rerunnable.add(task_id)
+            if old.side_effect.status == "committed":
+                reusable.add(task_id)
+            elif old.side_effect.status in {"pending", "ambiguous"}:
+                operator_required.add(task_id)
+                blocked[task_id] = "side_effect_requires_operator"
+            else:
+                rerunnable.add(task_id)
     if available_artifacts is not None:
         for task_id, task in saved.items():
             if (
@@ -333,7 +429,8 @@ def plan_recovery(
         },
     }
     return RecoveryPlan(
-        tuple(sorted(reusable)), tuple(sorted(rerunnable)), tuple(sorted(blocked)), reasons
+        tuple(sorted(reusable)), tuple(sorted(rerunnable)), tuple(sorted(blocked)), reasons,
+        tuple(sorted(operator_required))
     )
 
 

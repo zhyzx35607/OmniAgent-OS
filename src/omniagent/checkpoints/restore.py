@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from ..artifact_store import ArtifactRef, FileArtifactStore
 from ..orchestration import OrchestrationPlan
 from ..trace import EventLedger
 from .core import (
@@ -28,8 +29,9 @@ class RestoreResult:
 class RestoreCoordinator:
     """Loads only compatible checkpoints and applies post-cursor committed events."""
 
-    def __init__(self, store: CheckpointStore, ledger: EventLedger):
-        self.store, self.ledger = store, ledger
+    def __init__(self, store: CheckpointStore, ledger: EventLedger,
+                 artifact_store: FileArtifactStore | None = None):
+        self.store, self.ledger, self.artifact_store = store, ledger, artifact_store
 
     def restore(self, digest: str, plan: OrchestrationPlan) -> RestoreResult:
         checkpoint = self.store.get(digest)
@@ -37,6 +39,8 @@ class RestoreCoordinator:
             raise ValueError("checkpoint run identity mismatch")
         if checkpoint.graph_fingerprint != graph_fingerprint(plan):
             raise ValueError("checkpoint plan fingerprint mismatch")
+        if checkpoint.causal_position not in (None, checkpoint.event_cursor):
+            raise ValueError("checkpoint causal position mismatch")
         events = self.ledger.events(plan.run_id)
         if checkpoint.event_cursor and not any(
             event.sequence == checkpoint.event_cursor for event in events
@@ -107,17 +111,37 @@ class RestoreCoordinator:
         committed = set(states.get("committed_tasks", [])) | committed_after_cursor
         states["committed_tasks"] = sorted(committed)
         available = set(states.get("artifact_refs", []))
+        if self.artifact_store is not None:
+            for task in checkpoint.tasks:
+                for raw_reference in task.artifact_refs:
+                    if raw_reference.startswith("sha256:"):
+                        if raw_reference.startswith("sha256:") and len(raw_reference) == 71:
+                            self.artifact_store.verify(raw_reference)
+                        else:
+                            reference = ArtifactRef.from_dict(raw_reference)
+                            list(self.artifact_store.open(reference))
+                        available.add(raw_reference)
         recovery = plan_recovery(checkpoint, plan, available_artifacts=available)
         committed_outputs = states.get("outputs", {})
         reusable_with_output = set(recovery.reusable) & set(committed_outputs)
         missing_output = set(recovery.reusable) - reusable_with_output
         rerunnable_set = set(recovery.rerunnable) | missing_output
         rerunnable = tuple(task for task in sorted(rerunnable_set) if task not in committed)
+        operator_required = set(recovery.operator_required)
+        blocked = set(recovery.blocked)
+        for task_id in committed:
+            if task_id in tasks and task_id not in committed_outputs:
+                operator_required.add(task_id)
+                blocked.add(task_id)
+        reasons = dict(recovery.reasons)
+        reasons.update({task_id: "committed_event_missing_output"
+                        for task_id in operator_required if task_id not in recovery.reasons})
         recovery = RecoveryPlan(
             tuple(sorted(reusable_with_output | committed)),
-            rerunnable,
-            recovery.blocked,
-            recovery.reasons,
+            tuple(task for task in rerunnable if task not in operator_required),
+            tuple(sorted(blocked)),
+            reasons,
+            tuple(sorted(operator_required)),
         )
         return RestoreResult(
             recovery,
@@ -149,6 +173,7 @@ class RestoreCoordinator:
             budget_counters,
             tool_outcomes,
             replay_inputs,
+            max((event.sequence for event in events), default=0),
         )
         return self.store.put(checkpoint)
 
