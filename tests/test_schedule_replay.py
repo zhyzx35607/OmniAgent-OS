@@ -62,3 +62,28 @@ def test_resource_contention_keeps_capacity_invariant() -> None:
     assert all(state["used"] <= state["capacity"] for state in result.resources.values())
     assert result.resources["cpu"] == {"capacity": 1, "used": 1}
     assert result.task_states == {"alpha": "complete", "beta": "complete", "gamma": "running"}
+
+
+def test_rejects_malformed_dependencies_and_explicit_ineligible_dispatch() -> None:
+    prefix = [
+        json.dumps(
+            {"version": 1, "sequence": 0, "type": "resource", "resource": "cpu", "capacity": 1}
+        ),
+        json.dumps(
+            {"version": 1, "sequence": 1, "type": "task", "task_id": "a", "resources": {"cpu": 1}}
+        ),
+    ]
+    bad_dependency = {
+        "version": 1,
+        "sequence": 2,
+        "type": "task",
+        "task_id": "b",
+        "resources": {"cpu": 1},
+        "dependencies": ["unknown"],
+    }
+    with pytest.raises(ValueError, match="previously declared"):
+        replay_lines([*prefix, json.dumps(bad_dependency)])
+
+    dispatch = {"version": 1, "sequence": 2, "type": "dispatch", "task_id": "missing"}
+    with pytest.raises(ValueError, match="ineligible"):
+        replay_lines([*prefix, json.dumps(dispatch)])

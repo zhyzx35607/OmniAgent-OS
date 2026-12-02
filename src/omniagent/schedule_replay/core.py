@@ -47,6 +47,8 @@ class ReplayResult:
 
 
 def _parse(lines: list[str], config: EventStreamConfig) -> list[dict[str, Any]]:
+    if not isinstance(lines, list) or any(not isinstance(line, str) for line in lines):
+        raise ValueError("event stream must be a list of JSONL strings")
     if len(lines) > config.max_events:
         raise ValueError("event limit exceeded")
     events: list[dict[str, Any]] = []
@@ -63,6 +65,15 @@ def _parse(lines: list[str], config: EventStreamConfig) -> list[dict[str, Any]]:
                 raise ValueError("event sequence must be contiguous from zero")
             if not isinstance(event.get("type"), str):
                 raise ValueError("event type must be a string")
+            if event["type"] not in {
+                "resource",
+                "task",
+                "ready",
+                "dispatch",
+                "complete",
+                "release",
+            }:
+                raise ValueError(f"unknown event type: {event['type']}")
             events.append(event)
         except (json.JSONDecodeError, TypeError) as error:
             raise ValueError(f"invalid event on line {number}") from error
@@ -81,8 +92,6 @@ def replay_lines(
     used: dict[str, int] = {}
     tasks: dict[str, dict[str, Any]] = {}
     decisions: list[dict[str, Any]] = []
-    recorded = [event for event in events if event["type"] == "dispatch"]
-    record_index = 0
 
     def eligible_ids() -> list[str]:
         result = []
@@ -97,14 +106,22 @@ def replay_lines(
                 result.append(task_id)
         return sorted(result)
 
-    def dispatch() -> None:
-        nonlocal record_index
+    def dispatch(expected: dict[str, Any] | None = None) -> None:
         eligible = eligible_ids()
-        if not eligible:
+        if not eligible and expected is None:
             return
-        chosen = policy.choose(eligible)
-        if chosen not in eligible:
+        chosen = policy.choose(eligible) if eligible else None
+        if chosen is not None and chosen not in eligible:
             raise ValueError("scheduler policy selected an ineligible task")
+        if expected is not None:
+            recorded_id = expected.get("task_id")
+            if not isinstance(recorded_id, str) or not recorded_id:
+                raise ValueError("dispatch event requires a task_id")
+            if recorded_id not in eligible:
+                raise ValueError("dispatch event selected an ineligible task")
+            chosen = recorded_id
+        if chosen is None:
+            return
         resources = tasks[chosen]["resources"]
         for name, amount in resources.items():
             used[name] = used.get(name, 0) + amount
@@ -115,12 +132,14 @@ def replay_lines(
             "resources": {key: used.get(key, 0) for key in sorted(capacities)},
         }
         decisions.append(decision)
-        if record_index < len(recorded):
-            expected = recorded[record_index]
-            if expected.get("task_id") != chosen:
-                decision["expected_task_id"] = expected.get("task_id")
-                decision["divergence_index"] = record_index
-            record_index += 1
+
+    def mark_ready() -> None:
+        for candidate in tasks.values():
+            if candidate["state"] == "blocked" and all(
+                dep in tasks and tasks[dep]["state"] == "complete"
+                for dep in candidate["dependencies"]
+            ):
+                candidate["state"] = "ready"
 
     for event in events:
         kind = event["type"]
@@ -144,13 +163,21 @@ def replay_lines(
                 for name, amount in needs.items()
             ):
                 raise ValueError("task resources must reference declared capacities")
+            dependencies = event.get("dependencies", [])
+            if (
+                not isinstance(dependencies, list)
+                or any(not isinstance(dep, str) or not dep for dep in dependencies)
+                or len(set(dependencies)) != len(dependencies)
+                or task_id in dependencies
+            ):
+                raise ValueError("dependencies must be unique task identifiers")
+            if any(dep not in tasks for dep in dependencies):
+                raise ValueError("dependencies must reference previously declared tasks")
             tasks[task_id] = {
                 "state": "blocked",
                 "resources": dict(needs),
-                "dependencies": event.get("dependencies", []),
+                "dependencies": dependencies,
             }
-            if not isinstance(tasks[task_id]["dependencies"], list):
-                raise ValueError("dependencies must be an array")
             if not tasks[task_id]["dependencies"]:
                 tasks[task_id]["state"] = "ready"
                 dispatch()
@@ -164,7 +191,7 @@ def replay_lines(
             tasks[task_id]["state"] = "ready"
             dispatch()
         elif kind == "dispatch":
-            continue
+            dispatch(event)
         elif kind in ("complete", "release"):
             task_id = event.get("task_id")
             if task_id not in tasks or tasks[task_id]["state"] != "running":
@@ -173,12 +200,7 @@ def replay_lines(
                 used[name] -= amount
             tasks[task_id]["state"] = "complete" if kind == "complete" else "released"
             if kind == "complete":
-                for candidate in tasks.values():
-                    if candidate["state"] == "blocked" and all(
-                        dep in tasks and tasks[dep]["state"] == "complete"
-                        for dep in candidate["dependencies"]
-                    ):
-                        candidate["state"] = "ready"
+                mark_ready()
             dispatch()
         else:
             raise ValueError(f"unknown event type: {kind}")
