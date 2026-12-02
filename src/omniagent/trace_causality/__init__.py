@@ -1,6 +1,5 @@
-"""Causal reconstruction for distributed OmniAgent runs."""
+"""Bounded causal reconstruction for distributed agent execution traces."""
 
-from .engine import reconstruct
-from .model import Diagnostic, Reconstruction, TaskTiming, TraceEvent
+from .core import Diagnostic, Event, Reconstruction, reconstruct
 
-__all__ = ["Diagnostic", "Reconstruction", "TaskTiming", "TraceEvent", "reconstruct"]
+__all__ = ["Diagnostic", "Event", "Reconstruction", "reconstruct"]
