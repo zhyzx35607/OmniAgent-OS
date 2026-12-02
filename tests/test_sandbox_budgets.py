@@ -50,6 +50,12 @@ def test_wall_and_worker_reported_cpu_and_memory_have_stable_reasons():
     assert caught.value.reason is TerminationReason.MEMORY_LIMIT
 
 
+def test_zero_wall_limit_is_unbounded():
+    tool = policy(wall_time_ms=0).for_tool("unbounded-wall")
+    result = execute_tool(tool, lambda write: "complete")
+    assert result.value == "complete"
+
+
 def test_cpu_is_enforced_at_execution_boundary():
     tool = policy(cpu_time_ms=1, wall_time_ms=3000).for_tool("cpu-bound")
     with pytest.raises(BudgetExhausted) as caught:

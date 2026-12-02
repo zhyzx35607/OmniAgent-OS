@@ -148,7 +148,7 @@ def execute_tool[T](
             fail(TerminationReason.CPU_LIMIT)
         if current["memory_bytes"] > limit.memory_bytes:
             fail(TerminationReason.MEMORY_LIMIT)
-        if check_wall and current["wall_time_ms"] >= limit.wall_time_ms:
+        if check_wall and limit.wall_time_ms and current["wall_time_ms"] >= limit.wall_time_ms:
             fail(TerminationReason.WALL_LIMIT)
 
     def write(chunk: bytes) -> None:
