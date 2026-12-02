@@ -10,5 +10,12 @@ from .broker import (
     StagedWrite,
 )
 
-__all__ = ["AuditEvent", "Capability", "FilesystemBroker", "FilesystemError",
-           "Operation", "RunGrant", "StagedWrite"]
+__all__ = [
+    "AuditEvent",
+    "Capability",
+    "FilesystemBroker",
+    "FilesystemError",
+    "Operation",
+    "RunGrant",
+    "StagedWrite",
+]
