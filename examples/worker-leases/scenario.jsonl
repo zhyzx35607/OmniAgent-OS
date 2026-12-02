@@ -1,2 +1,8 @@
-{"type":"scenario","seed":2026}
-{"type":"stale_commit","accepted":false,"worker_id":"worker-a","fence":1}
+{"action":"submit","task_id":"task-1","payload":{"value":7}}
+{"action":"acquire","worker_id":"worker-a"}
+{"action":"renew","task_id":"task-1","worker_id":"worker-a","fence":1}
+{"action":"advance","seconds":10}
+{"action":"acquire","worker_id":"worker-b"}
+{"action":"complete","task_id":"task-1","worker_id":"worker-a","fence":1,"result":"stale"}
+{"action":"complete","task_id":"task-1","worker_id":"worker-b","fence":2,"result":"current"}
+{"action":"complete","task_id":"task-1","worker_id":"worker-b","fence":2,"result":"current"}

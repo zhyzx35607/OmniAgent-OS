@@ -1,4 +1,7 @@
 import json
+import os
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 
 from omniagent.worker_leases import EventLog, Scheduler, SQLiteLeaseStore
@@ -138,6 +141,24 @@ def test_run_identity_is_durable_across_recovery_and_completion(tmp_path):
     assert second and second.fence == first.fence + 1 and second.run_id == "run-42"
     assert recovered.complete("task", "worker-b", second.fence, {"ok": True})
     assert recovered.state["completions"]["task"]["run_id"] == "run-42"
+
+
+def test_bounded_jsonl_cli_is_deterministic_and_replay_verified():
+    fixture = "examples/worker-leases/scenario.jsonl"
+    command = [sys.executable, "-m", "omniagent.worker_leases.scenario", "--seed", "2026", fixture]
+    environment = {**os.environ, "PYTHONPATH": "src"}
+    first = subprocess.check_output(command, env=environment)
+    second = subprocess.check_output(command, env=environment)
+    assert first == second
+    rows = [json.loads(line) for line in first.splitlines()]
+    assert next(row for row in rows if row["type"] == "replay")["valid"]
+    stale = next(
+        row
+        for row in rows
+        if row.get("worker_id") == "worker-a" and row["action"] == "complete"
+    )
+    assert stale["accepted"] is False
+    assert rows[-1]["owner"] == "worker-b"
 
 
 def test_reconciliation_and_revocation_fence_old_owner(tmp_path):
