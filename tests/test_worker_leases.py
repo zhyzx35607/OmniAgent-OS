@@ -5,7 +5,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 from omniagent.worker_leases import EventLog, Scheduler, SQLiteLeaseStore
-from omniagent.worker_leases.scenario import render_jsonl
+from omniagent.worker_leases.scenario import read_scenario, render_jsonl
 
 
 class Clock:
@@ -82,15 +82,34 @@ def test_replay_rejects_stale_completion_event(tmp_path):
         raise AssertionError("replay accepted a completion from an obsolete fencing token")
 
 
-def test_fault_scenario_output_is_byte_deterministic():
-    first = render_jsonl(2026)
-    assert first == render_jsonl(2026)
+def test_bounded_jsonl_scenario_replays_deterministically(tmp_path):
+    fixture = "examples/worker-leases/scenario.jsonl"
+    actions = read_scenario(fixture)
+    first = render_jsonl(actions)
+    assert first == render_jsonl(read_scenario(fixture))
     rows = [json.loads(line) for line in first.splitlines()]
     assert all(row["version"] == 1 for row in rows)
-    assert next(row for row in rows if row["type"] == "renewal_race")["rejected"]
-    assert next(row for row in rows if row["type"] == "stale_commit")["rejected"]
-    assert rows[-1]["owner"] == "worker-b"
-    assert all(row["version"] == 1 for row in rows)
+    assert next(row for row in rows if row.get("op") == "complete" and row.get("rejected"))[
+        "rejected"
+    ] == "stale_fencing_token"
+    assert next(row for row in rows if row["type"] == "replay")["successful"]
+    assert {row["kind"] for row in rows if row["type"] == "lease_event"} >= {
+        "lease.assigned",
+        "lease.expired",
+        "task.completed",
+    }
+    assert rows[-1]["tasks"]["task-1"]["owner"] == "worker-b"
+
+
+def test_scenario_input_limits_are_enforced(tmp_path):
+    path = tmp_path / "oversized.jsonl"
+    path.write_text('{"op":"submit","task_id":"one"}\n', encoding="utf-8")
+    try:
+        read_scenario(path, max_bytes=4)
+    except ValueError as error:
+        assert "maximum input size" in str(error)
+    else:
+        raise AssertionError("scenario input limit was not enforced")
 
 
 def test_sqlite_atomic_claims_and_bounded_renewal(tmp_path):
@@ -145,20 +164,20 @@ def test_run_identity_is_durable_across_recovery_and_completion(tmp_path):
 
 def test_bounded_jsonl_cli_is_deterministic_and_replay_verified():
     fixture = "examples/worker-leases/scenario.jsonl"
-    command = [sys.executable, "-m", "omniagent.worker_leases.scenario", "--seed", "2026", fixture]
+    command = [sys.executable, "-m", "omniagent.worker_leases.scenario", fixture]
     environment = {**os.environ, "PYTHONPATH": "src"}
     first = subprocess.check_output(command, env=environment)
     second = subprocess.check_output(command, env=environment)
     assert first == second
     rows = [json.loads(line) for line in first.splitlines()]
-    assert next(row for row in rows if row["type"] == "replay")["valid"]
+    assert next(row for row in rows if row["type"] == "replay")["successful"]
     stale = next(
         row
         for row in rows
-        if row.get("worker_id") == "worker-a" and row["action"] == "complete"
+        if row.get("op") == "complete" and row.get("rejected") == "stale_fencing_token"
     )
     assert stale["accepted"] is False
-    assert rows[-1]["owner"] == "worker-b"
+    assert rows[-1]["tasks"]["task-1"]["owner"] == "worker-b"
 
 
 def test_reconciliation_and_revocation_fence_old_owner(tmp_path):

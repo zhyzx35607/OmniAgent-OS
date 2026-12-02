@@ -1,4 +1,4 @@
-"""Deterministic fault scenario for exercising lease fencing and recovery."""
+"""Run bounded JSONL worker lease scenarios and emit deterministic audit JSONL."""
 
 from __future__ import annotations
 
@@ -14,253 +14,172 @@ from .core import Scheduler
 from .model import Lease
 from .store import EventLog
 
-MAX_INPUT_BYTES = 1_000_000
-MAX_LINES = 2_000
+MAX_INPUT_BYTES = 1_048_576
+MAX_ACTIONS = 1_000
 
 
 class _Clock:
-    def __init__(self) -> None:
-        self.now = 100.0
+    def __init__(self, now: float):
+        self.now = now
 
     def __call__(self) -> float:
         return self.now
 
 
-def run_scenario(seed: int = 7) -> list[dict[str, Any]]:
-    """Run pauses, duplicate delivery, stale commit, and recovery with logical time.
+def read_scenario(source: str | Path, *, max_bytes: int = MAX_INPUT_BYTES,
+                  max_actions: int = MAX_ACTIONS) -> list[dict[str, Any]]:
+    """Read JSONL actions with strict byte, line, and record bounds."""
+    if max_bytes < 1 or max_actions < 1:
+        raise ValueError("scenario limits must be positive")
+    if str(source) == "-":
+        raw = sys.stdin.buffer.read(max_bytes + 1)
+    else:
+        with Path(source).open("rb") as stream:
+            raw = stream.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise ValueError("scenario exceeds maximum input size")
+    actions: list[dict[str, Any]] = []
+    for line_number, line in enumerate(raw.splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            action = json.loads(line)
+        except (UnicodeDecodeError, json.JSONDecodeError) as error:
+            raise ValueError(f"invalid scenario JSON on line {line_number}") from error
+        if not isinstance(action, dict) or not isinstance(action.get("op"), str):
+            raise ValueError(f"scenario line {line_number} must be an action object")
+        actions.append(action)
+        if len(actions) > max_actions:
+            raise ValueError("scenario exceeds maximum action count")
+    return actions
 
-    The seed is included in every output stream as scenario metadata. Scheduling
-    itself is deliberately fixed so a given seed always yields byte-identical JSONL.
-    """
-    if isinstance(seed, bool) or not isinstance(seed, int):
-        raise ValueError("seed must be an integer")
-    clock = _Clock()
-    output: list[dict[str, Any]] = [{"version": 1, "type": "scenario", "seed": seed}]
+
+def run_scenario(actions: list[dict[str, Any]], *, start: float = 100.0,
+                 lease_seconds: float = 5.0) -> list[dict[str, Any]]:
+    if len(actions) > MAX_ACTIONS:
+        raise ValueError("scenario exceeds maximum action count")
+    clock = _Clock(start)
+    output: list[dict[str, Any]] = []
+    leases: dict[str, Lease] = {}
     with tempfile.TemporaryDirectory(prefix="omniagent-lease-") as directory:
         path = Path(directory) / "events.jsonl"
-        log = EventLog(path)
-        scheduler = Scheduler(log, lease_seconds=5.0, clock=clock)
-        scheduler.submit("task-1", {"operation": "add", "value": 4, "add": 3})
+        scheduler = Scheduler(EventLog(path), lease_seconds=lease_seconds, clock=clock)
+        event_offset = 0
+        for index, action in enumerate(actions, 1):
+            op = action["op"]
+            try:
+                if op == "submit":
+                    task = scheduler.submit(action["task_id"], action.get("payload", {}),
+                                            action.get("run_id", "default"))
+                    result: Any = {"accepted": True, "task_id": task.task_id}
+                elif op == "advance":
+                    seconds = action["seconds"]
+                    if (
+                        isinstance(seconds, bool)
+                        or not isinstance(seconds, (int, float))
+                        or not math.isfinite(seconds)
+                        or seconds < 0
+                    ):
+                        raise ValueError("advance seconds must be non-negative")
+                    clock.now += seconds
+                    result = {"at": clock.now}
+                elif op == "acquire":
+                    lease = scheduler.acquire(action["worker_id"])
+                    if lease is not None and "as" in action:
+                        leases[action["as"]] = lease
+                    result = _lease_result(lease)
+                elif op in {"renew", "revoke", "complete"}:
+                    lease = _lease(action, leases)
+                    if op == "renew":
+                        renewed = scheduler.renew(lease.task_id, lease.worker_id, lease.fence)
+                        if renewed is not None and "as" in action:
+                            leases[action["as"]] = renewed
+                        result = _lease_result(renewed)
+                    elif op == "revoke":
+                        result = {"accepted": scheduler.revoke(
+                            lease.task_id, lease.worker_id, lease.fence)}
+                    else:
+                        accepted = scheduler.complete(
+                            lease.task_id, lease.worker_id, lease.fence, action.get("result"))
+                        result = {"accepted": accepted}
+                        if not accepted:
+                            current = scheduler.state["leases"].get(lease.task_id)
+                            if current is None or current["fence"] != lease.fence:
+                                result["rejected"] = "stale_fencing_token"
+                elif op == "reconcile":
+                    result = scheduler.reconcile()
+                else:
+                    raise ValueError(f"unsupported scenario operation: {op}")
+            except (KeyError, TypeError) as error:
+                raise ValueError(f"invalid {op!r} action on line {index}") from error
+            output.append({"type": "action", "index": index, "op": op, **result})
+            with path.open(encoding="utf-8") as event_stream:
+                event_stream.seek(event_offset)
+                for line in event_stream:
+                    event = json.loads(line)
+                    output.append({"type": "lease_event", **event})
+                event_offset = event_stream.tell()
 
-        first = scheduler.poll("worker-a")
-        if first is None:
-            raise RuntimeError("initial claim unexpectedly failed")
-        output.append(
-            _transition("claimed", first.task_id, first.worker_id, first.fence, first.expires_at)
-        )
-
-        # A duplicate delivery while a lease is live must not create a second owner.
-        duplicate = scheduler.poll("worker-duplicate")
-        output.append(
-            {"type": "duplicate_claim", "accepted": duplicate is not None, "owner": first.worker_id}
-        )
-
-        # Worker A pauses beyond expiry. Worker B recovers the task with a higher fence.
-        clock.now = first.expires_at
-        renewal_won_race = scheduler.renew(first.task_id, first.worker_id, first.fence)
-        output.append(
-            {
-                "type": "renewal_race",
-                "worker_id": first.worker_id,
-                "fence": first.fence,
-                "accepted": renewal_won_race is not None,
-                "rejected": renewal_won_race is None,
-                "at": clock.now,
+        replayed = EventLog(path).replay()
+        current = scheduler.state
+        if current != replayed:
+            raise RuntimeError("lease event log replay diverged from live state")
+        owners = {}
+        for task_id, task in sorted(replayed["tasks"].items()):
+            lease = replayed["leases"].get(task_id)
+            completion = replayed["completions"].get(task_id)
+            owner = completion["worker_id"] if completion else None
+            fence = completion["fence"] if completion else None
+            if lease:
+                owner, fence = lease["worker_id"], lease["fence"]
+            owners[task_id] = {
+                "status": task["status"],
+                "owner": owner,
+                "fence": fence,
             }
-        )
-        output.append(
-            {
-                "type": "lease_transition",
-                "transition": "expired",
-                "task_id": first.task_id,
-                "worker_id": first.worker_id,
-                "fence": first.fence,
-                "at": clock.now,
-            }
-        )
-        recovered_log = EventLog(path)
-        recovered = Scheduler(recovered_log, lease_seconds=5.0, clock=clock)
-        output.append({"type": "recovery", **recovered.reconcile()})
-        second = recovered.poll("worker-b")
-        if second is None:
-            raise RuntimeError("recovery claim unexpectedly failed")
-        output.append(
-            _transition(
-                "recovered", second.task_id, second.worker_id, second.fence, second.expires_at
-            )
-        )
-
-        # The paused worker returns late. Its old token must fail the conditional commit.
-        clock.now = second.expires_at - 1
-        stale_accepted = recovered.complete("task-1", first.worker_id, first.fence, {"value": 7})
-        output.append(
-            {
-                "type": "stale_commit",
-                "worker_id": first.worker_id,
-                "fence": first.fence,
-                "accepted": stale_accepted,
-                "rejected": not stale_accepted,
-            }
-        )
-
-        accepted = recovered.complete("task-1", second.worker_id, second.fence, {"value": 7})
-        duplicate_commit = recovered.complete(
-            "task-1", second.worker_id, second.fence, {"value": 7}
-        )
-        output.append(
-            {
-                "type": "commit",
-                "worker_id": second.worker_id,
-                "fence": second.fence,
-                "accepted": accepted,
-                "duplicate_idempotent": duplicate_commit,
-            }
-        )
-        state = recovered.state
-        completion = state["completions"].get("task-1")
-        output.append(
-            {
-                "type": "final",
-                "task_id": "task-1",
-                "status": state["tasks"]["task-1"]["status"],
-                "owner": completion["worker_id"] if completion else None,
-                "fence": completion["fence"] if completion else None,
-                "result": completion["result"] if completion else None,
-            }
-        )
+        output.append({"type": "replay", "successful": True, "event_count": replayed["sequence"]})
+        output.append({"type": "final", "tasks": owners})
     return output
 
 
-def _transition(
-    kind: str, task_id: str, worker_id: str, fence: int, expires_at: float
-) -> dict[str, Any]:
-    return {
-        "type": "lease_transition",
-        "transition": kind,
-        "task_id": task_id,
-        "worker_id": worker_id,
-        "fence": fence,
-        "expires_at": expires_at,
-    }
-
-
-def render_jsonl(seed: int = 7) -> str:
-    """Return canonical JSONL suitable for replay comparisons and CLI output."""
-    return "".join(
-        json.dumps(
-            {"version": 1, **record}, sort_keys=True, separators=(",", ":"), allow_nan=False
-        )
-        + "\n"
-        for record in run_scenario(seed)
-    )
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--seed", type=int, default=7)
-    parser.add_argument("input", nargs="?", default=None, help="bounded JSONL actions (or stdin)")
-    args = parser.parse_args()
-    if args.input is None:
-        print(render_jsonl(args.seed), end="")
-        return
-    if args.input == "-":
-        raw = sys.stdin.buffer.read(MAX_INPUT_BYTES + 1)
-    else:
-        with Path(args.input).open("rb") as stream:
-            raw = stream.read(MAX_INPUT_BYTES + 1)
-    if len(raw) > MAX_INPUT_BYTES:
-        parser.error("input exceeds 1 MB")
+def _lease(action: dict[str, Any], leases: dict[str, Lease]) -> Lease:
+    name = action["lease"]
     try:
-        lines = raw.splitlines()
-        if len(lines) > MAX_LINES:
-            raise ValueError("input exceeds 2000 JSONL rows")
-        records = [json.loads(line) for line in lines if line.strip()]
-        if any(not isinstance(record, dict) for record in records):
-            raise ValueError("each JSONL row must be an object")
-        print(render_actions(records, args.seed), end="")
-    except (ValueError, KeyError, json.JSONDecodeError) as error:
-        parser.error(str(error))
+        return leases[name]
+    except KeyError as error:
+        raise ValueError(f"unknown lease reference: {name}") from error
 
 
-def render_actions(records: list[dict[str, Any]], seed: int = 0) -> str:
-    """Execute bounded logical-time actions and include a replay-verified final state."""
-    if len(records) > MAX_LINES:
-        raise ValueError("input exceeds 2000 JSONL rows")
-    now = 0.0
-    output: list[dict[str, Any]] = [{"version": 1, "type": "scenario", "seed": seed}]
-    with tempfile.TemporaryDirectory(prefix="omniagent-lease-") as directory:
-        path = Path(directory) / "events.jsonl"
-        scheduler = Scheduler(EventLog(path), lease_seconds=5.0, clock=lambda: now)
-        for record in records:
-            action = record.get("action")
-            if action == "advance":
-                delta = record.get("seconds")
-                if (
-                    isinstance(delta, bool)
-                    or not isinstance(delta, (int, float))
-                    or not math.isfinite(delta)
-                    or delta < 0
-                ):
-                    raise ValueError("advance seconds must be a non-negative finite number")
-                now += delta
-                result: Any = scheduler.reconcile()
-            elif action == "submit":
-                result = scheduler.submit(record["task_id"], record.get("payload", {}))
-            elif action == "acquire":
-                result = scheduler.acquire(record["worker_id"])
-            elif action == "renew":
-                result = scheduler.renew(record["task_id"], record["worker_id"], record["fence"])
-            elif action == "revoke":
-                result = scheduler.revoke(record["task_id"], record["worker_id"], record["fence"])
-            elif action == "complete":
-                result = scheduler.complete(
-                    record["task_id"], record["worker_id"], record["fence"], record.get("result")
-                )
-            else:
-                raise ValueError(f"unknown action {action!r}")
-            row: dict[str, Any] = {
-                "version": 1,
-                "type": "transition",
-                "action": action,
-                "accepted": result is not None and result is not False,
-            }
-            if isinstance(result, Lease):
-                row.update(
-                    task_id=result.task_id,
-                    worker_id=result.worker_id,
-                    fence=result.fence,
-                    expires_at=result.expires_at,
-                )
-            else:
-                for key in ("task_id", "worker_id", "fence"):
-                    if key in record:
-                        row[key] = record[key]
-            output.append(row)
-        state = EventLog(path).replay()
-        output.append(
-            {"version": 1, "type": "replay", "valid": True, "events": state["sequence"]}
-        )
-        for task_id, task in sorted(state["tasks"].items()):
-            lease = state["leases"].get(task_id)
-            completion = state["completions"].get(task_id)
-            owner = lease["worker_id"] if lease else None
-            if completion:
-                owner = completion["worker_id"]
-            output.append(
-                {
-                    "version": 1,
-                    "type": "final",
-                    "task_id": task_id,
-                    "status": task["status"],
-                    "owner": owner,
-                    "fence": state["fences"].get(task_id, 0),
-                }
-            )
-    return "".join(
-        json.dumps(row, sort_keys=True, separators=(",", ":"), allow_nan=False) + "\n"
-        for row in output
+def _lease_result(lease: Lease | None) -> dict[str, Any]:
+    if lease is None:
+        return {"accepted": False}
+    return {"accepted": True, "task_id": lease.task_id, "worker_id": lease.worker_id,
+            "fence": lease.fence, "expires_at": lease.expires_at}
+
+
+def render_jsonl(actions: list[dict[str, Any]]) -> str:
+    return "".join(json.dumps({"version": 1, **row}, sort_keys=True,
+                               separators=(",", ":"), allow_nan=False) + "\n"
+                   for row in run_scenario(actions))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("scenario", nargs="?", default="-", help="JSONL actions; stdin by default")
+    parser.add_argument("--max-bytes", type=int, default=MAX_INPUT_BYTES)
+    parser.add_argument("--max-actions", type=int, default=MAX_ACTIONS)
+    args = parser.parse_args(argv)
+    actions = read_scenario(
+        args.scenario, max_bytes=args.max_bytes, max_actions=args.max_actions
     )
+    for row in run_scenario(actions):
+        print(
+            json.dumps(
+                {"version": 1, **row}, sort_keys=True, separators=(",", ":"), allow_nan=False
+            )
+        )
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
