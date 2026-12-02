@@ -13,12 +13,45 @@ from typing import Any
 class TenantPolicy:
     weight: float = 1.0
     max_concurrent: int = 1
+    capabilities: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         if isinstance(self.weight, bool) or not math.isfinite(self.weight) or self.weight <= 0:
             raise ValueError("tenant weight must be finite and positive")
         if type(self.max_concurrent) is not int or self.max_concurrent <= 0:
             raise ValueError("tenant max_concurrent must be a positive integer")
+        if not isinstance(self.capabilities, (set, frozenset)) or any(
+            not isinstance(item, str) or not item for item in self.capabilities
+        ):
+            raise ValueError("capabilities must be a set of non-empty strings")
+
+
+@dataclass(frozen=True)
+class RunRequest:
+    run_id: str
+    tenant: str
+    arrival_time: float
+    resource_estimate: float = 1.0
+    capabilities: frozenset[str] = frozenset()
+    budget: float = math.inf
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.run_id, str) or not self.run_id:
+            raise ValueError("run_id must be a non-empty string")
+        if not isinstance(self.tenant, str) or not self.tenant:
+            raise ValueError("tenant must be a non-empty string")
+        if (isinstance(self.arrival_time, bool) or not math.isfinite(self.arrival_time)
+                or self.arrival_time < 0):
+            raise ValueError("arrival_time must be finite and non-negative")
+        if (isinstance(self.resource_estimate, bool) or not math.isfinite(self.resource_estimate)
+                or self.resource_estimate <= 0):
+            raise ValueError("resource_estimate must be finite and positive")
+        if isinstance(self.budget, bool) or self.budget <= 0 or math.isnan(self.budget):
+            raise ValueError("budget must be positive")
+        if not isinstance(self.capabilities, (set, frozenset)) or any(
+            not isinstance(item, str) or not item for item in self.capabilities
+        ):
+            raise ValueError("capabilities must be a set of non-empty strings")
 
 
 @dataclass(frozen=True)
@@ -26,9 +59,10 @@ class AdmissionConfig:
     capacity: int
     tenants: dict[str, TenantPolicy] = field(default_factory=dict)
     aging_interval: float = 1.0
-    aging_boost: float = 1.0
+    aging_boost: float = 0.1
     max_events: int = 100_000
     max_line_bytes: int = 1_048_576
+    max_queue: int = 10_000
 
     def __post_init__(self) -> None:
         if type(self.capacity) is not int or self.capacity <= 0:
@@ -41,6 +75,8 @@ class AdmissionConfig:
             raise ValueError("max_events must be positive")
         if type(self.max_line_bytes) is not int or self.max_line_bytes <= 0:
             raise ValueError("max_line_bytes must be positive")
+        if type(self.max_queue) is not int or self.max_queue < 0:
+            raise ValueError("max_queue must be a non-negative integer")
         if any(not name or not isinstance(name, str) for name in self.tenants):
             raise ValueError("tenant names must be non-empty strings")
 
@@ -60,7 +96,6 @@ class FairAdmissionScheduler:
         self.virtual_time = 0.0
         self.tenant_finish: dict[str, float] = {}
         self.tenant_last_admitted: dict[str, float] = {}
-        self.tenant_last_admitted: dict[str, float] = {}
         self.decisions: list[dict[str, Any]] = []
         self.clock = 0.0
         self._sequence = 0
@@ -73,21 +108,40 @@ class FairAdmissionScheduler:
         return decision
 
     def submit(
-        self, run_id: str, tenant: str, now: float, cost: float = 1.0
+        self, run_id: str, tenant: str, now: float, cost: float = 1.0,
+        capabilities: frozenset[str] | set[str] = frozenset(), budget: float = math.inf,
     ) -> list[dict[str, Any]]:
         self._time(now)
         if not isinstance(run_id, str) or not run_id or not isinstance(tenant, str) or not tenant:
             raise ValueError("run_id and tenant must be non-empty strings")
         if isinstance(cost, bool) or not math.isfinite(cost) or cost <= 0:
             raise ValueError("cost must be finite and positive")
+        if isinstance(budget, bool) or budget <= 0 or math.isnan(budget):
+            raise ValueError("budget must be positive")
+        if not isinstance(capabilities, (set, frozenset)) or any(
+            not isinstance(item, str) or not item for item in capabilities
+        ):
+            raise ValueError("capabilities must be a set of non-empty strings")
         if (run_id in self.waiting or run_id in self.running or run_id in self.completed
                 or run_id in self.cancelled):
             return [self._emit("rejection", run_id, "duplicate_run")]
+        policy = self.config.tenant(tenant)
+        if cost > budget:
+            return [self._emit("rejection", run_id, "budget_exceeded", tenant=tenant)]
+        if not frozenset(capabilities) <= policy.capabilities:
+            return [self._emit("rejection", run_id, "unsupported_capability", tenant=tenant)]
+        if len(self.waiting) >= self.config.max_queue and len(self.running) >= self.config.capacity:
+            return [self._emit("rejection", run_id, "queue_full", tenant=tenant)]
         self.waiting[run_id] = {"run_id": run_id, "tenant": tenant, "arrival": now,
-                                "cost": float(cost), "sequence": self._sequence}
+                                "cost": float(cost), "sequence": self._sequence,
+                                "capabilities": frozenset(capabilities), "budget": budget}
         self._waiting_since[run_id] = now
         self._sequence += 1
         return [self._emit("defer", run_id, "queued", tenant=tenant)] + self._drain()
+
+    def submit_run(self, run: RunRequest) -> list[dict[str, Any]]:
+        return self.submit(run.run_id, run.tenant, run.arrival_time,
+                           run.resource_estimate, run.capabilities, run.budget)
 
     def complete(self, run_id: str, now: float) -> list[dict[str, Any]]:
         self._time(now)
@@ -129,9 +183,9 @@ class FairAdmissionScheduler:
         age = math.floor(
             (self.clock - self._waiting_since[record["run_id"]]) / self.config.aging_interval
         )
-        # Aging improves effective virtual finish, preventing a continuously
-        # replenished high-weight tenant from pinning an older request forever.
-        effective = finish / policy.weight - age * self.config.aging_boost
+        # A single bounded boost improves aged requests without replacing the
+        # weighted virtual-finish order with FIFO under sustained backlog.
+        effective = finish - min(age, 1) * self.config.aging_boost
         return (
             effective,
             record["arrival"],
@@ -148,25 +202,11 @@ class FairAdmissionScheduler:
                 active_by_tenant[tenant] = active_by_tenant.get(tenant, 0) + 1
             eligible = [record for record in self.waiting.values()
                         if active_by_tenant.get(record["tenant"], 0) <
-                        self.config.tenant(record["tenant"]).max_concurrent]
+                        self.config.tenant(record["tenant"]).max_concurrent
+                        ]
             if not eligible:
-                for record in sorted(
-                    self.waiting.values(), key=lambda r: (r["arrival"], r["sequence"])
-                ):
-                    decisions.append(self._emit("defer", record["run_id"], "tenant_limit",
-                                                tenant=record["tenant"]))
                 break
-            aged = [
-                record for record in eligible
-                if self.clock - self._waiting_since[record["run_id"]]
-                >= self.config.aging_interval
-            ]
-            if aged:
-                record = min(aged, key=lambda item: (
-                    self._waiting_since[item["run_id"]], item["sequence"], item["run_id"]
-                ))
-            else:
-                record = min(eligible, key=self._score)
+            record = min(eligible, key=self._score)
             del self.waiting[record["run_id"]]
             self._waiting_since.pop(record["run_id"], None)
             policy = self.config.tenant(record["tenant"])
@@ -183,12 +223,6 @@ class FairAdmissionScheduler:
             decisions.append(self._emit("admission", record["run_id"], "capacity_available",
                                         tenant=record["tenant"], weight=policy.weight,
                                         active=len(self.running), capacity=self.config.capacity))
-        if self.waiting and len(self.running) >= self.config.capacity:
-            for record in sorted(
-                self.waiting.values(), key=lambda r: (r["arrival"], r["sequence"])
-            ):
-                decisions.append(self._emit("defer", record["run_id"], "global_capacity",
-                                            tenant=record["tenant"]))
         return decisions
 
     def result(self) -> dict[str, Any]:
@@ -196,11 +230,14 @@ class FairAdmissionScheduler:
             {r["tenant"] for r in self.completed.values()}
             | {r["tenant"] for r in self.running.values()}
             | {r["tenant"] for r in self.waiting.values()}
+            | {d["tenant"] for d in self.decisions if d.get("type") == "rejection"
+               and "tenant" in d}
         )
         service = {tenant: sum(r["cost"] for r in self.completed.values()
                                if r["tenant"] == tenant) for tenant in tenants}
         total = sum(service.values())
         per_tenant = {}
+        observed = self.completed | self.running | self.waiting
         for tenant in tenants:
             admitted = sum(r["tenant"] == tenant for r in self.completed.values())
             admitted += sum(r["tenant"] == tenant for r in self.running.values())
@@ -209,6 +246,22 @@ class FairAdmissionScheduler:
                 "service_share": service[tenant] / total if total else 0.0,
                 "admitted": admitted,
                 "waiting": sum(r["tenant"] == tenant for r in self.waiting.values()),
+                "rejected": sum(d["type"] == "rejection" and d.get("tenant") == tenant
+                                for d in self.decisions),
+                "mean_wait": (
+                    sum(r.get("start", 0) - r["arrival"] for r in self.completed.values()
+                        if r["tenant"] == tenant) / max(1, admitted) if admitted else 0.0
+                ),
+                "max_wait": max(
+                    (r.get("start", self.clock) - r["arrival"]
+                     for r in observed.values()
+                     if r["tenant"] == tenant), default=0.0
+                ),
+                "starvation_events": sum(
+                    r.get("start", self.clock) - r["arrival"] >= self.config.aging_interval
+                    for r in observed.values()
+                    if r["tenant"] == tenant
+                ),
             }
         timeline = []
         for run_id, record in sorted((self.completed | self.running).items()):
@@ -246,7 +299,8 @@ def replay_lines(lines: list[str], config: AdmissionConfig) -> dict[str, Any]:
             kind = event["type"]
             if kind == "arrival":
                 scheduler.submit(
-                    event["run_id"], event["tenant"], event["time"], event.get("cost", 1.0)
+                    event["run_id"], event["tenant"], event["time"], event.get("cost", 1.0),
+                    frozenset(event.get("capabilities", [])), event.get("budget", math.inf),
                 )
             elif kind == "completion":
                 scheduler.complete(event["run_id"], event["time"])

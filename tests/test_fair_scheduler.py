@@ -47,6 +47,40 @@ def test_global_and_tenant_limits_and_cancel_release():
     assert len([r for r in scheduler.running.values() if r["tenant"] == "t"]) == 1
 
 
+def test_capability_budget_queue_bound_and_weighted_service():
+    config = AdmissionConfig(1, {
+        "capable": TenantPolicy(2, 1, frozenset({"gpu"})),
+        "plain": TenantPolicy(1, 1),
+    }, max_queue=1)
+    scheduler = FairAdmissionScheduler(config)
+    scheduler.submit("gpu-run", "capable", 0, cost=2, capabilities={"gpu"}, budget=2)
+    scheduler.submit("waiting", "plain", 0)
+    rejected = scheduler.submit("overflow", "plain", 0)
+    assert rejected[0]["reason"] == "queue_full"
+    assert "gpu-run" in scheduler.running
+    scheduler.complete("gpu-run", 2)
+    assert "waiting" in scheduler.running
+    assert scheduler.result()["metrics"]["per_tenant"]["plain"]["rejected"] == 1
+
+
+def test_seeded_workload_report_is_byte_stable():
+    from omniagent.fair_scheduler import canonical_json, compare_workload, seeded_workload
+
+    workload = seeded_workload(71, 20)
+    assert canonical_json(compare_workload(workload)) == canonical_json(compare_workload(workload))
+
+
+def test_long_backlog_tracks_weighted_allocation_share():
+    from omniagent.fair_scheduler import compare_workload, seeded_workload
+
+    report = compare_workload(seeded_workload(9, 300), capacity=1)["reports"]["weighted"]
+    shares = report["metrics"]["per_tenant"]
+    total_weight = 3.5
+    for tenant, weight in (("alpha", 2.0), ("beta", 1.0), ("gamma", 0.5)):
+        target = weight / total_weight
+        assert abs(shares[tenant]["service_share"] - target) < 0.06
+
+
 def test_waiting_age_breaks_weight_advantage_and_input_is_bounded():
     scheduler = FairAdmissionScheduler(AdmissionConfig(1, {"fast": TenantPolicy(10, 1),
                                                           "old": TenantPolicy(1, 1)},
