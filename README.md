@@ -37,6 +37,9 @@ omniagent distributed demo --store distributed.sqlite
 omniagent sandbox demo
 omniagent eval run --suite examples/suite.json --format markdown
 omniagent eval run --suite examples/suite.json --baseline examples/baseline.json --format json
+omniagent knowledge ingest incident-42 --trace-store trace.sqlite --store evidence.sqlite
+omniagent knowledge claims --store evidence.sqlite
+omniagent knowledge contradictions --store evidence.sqlite
 ```
 
 The CLI uses an offline deterministic mock by default and requires no API credentials. Evaluation suites are JSON

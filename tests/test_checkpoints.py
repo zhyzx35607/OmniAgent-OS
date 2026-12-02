@@ -180,6 +180,44 @@ def test_restore_replays_post_checkpoint_tool_result_without_dispatch(tmp_path):
     assert "a" in restored.recovery.rerunnable
 
 
+def test_crash_restart_reuses_committed_tool_effect_and_replays_only_after_cursor(tmp_path):
+    """A durable tool result after the snapshot is restored without dispatching it again."""
+    from omniagent.trace import EventLedger
+
+    plan = interrupted_plan()
+    ledger = EventLedger(tmp_path / "events.sqlite")
+    effects = []
+
+    def commit_tool(key):
+        effects.append(key)
+        ledger.append(
+            "run", "tool.completed", 0, {"idempotency_key": key, "result": {"receipt": "r-1"}}
+        )
+
+    checkpoint = Checkpoint(
+        FORMAT_VERSION,
+        plan.run_id,
+        graph_fingerprint(plan),
+        tuple(
+            TaskCheckpoint(t.task_id, "pending", task_fingerprint(t), t.depends_on)
+            for t in plan.tasks
+        ),
+        state={"outputs": {}},
+        pending_work=("a", "b", "c"),
+        budget_counters={"tokens": 0, "cost": 0},
+    )
+    store = CheckpointStore(tmp_path / "checkpoints")
+    digest = store.put(checkpoint)
+    commit_tool("charge:1")  # effect committed, process fails before recording local state
+
+    restored = RestoreCoordinator(store, ledger).restore(digest, plan)
+    assert restored.state["tool_outcomes"]["charge:1"] == {"receipt": "r-1"}
+    assert restored.replayed_events == 1
+    assert restored.recovery.rerunnable == ("a", "b", "c")
+    # Recovery consumes the committed outcome; it never calls commit_tool for that key.
+    assert effects == ["charge:1"]
+
+
 def test_checkpoint_v2_migrates_without_losing_payload(tmp_path):
     plan = interrupted_plan()
     task = TaskCheckpoint("a", "pending", task_fingerprint(plan.tasks[0]), ())

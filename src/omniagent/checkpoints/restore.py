@@ -57,6 +57,7 @@ class RestoreCoordinator:
         states["pending_work"] = list(checkpoint.pending_work)
         states["budget_counters"] = dict(checkpoint.budget_counters or {})
         tool_outcomes = dict(checkpoint.tool_outcomes or {})
+        replayed_tool_keys: set[str] = set()
         tasks = {item.task_id: item for item in checkpoint.tasks}
         committed_after_cursor: set[str] = set()
         # Completed events after the snapshot are authoritative commits. Never dispatch them again.
@@ -81,9 +82,14 @@ class RestoreCoordinator:
             elif event.kind in {"tool.completed", "tool.succeeded"}:
                 key = event.payload.get("idempotency_key") or event.payload.get("invocation_id")
                 if isinstance(key, str) and key:
-                    if key in tool_outcomes:
+                    if key in replayed_tool_keys:
                         raise ValueError(f"duplicate committed tool event for {key}")
+                    # The snapshot may already contain an outcome committed before its
+                    # cursor. A later duplicate event is harmless only when identical.
+                    if key in tool_outcomes and tool_outcomes[key] != event.payload.get("result"):
+                        raise ValueError(f"conflicting committed tool event for {key}")
                     tool_outcomes[key] = event.payload.get("result")
+                    replayed_tool_keys.add(key)
         states["tool_outcomes"] = tool_outcomes
         committed = set(states.get("committed_tasks", [])) | committed_after_cursor
         states["committed_tasks"] = sorted(committed)

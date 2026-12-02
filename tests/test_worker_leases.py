@@ -122,3 +122,19 @@ def test_duplicate_acquisition_request_returns_original_lease(tmp_path):
     first = scheduler.poll("worker", request_id="delivery-1")
     duplicate = scheduler.poll("worker", request_id="delivery-1")
     assert first == duplicate
+
+
+def test_run_identity_is_durable_across_recovery_and_completion(tmp_path):
+    clock = Clock()
+    path = tmp_path / "run-identity.sqlite"
+    scheduler = Scheduler(SQLiteLeaseStore(path), lease_seconds=4, clock=clock)
+    scheduler.submit("task", {"value": 7}, run_id="run-42")
+    first = scheduler.acquire("worker-a")
+    assert first and first.run_id == "run-42"
+
+    clock.now = first.expires_at
+    recovered = Scheduler(SQLiteLeaseStore(path), lease_seconds=4, clock=clock)
+    second = recovered.acquire("worker-b")
+    assert second and second.fence == first.fence + 1 and second.run_id == "run-42"
+    assert recovered.complete("task", "worker-b", second.fence, {"ok": True})
+    assert recovered.state["completions"]["task"]["run_id"] == "run-42"
