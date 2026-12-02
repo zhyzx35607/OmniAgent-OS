@@ -1,0 +1,6 @@
+{"run_id":"allowed-run","policy":{"rules":[{"host":"example.org","ports":[443],"protocols":["https"]}],"max_requests":2,"max_bytes":10}}
+{"run_id":"denied-run","policy":{"rules":[],"max_requests":2,"max_bytes":10}}
+{"run_id":"allowed-run","request":{"run_id":"allowed-run","destination":"https://EXAMPLE.org:443/","protocol":"https","byte_count":6}}
+{"run_id":"denied-run","request":{"run_id":"denied-run","destination":"https://example.org/","protocol":"https","byte_count":1}}
+{"run_id":"allowed-run","request":{"run_id":"allowed-run","destination":"https://example.org/","protocol":"https","byte_count":5}}
+{"run_id":"allowed-run","request":{"run_id":"allowed-run","destination":"not a url","protocol":"https","byte_count":1}}
