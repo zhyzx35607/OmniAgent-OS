@@ -52,6 +52,7 @@ omniagent-artifact-provenance = "omniagent.artifact_provenance.cli:main"
 omniagent-trace-causality = "omniagent.trace_causality.cli:main"
 omniagent-run-recovery = "omniagent.run_recovery.cli:main"
 omniagent-causal-ledger = "omniagent.causal_ledger.cli:main"
+omniagent-capability-broker = "omniagent.capability_broker.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/omniagent"]
