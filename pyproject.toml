@@ -58,6 +58,7 @@ omniagent-distributed-leases = "omniagent.distributed_leases.cli:main"
 omniagent-sandbox-quota = "omniagent.sandbox_quota.core:main"
 omniagent-capability-policy = "omniagent.capability_policy.cli:main"
 omniagent-trace-query = "omniagent.trace_query.cli:main"
+omniagent-run-budget = "omniagent.run_budget.scenario:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/omniagent"]
