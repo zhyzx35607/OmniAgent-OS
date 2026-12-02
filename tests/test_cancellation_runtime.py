@@ -124,6 +124,32 @@ def test_bounded_drain_validates_grace_and_cancels_remaining_tasks() -> None:
     asyncio.run(run())
 
 
+def test_bounded_drain_returns_when_task_suppresses_cancellation() -> None:
+    async def run() -> None:
+        token = CancellationToken()
+        entered = asyncio.Event()
+        release = asyncio.Event()
+
+        async def resistant() -> None:
+            entered.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                await release.wait()
+
+        task = asyncio.create_task(resistant())
+        await entered.wait()
+        result = await asyncio.wait_for(
+            bounded_drain({"resistant": task}, token, 0.01), timeout=0.2
+        )
+        assert result.pending == ("resistant",)
+        assert not task.done()
+        release.set()
+        await task
+
+    asyncio.run(run())
+
+
 def test_supervisor_propagates_cancellation_and_records_terminal_outcome(tmp_path) -> None:
     entered = threading.Event()
     token = CancellationToken()

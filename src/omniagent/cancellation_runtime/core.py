@@ -170,11 +170,31 @@ async def bounded_drain(
         if not task.done():
             task.cancel()
     if pending:
-        await asyncio.gather(*(tasks[name] for name in pending), return_exceptions=True)
+        # Give asyncio one scheduling turn to deliver cancellation without
+        # waiting on task cleanup.
+        await asyncio.sleep(0)
+    if pending:
+        # Cancellation is cooperative too: a task may suppress CancelledError.
+        # Never turn a bounded drain into an unbounded wait for such a task.
+        remaining_tasks = {tasks[name] for name in pending if not tasks[name].done()}
+        if remaining_tasks and grace_seconds:
+            done, remaining_tasks = await asyncio.wait(
+                remaining_tasks, timeout=float(grace_seconds)
+            )
+            if done:
+                await asyncio.gather(*done, return_exceptions=True)
+        for task in remaining_tasks:
+            task.add_done_callback(_consume_task_result)
     if emit:
         emit({"kind": "cancellation.drain_finished", "completed": list(completed),
               "pending": list(pending)})
     return DrainResult(completed, pending, float(grace_seconds))
+
+
+def _consume_task_result(task: asyncio.Task[object]) -> None:
+    """Retrieve detached task exceptions after a bounded drain returns."""
+    if not task.cancelled():
+        task.exception()
 
 
 async def await_or_cancel(awaitable: Awaitable[object], token: CancellationToken) -> object:
