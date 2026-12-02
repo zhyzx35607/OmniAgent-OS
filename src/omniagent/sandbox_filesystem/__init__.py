@@ -1,21 +1,17 @@
-"""Capability-scoped filesystem access for sandboxed tools."""
+"""Run-scoped copy-on-write filesystem overlays for sandboxed tools."""
 
 from .broker import (
-    AuditEvent,
-    Capability,
-    FilesystemBroker,
+    CopyOnWriteFilesystem,
     FilesystemError,
-    Operation,
-    RunGrant,
-    StagedWrite,
+    Quotas,
+    Usage,
+    replay,
 )
 
 __all__ = [
-    "AuditEvent",
-    "Capability",
-    "FilesystemBroker",
     "FilesystemError",
-    "Operation",
-    "RunGrant",
-    "StagedWrite",
+    "CopyOnWriteFilesystem",
+    "Quotas",
+    "Usage",
+    "replay",
 ]

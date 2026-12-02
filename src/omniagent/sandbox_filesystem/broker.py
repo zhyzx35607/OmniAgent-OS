@@ -1,263 +1,289 @@
-"""Filesystem broker using root-relative descriptors and atomic staged writes."""
+"""Run-scoped copy-on-write filesystem overlays for sandboxed tools."""
 
 from __future__ import annotations
 
+import json
 import os
-import secrets
 import stat
 import threading
 from dataclasses import dataclass
-from enum import StrEnum
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 
-class Operation(StrEnum):
-    READ = "read"
-    CREATE = "create"
-    REPLACE = "replace"
-    DELETE = "delete"
+class FilesystemError(Exception):
+    """A typed error raised when an overlay operation cannot be completed."""
 
-
-class FilesystemError(PermissionError):
-    """A filesystem operation was denied or failed safely."""
+    def __init__(self, code: str, message: str | None = None):
+        self.code = code
+        super().__init__(message or code)
 
 
 @dataclass(frozen=True)
-class Capability:
-    root: Path
-    operations: frozenset[Operation]
+class Quotas:
+    max_bytes: int = 4_194_304
+    max_files: int = 128
+    max_operations: int = 10_000
 
     def __post_init__(self) -> None:
-        root = Path(self.root).resolve(strict=True)
-        if not root.is_dir():
-            raise ValueError("capability root must be a directory")
-        object.__setattr__(self, "root", root)
-        object.__setattr__(self, "operations", frozenset(Operation(op) for op in self.operations))
+        if min(self.max_bytes, self.max_files, self.max_operations) < 0:
+            raise ValueError("quotas must be nonnegative")
 
 
 @dataclass(frozen=True)
-class RunGrant:
-    run_id: str
-    capabilities: tuple[Capability, ...]
-
-    def __post_init__(self) -> None:
-        if not self.run_id or "/" in self.run_id or "\\" in self.run_id:
-            raise ValueError("invalid run identity")
+class Usage:
+    bytes: int
+    files: int
+    operations: int
 
 
-@dataclass(frozen=True)
-class AuditEvent:
-    run_id: str
-    relative_path: str
-    operation: str
-    byte_count: int
-    denial_reason: str | None
+class CopyOnWriteFilesystem:
+    """A private staged view over an immutable directory tree."""
 
-
-class FilesystemBroker:
-    def __init__(self, grants: list[RunGrant] | tuple[RunGrant, ...]):
-        self._grants = {grant.run_id: grant for grant in grants}
-        if len(self._grants) != len(grants):
-            raise ValueError("run grants must be unique")
-        self._events: list[AuditEvent] = []
+    def __init__(self, root: Path | str, quotas: Quotas | None = None):
+        self.root = Path(root).resolve(strict=True)
+        if not self.root.is_dir():
+            raise ValueError("root must be a directory")
+        self.quotas = quotas or Quotas()
+        self._writes: dict[str, bytes] = {}
+        self._deleted: set[str] = set()
+        self._created_dirs: set[str] = set()
+        self._operations = 0
+        self._closed = False
         self._lock = threading.RLock()
 
+    @staticmethod
+    def _path(value: str) -> str:
+        if not isinstance(value, str) or not value or "\x00" in value or "\\" in value:
+            raise FilesystemError("invalid_path")
+        path = PurePosixPath(value)
+        if path.is_absolute() or any(part in {"", ".", ".."} for part in value.split("/")):
+            raise FilesystemError("path_traversal")
+        return path.as_posix()
+
+    def _charge(self) -> None:
+        if self._closed:
+            raise FilesystemError("run_closed")
+        if self._operations + 1 > self.quotas.max_operations:
+            raise FilesystemError("operation_quota_exceeded")
+        self._operations += 1
+
+    def _backing(self, name: str, *, missing_ok: bool = False) -> Path:
+        current = self.root
+        parts = PurePosixPath(name).parts
+        for index, part in enumerate(parts):
+            current = current / part
+            try:
+                info = current.lstat()
+            except FileNotFoundError:
+                if missing_ok:
+                    return current
+                raise FilesystemError("not_found") from None
+            if stat.S_ISLNK(info.st_mode):
+                raise FilesystemError("symlink_denied")
+            if index < len(parts) - 1 and not stat.S_ISDIR(info.st_mode):
+                raise FilesystemError("not_a_directory")
+        if not current.resolve(strict=False).is_relative_to(self.root):
+            raise FilesystemError("path_escape")
+        return current
+
+    def _state(self) -> dict[str, bytes]:
+        files: dict[str, bytes] = {}
+        for directory, dirs, names in os.walk(self.root, followlinks=False):
+            dirs[:] = sorted(d for d in dirs if not (Path(directory) / d).is_symlink())
+            for name in sorted(names):
+                path = Path(directory) / name
+                if path.is_symlink() or not path.is_file():
+                    continue
+                relative = path.relative_to(self.root).as_posix()
+                files[relative] = path.read_bytes()
+        for name in self._deleted:
+            files.pop(name, None)
+        files.update(self._writes)
+        return files
+
     @property
-    def events(self) -> tuple[AuditEvent, ...]:
+    def usage(self) -> Usage:
         with self._lock:
-            return tuple(self._events)
+            files = self._state()
+            return Usage(sum(map(len, files.values())), len(files), self._operations)
 
-    def _event(self, run_id: str, path: str, op: Operation, count: int, reason: str | None) -> None:
-        self._events.append(AuditEvent(run_id, path, op.value, count, reason))
-
-    @staticmethod
-    def _relative(path: str) -> tuple[str, ...]:
-        if not path or "\x00" in path or "\\" in path:
-            raise ValueError("invalid_path")
-        parsed = PurePosixPath(path)
-        if parsed.is_absolute() or any(part in {"", ".", ".."} for part in path.split("/")):
-            raise ValueError("path_traversal")
-        return tuple(parsed.parts)
-
-    @staticmethod
-    def _open_root(root: Path) -> int:
-        flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
-        return os.open(root, flags)
-
-    @classmethod
-    def _parent_fd(
-        cls, root: Path, parts: tuple[str, ...], *, create: bool = False
-    ) -> tuple[int, str]:
-        fd = cls._open_root(root)
-        try:
-            for part in parts[:-1]:
-                try:
-                    child = os.open(part, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) |
-                                    getattr(os, "O_NOFOLLOW", 0), dir_fd=fd)
-                except FileNotFoundError:
-                    if not create:
-                        raise
-                    os.mkdir(part, 0o700, dir_fd=fd)
-                    child = os.open(part, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) |
-                                    getattr(os, "O_NOFOLLOW", 0), dir_fd=fd)
-                os.close(fd)
-                fd = child
-            return fd, parts[-1]
-        except BaseException:
-            os.close(fd)
-            raise
-
-    def _authorize(
-        self, run_id: str, path: str, op: Operation
-    ) -> tuple[Capability, tuple[str, ...]]:
-        parts = self._relative(path)
-        grant = self._grants.get(run_id)
-        if grant is None:
-            raise ValueError("capability_denied")
-        capability = next((item for item in grant.capabilities if op in item.operations), None)
-        if capability is None:
-            raise ValueError("capability_denied")
-        return capability, parts
-
-    def read(self, run_id: str, path: str, *, max_bytes: int = 1_048_576) -> bytes:
-        op = Operation.READ
-        count = 0
-        try:
-            if max_bytes < 0:
-                raise ValueError("invalid_read_limit")
-            cap, parts = self._authorize(run_id, path, op)
-            parent, name = self._parent_fd(cap.root, parts)
-            try:
-                fd = os.open(name, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0), dir_fd=parent)
-                try:
-                    if not stat.S_ISREG(os.fstat(fd).st_mode):
-                        raise ValueError("unsupported_file_type")
-                    data = bytearray()
-                    while len(data) <= max_bytes:
-                        chunk = os.read(fd, min(65536, max_bytes + 1 - len(data)))
-                        if not chunk:
-                            break
-                        data.extend(chunk)
-                    if len(data) > max_bytes:
-                        raise ValueError("read_limit_exceeded")
-                    count = len(data)
-                    result = bytes(data)
-                finally:
-                    os.close(fd)
-            finally:
-                os.close(parent)
-        except (OSError, ValueError) as exc:
-            reason = str(exc) or "filesystem_denied"
-            with self._lock:
-                self._event(run_id, path, op, count, reason)
-            raise FilesystemError(reason) from exc
-        else:
-            with self._lock:
-                self._event(run_id, path, op, count, None)
-            return result
-
-    def stage_write(self, run_id: str, path: str, *, replace: bool = False) -> StagedWrite:
-        op = Operation.REPLACE if replace else Operation.CREATE
-        try:
-            cap, parts = self._authorize(run_id, path, op)
-            parent, name = self._parent_fd(cap.root, parts, create=True)
-            return StagedWrite(self, run_id, path, op, parent, name)
-        except (OSError, ValueError) as exc:
-            reason = str(exc) or "filesystem_denied"
-            with self._lock:
-                self._event(run_id, path, op, 0, reason)
-            raise FilesystemError(reason) from exc
-
-    def delete(self, run_id: str, path: str) -> None:
-        op = Operation.DELETE
-        try:
-            cap, parts = self._authorize(run_id, path, op)
-            parent, name = self._parent_fd(cap.root, parts)
-            try:
-                info = os.stat(name, dir_fd=parent, follow_symlinks=False)
-                if not stat.S_ISREG(info.st_mode):
-                    raise ValueError("unsupported_file_type")
-                os.unlink(name, dir_fd=parent)
-            finally:
-                os.close(parent)
-        except (OSError, ValueError) as exc:
-            reason = str(exc) or "filesystem_denied"
-            with self._lock:
-                self._event(run_id, path, op, 0, reason)
-            raise FilesystemError(reason) from exc
+    def read(self, path: str) -> bytes:
         with self._lock:
-            self._event(run_id, path, op, 0, None)
+            name = self._path(path)
+            self._charge()
+            if name in self._writes:
+                return self._writes[name]
+            if name in self._deleted:
+                raise FilesystemError("not_found")
+            target = self._backing(name)
+            try:
+                if not target.is_file():
+                    raise FilesystemError("not_a_file")
+                return target.read_bytes()
+            except OSError as exc:
+                raise FilesystemError("io_error", str(exc)) from exc
 
+    def write(self, path: str, data: bytes) -> None:
+        with self._lock:
+            name = self._path(path)
+            if not isinstance(data, bytes):
+                raise FilesystemError("invalid_data")
+            self._charge()
+            target = self._backing(name, missing_ok=True)
+            if target.exists() and name not in self._deleted and not target.is_file():
+                raise FilesystemError("not_a_file")
+            old = self._writes.get(name)
+            self._writes[name] = data
+            self._deleted.discard(name)
+            files = self._state()
+            exceeds_files = len(files) > self.quotas.max_files
+            exceeds_bytes = sum(map(len, files.values())) > self.quotas.max_bytes
+            if exceeds_files or exceeds_bytes:
+                if old is None:
+                    self._writes.pop(name, None)
+                else:
+                    self._writes[name] = old
+                raise FilesystemError("quota_exceeded")
 
-class StagedWrite:
-    """Private temporary file committed atomically or removed on abort."""
+    def mkdir(self, path: str, *, parents: bool = False) -> None:
+        with self._lock:
+            name = self._path(path)
+            self._charge()
+            parts = PurePosixPath(name).parts
+            upto = len(parts) if parents else len(parts) - 1
+            if upto:
+                self._backing("/".join(parts[:upto]))
+            target = self._backing(name, missing_ok=True)
+            if target.exists() or name in self._directories():
+                raise FilesystemError("already_exists")
+            self._created_dirs.add(name)
 
-    def __init__(self, broker: FilesystemBroker, run_id: str, path: str, operation: Operation,
-                 parent_fd: int, name: str):
-        self._broker, self._run_id, self._path = broker, run_id, path
-        self._operation, self._parent_fd, self._name = operation, parent_fd, name
-        self._temp = ".omniagent-" + secrets.token_hex(12)
-        self._fd = os.open(self._temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
-                           getattr(os, "O_NOFOLLOW", 0), 0o600, dir_fd=parent_fd)
-        self._count = 0
-        self._finished = False
+    def _directories(self) -> set[str]:
+        result: set[str] = set()
+        for directory, dirs, _ in os.walk(self.root, followlinks=False):
+            for dirname in dirs:
+                item = Path(directory) / dirname
+                if not item.is_symlink():
+                    result.add(item.relative_to(self.root).as_posix())
+        result.update(self._created_dirs)
+        return result
 
-    def write(self, data: bytes) -> None:
-        if self._finished:
-            raise FilesystemError("transaction_finished")
-        view = memoryview(data)
-        while view:
-            written = os.write(self._fd, view)
-            view = view[written:]
-            self._count += written
+    def delete(self, path: str) -> None:
+        with self._lock:
+            name = self._path(path)
+            self._charge()
+            if name in self._directories():
+                raise FilesystemError("is_directory")
+            if name in self._writes:
+                del self._writes[name]
+                if not self._backing(name, missing_ok=True).exists():
+                    return
+            else:
+                target = self._backing(name)
+                if not target.is_file():
+                    raise FilesystemError("not_a_file")
+            self._deleted.add(name)
+
+    def listdir(self, path: str = ".") -> list[str]:
+        with self._lock:
+            self._charge()
+            prefix = "" if path == "." else self._path(path) + "/"
+            if prefix:
+                directory = prefix[:-1]
+                if directory not in self._directories():
+                    target = self._backing(directory)
+                    if not target.is_dir():
+                        raise FilesystemError("not_a_directory")
+            names = set()
+            for name in self._state():
+                if name.startswith(prefix):
+                    remainder = name[len(prefix):]
+                    if remainder:
+                        names.add(remainder.split("/", 1)[0])
+            for name in self._directories():
+                if name.startswith(prefix):
+                    remainder = name[len(prefix):]
+                    if remainder:
+                        names.add(remainder.split("/", 1)[0])
+            return sorted(names)
 
     def commit(self) -> None:
-        if self._finished:
-            raise FilesystemError("transaction_finished")
+        with self._lock:
+            if self._closed:
+                raise FilesystemError("run_closed")
+            changes = {name: data for name, data in sorted(self._writes.items())}
+            old: dict[str, bytes | None] = {}
+            try:
+                for name in sorted(self._deleted | set(changes)):
+                    target = self._backing(name, missing_ok=True)
+                    old[name] = target.read_bytes() if target.is_file() else None
+                for name in sorted(self._created_dirs, key=lambda value: (value.count("/"), value)):
+                    (self.root / name).mkdir(exist_ok=True)
+                for name in sorted(self._deleted):
+                    target = self._backing(name, missing_ok=True)
+                    if target.exists():
+                        target.unlink()
+                for name, data in changes.items():
+                    target = self._backing(name, missing_ok=True)
+                    target.parent.mkdir(parents=False, exist_ok=True)
+                    temporary = target.with_name(target.name + ".omniagent-tmp")
+                    temporary.write_bytes(data)
+                    os.replace(temporary, target)
+            except (OSError, FilesystemError) as exc:
+                for name, data in old.items():
+                    target = self.root / name
+                    if data is None:
+                        target.unlink(missing_ok=True)
+                    else:
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(data)
+                raise FilesystemError("commit_failed", str(exc)) from exc
+            self._closed = True
+
+    def discard(self) -> None:
+        with self._lock:
+            if self._closed:
+                raise FilesystemError("run_closed")
+            self._writes.clear()
+            self._deleted.clear()
+            self._created_dirs.clear()
+            self._closed = True
+
+
+def replay(root: Path | str, records: list[dict[str, Any]], quotas: Quotas | None = None) -> str:
+    fs = CopyOnWriteFilesystem(root, quotas)
+    results: list[dict[str, Any]] = []
+    for record in records:
+        operation = record.get("op")
+        path = record.get("path", ".")
         try:
-            os.fsync(self._fd)
-            os.close(self._fd)
-            self._fd = -1
-            if self._operation is Operation.CREATE:
-                os.link(self._temp, self._name, src_dir_fd=self._parent_fd,
-                        dst_dir_fd=self._parent_fd, follow_symlinks=False)
-                os.unlink(self._temp, dir_fd=self._parent_fd)
+            if operation == "read":
+                value: Any = fs.read(path).decode("utf-8")
+            elif operation == "write":
+                fs.write(path, record["data"].encode("utf-8"))
+                value = None
+            elif operation == "delete":
+                fs.delete(path)
+                value = None
+            elif operation == "mkdir":
+                fs.mkdir(path, parents=bool(record.get("parents", False)))
+                value = None
+            elif operation == "listdir":
+                value = fs.listdir(path)
+            elif operation == "commit":
+                fs.commit()
+                value = None
+            elif operation == "discard":
+                fs.discard()
+                value = None
             else:
-                existing = os.stat(self._name, dir_fd=self._parent_fd, follow_symlinks=False)
-                if not stat.S_ISREG(existing.st_mode):
-                    raise ValueError("unsupported_file_type")
-                os.replace(self._temp, self._name, src_dir_fd=self._parent_fd,
-                           dst_dir_fd=self._parent_fd)
-            self._finished = True
-            with self._broker._lock:
-                self._broker._event(self._run_id, self._path, self._operation, self._count, None)
-        except (OSError, ValueError) as exc:
-            self.abort("commit_failed")
-            raise FilesystemError("commit_failed") from exc
-        finally:
-            if self._finished:
-                try:
-                    os.close(self._parent_fd)
-                except OSError:
-                    pass
-
-    def abort(self, reason: str = "aborted") -> None:
-        if self._finished:
-            return
-        self._finished = True
-        if self._fd >= 0:
-            os.close(self._fd)
-        try:
-            os.unlink(self._temp, dir_fd=self._parent_fd)
-        except FileNotFoundError:
-            pass
-        os.close(self._parent_fd)
-        with self._broker._lock:
-            self._broker._event(self._run_id, self._path, self._operation, self._count, reason)
-
-    def __enter__(self) -> StagedWrite:
-        return self
-
-    def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
-        if not self._finished:
-            self.abort()
+                raise FilesystemError("invalid_operation")
+            results.append({"ok": True, "op": operation, "path": path, "value": value})
+        except (FilesystemError, UnicodeDecodeError, KeyError, AttributeError) as exc:
+            code = exc.code if isinstance(exc, FilesystemError) else "invalid_data"
+            results.append({"ok": False, "op": operation, "path": path, "error": code})
+    usage = fs.usage if not fs._closed else Usage(0, 0, fs._operations)
+    return json.dumps({"results": results, "usage": {"bytes": usage.bytes, "files": usage.files,
+                                                       "operations": usage.operations}},
+                      sort_keys=True, separators=(",", ":")) + "\n"
