@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -59,9 +61,20 @@ def main(argv: list[str] | None = None) -> int:
         _json_line({"ok": True, "reference": reference.to_dict()})
     elif args.command in {"get", "fetch"}:
         reference = ArtifactRef.from_dict(json.loads(Path(args.reference).read_text()))
-        with Path(args.output).open("wb") as output:
-            for chunk in store.open(reference, authorized_runs=args.authorize_run):
-                output.write(chunk)
+        destination = Path(args.output)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, temporary = tempfile.mkstemp(
+            dir=destination.parent, prefix=f".{destination.name}."
+        )
+        try:
+            with os.fdopen(descriptor, "wb") as output:
+                for chunk in store.open(reference, authorized_runs=args.authorize_run):
+                    output.write(chunk)
+                output.flush()
+                os.fsync(output.fileno())
+            os.replace(temporary, destination)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
         _json_line({"ok": True, "digest": reference.digest, "size": reference.size,
                     "output": args.output})
     elif args.command == "verify":

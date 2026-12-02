@@ -2,7 +2,12 @@
 
 import hashlib
 import io
+import json
+import os
+import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 
@@ -129,3 +134,58 @@ def test_metadata_verification_gc_and_active_run_retention(tmp_path):
     }
     assert b"".join(store.open(active)) == payload
     assert not store._path(expired.digest).exists()
+
+
+def test_cli_ingest_fetch_verify_and_gc_end_to_end(tmp_path):
+    store_root = tmp_path / "store"
+    original = b"end-to-end fixture\x00payload"
+    environment = dict(os.environ)
+    source_root = str(Path(__file__).resolve().parents[1] / "src")
+    environment["PYTHONPATH"] = os.pathsep.join(
+        filter(None, (source_root, environment.get("PYTHONPATH")))
+    )
+    ingest = subprocess.run(
+        [sys.executable, "-m", "omniagent.artifact_store.cli", "--store", str(store_root),
+         "ingest", "--media-type", "application/octet-stream", "--producer-run", "fixture"],
+        input=original, capture_output=True, check=True, env=environment,
+    )
+    ref = json.loads(ingest.stdout)["reference"]
+    reference_file = tmp_path / "reference.json"
+    reference_file.write_text(json.dumps(ref))
+    store = FileArtifactStore(store_root)
+    store.set_run_active("fixture", True)
+    fetched = tmp_path / "fetched.bin"
+    subprocess.run(
+        [sys.executable, "-m", "omniagent.artifact_store.cli", "--store", str(store_root),
+         "fetch", "--reference", str(reference_file), "--output", str(fetched)],
+        capture_output=True, check=True, env=environment,
+    )
+    assert fetched.read_bytes() == original
+    verified = subprocess.run(
+        [sys.executable, "-m", "omniagent.artifact_store.cli", "--store", str(store_root),
+         "verify", "--digest", ref["digest"]], capture_output=True, check=True, env=environment,
+    )
+    assert json.loads(verified.stdout)["artifacts"][0]["status"] == "ok"
+    assert store.garbage_collect() == {"removed": [], "reclaimed_bytes": 0}
+    store.set_run_active("fixture", False)
+    assert store.garbage_collect() == {"removed": [ref["digest"]], "reclaimed_bytes": len(original)}
+
+
+def test_index_updates_are_serialized_across_store_instances(tmp_path):
+    stores = [FileArtifactStore(tmp_path) for _ in range(2)]
+    payloads = [f"payload-{index}".encode() for index in range(12)]
+
+    def publish(index):
+        return stores[index % 2].publish(
+            io.BytesIO(payloads[index]), media_type="text/plain", producer_run=f"run-{index}",
+            provenance={},
+        )
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        references = list(pool.map(publish, range(len(payloads))))
+    listed = stores[0].list_artifacts()
+    assert {item["digest"] for item in listed} == {ref.digest for ref in references}
+    assert all(
+        stores[index % 2].verify(reference.digest)[0]["status"] == "ok"
+        for index, reference in enumerate(references)
+    )

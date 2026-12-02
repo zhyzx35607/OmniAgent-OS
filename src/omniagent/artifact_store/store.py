@@ -108,6 +108,9 @@ class FileArtifactStore:
         self.max_artifact_bytes = max_artifact_bytes
         self.max_run_bytes = max_run_bytes
         self._quota_lock = threading.RLock()
+        # The lock file coordinates independent FileArtifactStore instances and
+        # processes that share this root, including index read/modify/write cycles.
+        self._lock_path = self.root / ".store.lock"
         self._run_usage: dict[str, int] = {}
         self._run_digests: dict[str, set[str]] = {}
 
@@ -265,16 +268,24 @@ class FileArtifactStore:
         _fsync_dir(self.root)
 
     def _record_metadata(self, digest: str, size: int, media_type: str, run_scope: str) -> None:
-        index = self._read_index()
-        record = index["artifacts"].setdefault(digest, {
-            "digest": digest, "size": size, "media_types": [], "run_scopes": [], "retained": False,
-        })
-        if record["size"] != size:
-            raise IntegrityError("metadata size conflicts with stored artifact")
-        record["media_types"] = sorted(set(record["media_types"]) | {media_type})
-        record["run_scopes"] = sorted(set(record["run_scopes"]) | {run_scope})
-        index["runs"].setdefault(run_scope, {"active": False})
-        self._write_index(index)
+        with self._quota_lock, _exclusive_lock(self._lock_path):
+            index = self._read_index()
+            record = index["artifacts"].setdefault(
+                digest,
+                {
+                    "digest": digest,
+                    "size": size,
+                    "media_types": [],
+                    "run_scopes": [],
+                    "retained": False,
+                },
+            )
+            if record["size"] != size:
+                raise IntegrityError("metadata size conflicts with stored artifact")
+            record["media_types"] = sorted(set(record["media_types"]) | {media_type})
+            record["run_scopes"] = sorted(set(record["run_scopes"]) | {run_scope})
+            index["runs"].setdefault(run_scope, {"active": False})
+            self._write_index(index)
 
     def list_artifacts(self) -> list[dict[str, Any]]:
         """Return indexed artifact metadata in digest order."""
@@ -283,20 +294,22 @@ class FileArtifactStore:
 
     def set_retained(self, digest: str, retained: bool = True) -> None:
         """Set an explicit retention pin for an artifact."""
-        index = self._read_index()
-        try:
-            index["artifacts"][digest]["retained"] = bool(retained)
-        except KeyError as error:
-            raise ArtifactStoreError("artifact metadata not found") from error
-        self._write_index(index)
+        with _exclusive_lock(self._lock_path):
+            index = self._read_index()
+            try:
+                index["artifacts"][digest]["retained"] = bool(retained)
+            except KeyError as error:
+                raise ArtifactStoreError("artifact metadata not found") from error
+            self._write_index(index)
 
     def set_run_active(self, run_scope: str, active: bool) -> None:
         """Mark a run as active so its artifacts survive collection."""
         if not run_scope:
             raise ValueError("run_scope is required")
-        index = self._read_index()
-        index["runs"].setdefault(run_scope, {})["active"] = bool(active)
-        self._write_index(index)
+        with _exclusive_lock(self._lock_path):
+            index = self._read_index()
+            index["runs"].setdefault(run_scope, {})["active"] = bool(active)
+            self._write_index(index)
 
     def verify(self, digest: str | None = None) -> list[dict[str, Any]]:
         """Verify one artifact or all indexed and on-disk objects."""
@@ -428,3 +441,24 @@ def _fsync_dir(path: Path) -> None:
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
+
+
+class _exclusive_lock:
+    """Small cross-process advisory lock for metadata transactions."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.stream: BinaryIO | None = None
+
+    def __enter__(self) -> None:
+        import fcntl
+
+        self.stream = self.path.open("a+b")
+        fcntl.flock(self.stream.fileno(), fcntl.LOCK_EX)
+
+    def __exit__(self, *_: object) -> None:
+        import fcntl
+
+        assert self.stream is not None
+        fcntl.flock(self.stream.fileno(), fcntl.LOCK_UN)
+        self.stream.close()
