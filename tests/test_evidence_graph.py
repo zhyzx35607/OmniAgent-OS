@@ -1,4 +1,8 @@
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 from omniagent.knowledge import EvidenceGraph
 from omniagent.trace import Event
@@ -68,3 +72,40 @@ def test_duplicate_evidence_retains_each_run_and_invocation(tmp_path):
     ]
     assert evidence["tool_invocations"] == ["df"]
     graph.close()
+
+
+def test_cli_ingests_recorded_run_and_emits_machine_readable_reports(tmp_path):
+    from omniagent.trace import EventLedger
+
+    trace_store = tmp_path / "trace.sqlite"
+    ledger = EventLedger(trace_store)
+    ledger.append(
+        "run-1", "agent.claim", 1.0,
+        {"claim": "cache is warm", "evidence": [{"content": "hit ratio 99%"}]},
+    )
+    ledger.append(
+        "run-1", "agent.claim", 2.0,
+        {"claim": "cache is warm", "polarity": "refute",
+         "evidence": [{"content": "cold start observed"}]},
+    )
+    evidence_store = tmp_path / "evidence.sqlite"
+
+    def invoke(*args):
+        return subprocess.run(
+            [sys.executable, "-m", "omniagent.cli", "knowledge", *args],
+            check=True, capture_output=True, text=True,
+            env={**os.environ, "PYTHONPATH": str(Path(__file__).parents[1] / "src")},
+        )
+
+    ingest = invoke("ingest", "run-1", "--trace-store", str(trace_store),
+                    "--store", str(evidence_store))
+    assert json.loads(ingest.stdout)["ingested"] == {"claims": 1, "edges": 2, "evidence": 2}
+    claims = json.loads(invoke("claims", "--store", str(evidence_store)).stdout)
+    contradictions = json.loads(
+        invoke("contradictions", "--store", str(evidence_store)).stdout
+    )
+    assert len(claims) == 1
+    assert claims[0]["text"] == "cache is warm"
+    assert {item["relation"] for item in claims[0]["evidence"]} == {"supports", "refutes"}
+    assert len(contradictions) == 1
+    assert contradictions[0]["claim_id"] == claims[0]["id"]

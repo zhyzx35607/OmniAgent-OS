@@ -194,6 +194,10 @@ def main() -> None:
     knowledge_report = knowledge_sub.add_parser("report")
     knowledge_report.add_argument("--store", default="evidence.sqlite")
     knowledge_report.add_argument("--output")
+    for report_name in ("claims", "contradictions"):
+        knowledge_report = knowledge_sub.add_parser(report_name)
+        knowledge_report.add_argument("--store", default="evidence.sqlite")
+        knowledge_report.add_argument("--output")
     knowledge_explain = knowledge_sub.add_parser("explain")
     knowledge_explain.add_argument("claim_id")
     knowledge_explain.add_argument("--max-hops", type=int, default=2)
@@ -902,7 +906,12 @@ def main() -> None:
         elif args.knowledge_command == "explain":
             print(json.dumps(graph.explanation(args.claim_id, args.max_hops), sort_keys=True))
         else:
-            rendered = json.dumps(graph.report(), indent=2, sort_keys=True) + "\n"
+            report = {
+                "report": graph.report,
+                "claims": graph.claims_report,
+                "contradictions": graph.contradictions,
+            }[args.knowledge_command]()
+            rendered = json.dumps(report, indent=2, sort_keys=True) + "\n"
             if args.output:
                 Path(args.output).write_text(rendered, encoding="utf-8")
             else:
