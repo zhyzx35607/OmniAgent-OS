@@ -46,6 +46,7 @@ omniagent-checkpoint-recovery = "omniagent.checkpoint_recovery.scenario:main"
 omniagent-handoff = "omniagent.handoff_journal.cli:main"
 omniagent-provenance-graph = "omniagent.provenance_graph.cli:main"
 omniagent-execution-engine = "omniagent.execution_engine.scenario:main"
+omniagent-run-checkpoint = "omniagent.run_checkpoint.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/omniagent"]
