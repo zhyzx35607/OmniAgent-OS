@@ -60,6 +60,30 @@ def test_invalid_payload_does_not_partially_add_artifact():
         builder.ingest({"kind": "input", "run_id": "run", "key": "source", "payload": 1})
 
 
+def test_task_event_relations_and_declared_input_digest_are_verified():
+    builder = GraphBuilder()
+    source = builder.ingest({"kind": "input", "run_id": "r", "key": "source",
+                             "payload": "source"})
+    task = builder.ingest({"kind": "task", "run_id": "r", "key": "task",
+                           "inputs": ["source"]})
+    output = builder.add("output", "r", "output", parents=(task.artifact_id,))
+    assert builder.graph.lineage(output.artifact_id) == (task, source)
+    assert builder.graph.verify({source.artifact_id: b"tampered"})["affected_descendants"] == [
+        task.artifact_id, output.artifact_id
+    ]
+    with pytest.raises(ValueError, match="referenced artifact"):
+        GraphBuilder().ingest({"kind": "task", "run_id": "r", "key": "task",
+                               "inputs": ["missing"]})
+
+
+def test_graph_builder_enforces_bounds_and_does_not_mutate_on_failure():
+    builder = GraphBuilder(max_nodes=1)
+    artifact = builder.add("input", "r", "one")
+    with pytest.raises(ValueError, match="maximum graph node"):
+        builder.add("output", "r", "two")
+    assert tuple(builder.graph.artifacts) == (artifact.artifact_id,)
+
+
 def test_jsonl_cli_emits_stable_graph(tmp_path, capsys):
     from omniagent.artifact_provenance.cli import main
 

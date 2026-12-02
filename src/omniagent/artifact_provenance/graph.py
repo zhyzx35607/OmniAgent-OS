@@ -41,9 +41,15 @@ class ArtifactGraph:
         previous = self.artifacts.get(artifact.artifact_id)
         if previous is not None and previous != artifact:
             raise ValueError("inconsistent artifact identifier")
+        # Validate generated edges before mutating either map.
+        generated = [Edge.create("derives_from", parent, artifact.artifact_id)
+                     for parent in artifact.parents]
+        if any(edge.edge_id in self.edges and self.edges[edge.edge_id] != edge
+               for edge in generated):
+            raise ValueError("inconsistent edge identifier")
         self.artifacts[artifact.artifact_id] = artifact
-        for parent in artifact.parents:
-            self.add_edge(Edge.create("derives_from", parent, artifact.artifact_id))
+        for edge in generated:
+            self.add_edge(edge)
         if payload is not None:
             self.payloads[artifact.artifact_id] = payload
 
@@ -110,7 +116,14 @@ class ArtifactGraph:
         supplied = self.payloads | (payloads or {})
         altered: set[str] = set()
         missing: set[str] = set()
+        missing_parents: set[str] = set()
         for identity, artifact in self.artifacts.items():
+            missing_parents.update(parent for parent in artifact.parents
+                                   if parent not in self.artifacts)
+            declared = artifact.content.get("input_digest")
+            if declared is not None and (not isinstance(declared, str)
+                                         or declared != artifact.payload_digest):
+                altered.add(identity)
             if artifact.payload_digest is None:
                 continue
             data = supplied.get(identity)
@@ -122,9 +135,11 @@ class ArtifactGraph:
         for identity in tuple(altered):
             affected.update(item.artifact_id for item in self.lineage(
                 identity, "descendants", max_depth=len(self.artifacts), limit=len(self.artifacts)))
-        return {"valid": not altered and not missing, "altered": sorted(altered),
+        return {"valid": not altered and not missing and not missing_parents,
+                "altered": sorted(altered),
                 "missing_content": sorted(missing),
-                "affected_descendants": sorted(affected - altered), "missing_parents": []}
+                "affected_descendants": sorted(affected - altered),
+                "missing_parents": sorted(missing_parents)}
 
     def export_jsonl(self) -> str:
         records = [record_dict(item) for item in self.artifacts.values()]
@@ -159,9 +174,24 @@ class GraphBuilder:
             raise ValueError("maximum graph edge count exceeded")
         if any(parent not in self.graph.artifacts for parent in parent_ids):
             raise ValueError("artifact references a missing parent")
+        existing = self.graph.artifacts.get(artifact.artifact_id)
+        old_key = self._keys.get((run_id, key))
         self.graph.add_artifact(artifact, payload)
         self._keys[(run_id, key)] = artifact.artifact_id
-        self.graph._assert_acyclic()
+        try:
+            self.graph._assert_acyclic()
+        except ValueError:
+            if existing is None:
+                del self.graph.artifacts[artifact.artifact_id]
+                for parent in parent_ids:
+                    edge = Edge.create("derives_from", parent, artifact.artifact_id)
+                    self.graph.edges.pop(edge.edge_id, None)
+                self.graph.payloads.pop(artifact.artifact_id, None)
+            if old_key is None:
+                self._keys.pop((run_id, key), None)
+            else:
+                self._keys[(run_id, key)] = old_key
+            raise
         return artifact
 
     def ingest(self, event: dict[str, Any]) -> Artifact:
@@ -175,5 +205,35 @@ class GraphBuilder:
         parents = event.get("parents", ())
         if not isinstance(parents, (list, tuple)):
             raise ValueError("parents must be a list of artifact identities")
-        return self.add(event.get("kind"), event.get("run_id"), event.get("key"),
-                        event.get("content", {}), payload=payload, parents=parents)
+        kind, run_id, key = event.get("kind"), event.get("run_id"), event.get("key")
+        if not isinstance(kind, str) or not isinstance(run_id, str) or not isinstance(key, str):
+            raise ValueError("kind, run_id, and key must be strings")
+        content = event.get("content", {})
+        if not isinstance(content, dict):
+            raise ValueError("content must be an object")
+        # Convenient event references preserve explicit parent lists while making
+        # task/input/tool/output run records easy to express in JSONL.
+        related = event.get("task")
+        if related is not None:
+            if kind != "task" or not isinstance(related, str):
+                raise ValueError("task reference is valid only on task events and must be a key")
+            parents = (*parents, self._resolve(run_id, related))
+        for field in ("inputs", "tool_calls", "outputs"):
+            references = event.get(field, ())
+            if not isinstance(references, (list, tuple)) or any(
+                not isinstance(reference, str) for reference in references
+            ):
+                raise ValueError(f"{field} must be a list of artifact keys")
+            if kind == "task" and field in {"inputs", "tool_calls", "outputs"}:
+                parents = (*parents, *(self._resolve(run_id, reference)
+                                       for reference in references))
+            elif references:
+                raise ValueError(f"{field} references are only valid on task events")
+        artifact = self.add(kind, run_id, key, content, payload=payload, parents=parents)
+        return artifact
+
+    def _resolve(self, run_id: str, key: str) -> str:
+        identity = self._keys.get((run_id, key))
+        if identity is None:
+            raise ValueError(f"referenced artifact {key!r} is missing")
+        return identity

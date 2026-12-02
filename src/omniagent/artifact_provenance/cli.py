@@ -15,6 +15,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("events", help="run-event JSONL file")
     parser.add_argument("--verify", action="store_true", help="emit integrity report")
     parser.add_argument("--lineage", help="emit ancestors for an artifact identity")
+    parser.add_argument("--direction", choices=("ancestors", "descendants"), default="ancestors")
+    parser.add_argument("--max-depth", type=int, default=32)
+    parser.add_argument("--limit", type=int, default=1000)
     args = parser.parse_args(argv)
     try:
         builder = GraphBuilder()
@@ -23,7 +26,9 @@ def main(argv: list[str] | None = None) -> int:
             if not line.strip():
                 raise ValueError(f"line {number}: blank event")
             try:
-                builder.ingest(json.loads(line))
+                builder.ingest(json.loads(
+                    line, parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value))
+                ))
             except (ValueError, TypeError, KeyError) as error:
                 raise ValueError(f"line {number}: {error}") from error
         graph = builder.graph
@@ -31,8 +36,11 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(graph.verify(), sort_keys=True, separators=(",", ":")))
         elif args.lineage:
             print(json.dumps({"artifact_id": args.lineage,
-                              "ancestors": [item.artifact_id for item in
-                                            graph.lineage(args.lineage)]},
+                              "direction": args.direction,
+                              "lineage": [item.artifact_id for item in
+                                            graph.lineage(args.lineage, args.direction,
+                                                          max_depth=args.max_depth,
+                                                          limit=args.limit)]},
                              sort_keys=True, separators=(",", ":")))
         else:
             sys.stdout.write(graph.export_jsonl())

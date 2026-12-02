@@ -42,6 +42,8 @@ class Artifact:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
+        if not isinstance(self.schema_version, int) or isinstance(self.schema_version, bool):
+            raise ValueError("unsupported artifact schema version")
         if self.schema_version != 1:
             raise ValueError("unsupported artifact schema version")
         if self.kind not in KINDS:
@@ -49,7 +51,9 @@ class Artifact:
         for name, value in (("run_id", self.run_id), ("key", self.key)):
             if not isinstance(value, str) or not _ID.fullmatch(value):
                 raise ValueError(f"{name} must be 1-128 safe identifier characters")
-        if not isinstance(self.content, dict):
+        if not isinstance(self.content, dict) or any(
+            not isinstance(key, str) for key in self.content
+        ):
             raise ValueError("content must be a JSON object")
         canonical_json(self.content)
         if self.payload_digest is not None and (not isinstance(self.payload_digest, str)
@@ -89,6 +93,8 @@ class Edge:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
+        if not isinstance(self.schema_version, int) or isinstance(self.schema_version, bool):
+            raise ValueError("unsupported edge schema version")
         if self.schema_version != 1 or self.relation not in RELATIONS:
             raise ValueError("unsupported schema version or provenance relation")
         if not _HASH.fullmatch(self.source) or not _HASH.fullmatch(self.target):
