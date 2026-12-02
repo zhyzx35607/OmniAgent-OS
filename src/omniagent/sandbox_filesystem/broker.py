@@ -48,6 +48,7 @@ class CopyOnWriteFilesystem:
         self._writes: dict[str, bytes] = {}
         self._deleted: set[str] = set()
         self._created_dirs: set[str] = set()
+        self._deleted_dirs: set[str] = set()
         self._operations = 0
         self._closed = False
         self._lock = threading.RLock()
@@ -57,9 +58,12 @@ class CopyOnWriteFilesystem:
         if not isinstance(value, str) or not value or "\x00" in value or "\\" in value:
             raise FilesystemError("invalid_path")
         path = PurePosixPath(value)
-        if path.is_absolute() or any(part in {"", ".", ".."} for part in value.split("/")):
+        if path.is_absolute() or any(part in {"", ".."} for part in value.split("/")):
             raise FilesystemError("path_traversal")
-        return path.as_posix()
+        normalized = path.as_posix()
+        if normalized == ".":
+            raise FilesystemError("invalid_path")
+        return normalized
 
     def _charge(self) -> None:
         if self._closed:
@@ -83,6 +87,11 @@ class CopyOnWriteFilesystem:
                 raise FilesystemError("symlink_denied")
             if index < len(parts) - 1 and not stat.S_ISDIR(info.st_mode):
                 raise FilesystemError("not_a_directory")
+        if any(name == parent or name.startswith(parent + "/")
+               for parent in self._deleted_dirs):
+            if missing_ok:
+                return current
+            raise FilesystemError("not_found")
         if not current.resolve(strict=False).is_relative_to(self.root):
             raise FilesystemError("path_escape")
         return current
@@ -99,6 +108,9 @@ class CopyOnWriteFilesystem:
                 files[relative] = path.read_bytes()
         for name in self._deleted:
             files.pop(name, None)
+        for directory in self._deleted_dirs:
+            files = {name: data for name, data in files.items()
+                     if not name.startswith(directory + "/")}
         files.update(self._writes)
         return files
 
@@ -151,9 +163,21 @@ class CopyOnWriteFilesystem:
             name = self._path(path)
             self._charge()
             parts = PurePosixPath(name).parts
-            upto = len(parts) if parents else len(parts) - 1
-            if upto:
-                self._backing("/".join(parts[:upto]))
+            if parents:
+                for index in range(1, len(parts)):
+                    prefix = "/".join(parts[:index])
+                    if prefix not in self._directories():
+                        target = self._backing(prefix, missing_ok=True)
+                        if target.exists():
+                            raise FilesystemError("not_a_directory")
+                        self._created_dirs.add(prefix)
+            else:
+                parent = "/".join(parts[:-1])
+                if parent:
+                    if parent not in self._directories():
+                        target = self._backing(parent)
+                        if not target.is_dir():
+                            raise FilesystemError("not_a_directory")
             target = self._backing(name, missing_ok=True)
             if target.exists() or name in self._directories():
                 raise FilesystemError("already_exists")
@@ -167,6 +191,9 @@ class CopyOnWriteFilesystem:
                 if not item.is_symlink():
                     result.add(item.relative_to(self.root).as_posix())
         result.update(self._created_dirs)
+        result = {name for name in result
+                  if not any(name == parent or name.startswith(parent + "/")
+                             for parent in self._deleted_dirs)}
         return result
 
     def delete(self, path: str) -> None:
@@ -174,7 +201,11 @@ class CopyOnWriteFilesystem:
             name = self._path(path)
             self._charge()
             if name in self._directories():
-                raise FilesystemError("is_directory")
+                if any(item.startswith(name + "/") for item in self._state()):
+                    raise FilesystemError("directory_not_empty")
+                self._deleted_dirs.add(name)
+                self._created_dirs.discard(name)
+                return
             if name in self._writes:
                 del self._writes[name]
                 if not self._backing(name, missing_ok=True).exists():
@@ -187,8 +218,10 @@ class CopyOnWriteFilesystem:
 
     def listdir(self, path: str = ".") -> list[str]:
         with self._lock:
+            if path != ".":
+                path = self._path(path)
             self._charge()
-            prefix = "" if path == "." else self._path(path) + "/"
+            prefix = "" if path == "." else path + "/"
             if prefix:
                 directory = prefix[:-1]
                 if directory not in self._directories():
@@ -210,8 +243,7 @@ class CopyOnWriteFilesystem:
 
     def commit(self) -> None:
         with self._lock:
-            if self._closed:
-                raise FilesystemError("run_closed")
+            self._charge()
             changes = {name: data for name, data in sorted(self._writes.items())}
             old: dict[str, bytes | None] = {}
             try:
@@ -230,6 +262,13 @@ class CopyOnWriteFilesystem:
                     temporary = target.with_name(target.name + ".omniagent-tmp")
                     temporary.write_bytes(data)
                     os.replace(temporary, target)
+                deleted_dirs = sorted(
+                    self._deleted_dirs, key=lambda value: (-value.count("/"), value)
+                )
+                for name in deleted_dirs:
+                    target = self.root / name
+                    if target.is_dir():
+                        target.rmdir()
             except (OSError, FilesystemError) as exc:
                 for name, data in old.items():
                     target = self.root / name
@@ -243,11 +282,11 @@ class CopyOnWriteFilesystem:
 
     def discard(self) -> None:
         with self._lock:
-            if self._closed:
-                raise FilesystemError("run_closed")
+            self._charge()
             self._writes.clear()
             self._deleted.clear()
             self._created_dirs.clear()
+            self._deleted_dirs.clear()
             self._closed = True
 
 

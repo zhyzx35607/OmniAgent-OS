@@ -72,3 +72,32 @@ def test_jsonl_replay_is_deterministic_and_discard_leaves_backing_unchanged(tmp_
     assert not (root / "temporary").exists()
     replay(root, [{"op": "write", "path": "committed", "data": "yes"}, {"op": "commit"}])
     assert (root / "committed").read_text() == "yes"
+
+
+def test_normalized_paths_nested_mkdir_and_empty_directory_commit(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    fs = CopyOnWriteFilesystem(root)
+    fs.mkdir("./nested/leaf", parents=True)
+    assert fs.listdir("nested") == ["leaf"]
+    with pytest.raises(FilesystemError, match="invalid_path"):
+        fs.read(".")
+    fs.commit()
+    assert (root / "nested/leaf").is_dir()
+
+    second = CopyOnWriteFilesystem(root)
+    second.delete("nested/leaf")
+    second.commit()
+    assert not (root / "nested/leaf").exists()
+
+
+def test_failed_overwrite_keeps_previous_staged_data(tmp_path):
+    root = tmp_path / "root"
+    root.mkdir()
+    (root / "base").write_bytes(b"1234")
+    fs = CopyOnWriteFilesystem(root, Quotas(max_bytes=4, max_files=1))
+    fs.write("base", b"ok")
+    with pytest.raises(FilesystemError, match="quota_exceeded"):
+        fs.write("base", b"12345")
+    assert fs.read("base") == b"ok"
+    assert fs.usage.bytes == 2
