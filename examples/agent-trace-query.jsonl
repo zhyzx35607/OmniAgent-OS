@@ -1,0 +1,4 @@
+{"event_id":"root","run_id":"demo","agent_id":"orchestrator","timestamp":0,"end_time":1,"outcome":"ok"}
+{"event_id":"research","run_id":"demo","agent_id":"researcher","timestamp":1,"end_time":5,"parent_id":"root","tool":"search","outcome":"ok"}
+{"event_id":"write","run_id":"demo","agent_id":"writer","timestamp":1,"end_time":3,"parent_id":"root","tool":"compose","outcome":"ok"}
+{"event_id":"review","run_id":"demo","agent_id":"reviewer","timestamp":5,"end_time":7,"parent_id":"research","tool":"check","outcome":"success"}
