@@ -31,9 +31,9 @@ class EventEnvelope:
     terminal: bool = False
 
     def __post_init__(self) -> None:
-        if not self.run_id or not isinstance(self.run_id, str):
+        if not isinstance(self.run_id, str) or not self.run_id:
             raise ValueError("run_id must be a non-empty string")
-        if not self.agent_id or not isinstance(self.agent_id, str):
+        if not isinstance(self.agent_id, str) or not self.agent_id:
             raise ValueError("agent_id must be a non-empty string")
         if (
             isinstance(self.sequence, bool)
@@ -190,7 +190,8 @@ class EventChannel:
             self._cancelled = True
             for state in self._subscribers:
                 state.closed = True
-                state.queue = deque(event for event in state.queue if event.terminal)
+                terminal_events = [event for event in state.queue if event.terminal]
+                state.queue = deque(terminal_events[-state.capacity :])
             self._condition.notify_all()
 
     @property

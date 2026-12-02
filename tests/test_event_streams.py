@@ -86,3 +86,29 @@ def test_disconnect_policy_ejects_only_slow_subscriber() -> None:
         await channel.shutdown()
 
     asyncio.run(run())
+
+
+def test_cancel_preserves_queued_terminal_and_bounds_retained_events() -> None:
+    async def run() -> None:
+        channel = EventChannel(capacity=3)
+        subscriber = channel.subscribe(capacity=2, policy=OverflowPolicy.DROP_OLDEST)
+        await channel.publish(event(1))
+        await channel.publish(event(2, terminal=True))
+        await channel.publish(event(3, terminal=True))
+
+        await channel.cancel()
+
+        assert await subscriber.get() == event(2, terminal=True)
+        assert await subscriber.get() == event(3, terminal=True)
+        with pytest.raises(ChannelClosed):
+            await subscriber.get()
+        assert subscriber.metrics["queued"] == 0
+
+    asyncio.run(run())
+
+
+def test_envelope_rejects_invalid_runtime_types() -> None:
+    with pytest.raises(ValueError, match="run_id"):
+        EventEnvelope(1, "agent", 0, 0.0, {})  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="timestamp"):
+        EventEnvelope("run", "agent", 0, float("nan"), {})
