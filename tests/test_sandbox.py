@@ -20,6 +20,18 @@ from omniagent.sandbox import (
 )
 
 
+def _require_bubblewrap(tmp_path):
+    """Skip integration checks when this runner cannot create user namespaces."""
+    if not shutil.which("bwrap"):
+        pytest.skip("bubblewrap is not installed")
+    probe = SubprocessExecutor().execute(
+        (sys.executable, "-c", "pass"),
+        profile=SandboxProfile(str(tmp_path), timeout_seconds=2),
+    )
+    if probe.status != ExecutionStatus.SUCCESS:
+        pytest.skip(f"bubblewrap cannot create an isolated namespace: {probe.reason}")
+
+
 def test_namespace_denies_host_filesystem_and_limits_process(tmp_path):
     if not shutil.which("bwrap"):
         pytest.skip("bubblewrap is not installed")
@@ -204,9 +216,7 @@ def test_subprocess_deadline_kills_descendant_after_parent_exits(tmp_path):
 
 
 def test_local_backend_cannot_read_file_outside_filesystem_grants(tmp_path):
-    bwrap = shutil.which("bwrap")
-    if not bwrap:
-        pytest.skip("bubblewrap is not installed")
+    _require_bubblewrap(tmp_path)
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     outside = tmp_path / "outside.txt"
@@ -220,23 +230,18 @@ def test_local_backend_cannot_read_file_outside_filesystem_grants(tmp_path):
         (sys.executable, "-c", f"print(open({str(outside)!r}).read())"), str(workspace)
     )
     result = LocalExecutionBackend().execute(request, policy)
-    if result.status == ExecutionStatus.LAUNCH_FAILURE and "namespace" in result.reason:
-        pytest.skip(f"bubblewrap cannot create an isolated namespace: {result.reason}")
-    assert result.status == ExecutionStatus.EXITED
+    assert result.status == ExecutionStatus.EXITED, result.reason
     assert "host-secret-sentinel" not in result.stdout
 
 
 def test_local_backend_deadline_and_cancellation(tmp_path):
-    if not shutil.which("bwrap"):
-        pytest.skip("bubblewrap is required for the local backend")
+    _require_bubblewrap(tmp_path)
     policy = SandboxPolicy(allow_subprocess=True, wall_clock_seconds=0.1, output_bytes=16)
     backend = LocalExecutionBackend()
     timed = backend.execute(
         ExecutionRequest((sys.executable, "-c", "import time; time.sleep(2)"), str(tmp_path)),
         policy,
     )
-    if timed.failure_code != FailureCode.TIMEOUT:
-        pytest.skip(f"bubblewrap cannot run a timed command in this environment: {timed.reason}")
     assert timed.failure_code == FailureCode.TIMEOUT
 
     event = threading.Event()
@@ -254,10 +259,7 @@ def test_local_backend_async_entrypoint(tmp_path):
         request = ExecutionRequest((sys.executable, "-c", "print('async-ok')"), str(tmp_path))
         return await LocalExecutionBackend().execute_async(request, policy)
 
-    if not shutil.which("bwrap"):
-        pytest.skip("bubblewrap is required for the local backend")
+    _require_bubblewrap(tmp_path)
     result = asyncio.run(run())
-    if result.status == ExecutionStatus.LAUNCH_FAILURE:
-        pytest.skip(f"bubblewrap cannot create an isolated namespace: {result.reason}")
     assert result.status == ExecutionStatus.SUCCESS
     assert result.stdout == "async-ok\n"
