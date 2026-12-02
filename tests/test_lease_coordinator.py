@@ -56,3 +56,19 @@ def test_scenario_json_is_deterministic_and_rejects_stale_commit():
     second = json.dumps(run_scenario(), sort_keys=True, separators=(",", ":"))
     assert first.encode() == second.encode()
     assert json.loads(first)["recovery"]["stale_token_rejected"] is True
+
+
+def test_global_fence_rejects_old_worker_after_newer_worker_commits_other_key():
+    clock = Clock()
+    store = InMemoryPersistence()
+    coordinator = LeaseCoordinator(clock, store)
+    old = coordinator.acquire("old-worker", 2)
+    clock.tick = 2
+    coordinator.expire()
+    current = coordinator.acquire("current-worker", 5)
+    coordinator.commit("current-worker", current.token, "current", "accepted")
+
+    with pytest.raises(StaleFence):
+        store.commit("obsolete", old.token, "rejected")
+
+    assert "obsolete" not in store.values

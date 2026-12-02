@@ -51,12 +51,16 @@ class InMemoryPersistence:
 
     def __init__(self) -> None:
         self.values: dict[str, tuple[int, str]] = {}
+        self.highest_token = 0
 
     def commit(self, key: str, token: int, value: str) -> None:
+        if token < self.highest_token:
+            raise StaleFence("stale_fencing_token")
         previous = self.values.get(key)
         if previous is not None and token < previous[0]:
             raise StaleFence("stale_fencing_token")
         self.values[key] = (token, value)
+        self.highest_token = max(self.highest_token, token)
 
 
 class LeaseCoordinator:
@@ -65,7 +69,7 @@ class LeaseCoordinator:
     def __init__(self, clock: LogicalClock, persistence: Persistence | None = None,
                  failures: FailureInjector | None = None) -> None:
         self.clock = clock
-        self.persistence = persistence or InMemoryPersistence()
+        self.persistence = persistence if persistence is not None else InMemoryPersistence()
         self.failures = failures
         self.leases: dict[str, Lease] = {}
         self.events: list[Event] = []
@@ -173,6 +177,8 @@ class LeaseCoordinator:
                     raise LeaseError("invalid_terminal_lease_event")
                 if event.kind == "expire" and event.tick < lease.expires_at:
                     raise LeaseError("premature_expiry_event")
+                if event.kind == "revoke" and event.tick >= lease.expires_at:
+                    raise LeaseError("invalid_revoke_event")
                 coordinator.leases[event.worker] = Lease(
                     event.worker, lease.token, lease.expires_at, False
                 )
@@ -181,6 +187,8 @@ class LeaseCoordinator:
                 if (lease is None or not lease.active or lease.token != event.token
                         or event.tick >= lease.expires_at or event.key is None
                         or event.value is None):
+                    raise LeaseError("invalid_commit_event")
+                if event.tick < 0:
                     raise LeaseError("invalid_commit_event")
                 coordinator.persistence.commit(event.key, event.token, event.value)
             coordinator.events.append(event)
