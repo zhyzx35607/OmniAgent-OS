@@ -56,6 +56,7 @@ omniagent-causal-ledger = "omniagent.causal_ledger.cli:main"
 omniagent-capability-broker = "omniagent.capability_broker.cli:main"
 omniagent-distributed-leases = "omniagent.distributed_leases.cli:main"
 omniagent-sandbox-quota = "omniagent.sandbox_quota.core:main"
+omniagent-capability-policy = "omniagent.capability_policy.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/omniagent"]
