@@ -157,13 +157,18 @@ class Scheduler:
             fence = state["fences"].get(task_id, 0) + 1
             lease = Lease(task_id, worker_id, fence, now + self.lease_seconds, task["run_id"])
             events.append(("worker.seen", {"worker_id": worker_id, "last_seen": now}))
-            events.append(("lease.assigned", {
-                "task_id": task_id,
-                "worker_id": worker_id,
-                "fence": fence,
-                "expires_at": lease.expires_at,
-                "run_id": lease.run_id,
-            }))
+            events.append(
+                (
+                    "lease.assigned",
+                    {
+                        "task_id": task_id,
+                        "worker_id": worker_id,
+                        "fence": fence,
+                        "expires_at": lease.expires_at,
+                        "run_id": lease.run_id,
+                    },
+                )
+            )
             return events, lease
 
         return self.log.transact(reassign_lease)
@@ -243,9 +248,7 @@ class Scheduler:
                 for task_id, lease in sorted(state["leases"].items())
                 if lease["expires_at"] <= now
             ]
-            events = [
-                ("lease.expired", {**lease, "at": now}) for _, lease in expired
-            ]
+            events = [("lease.expired", {**lease, "at": now}) for _, lease in expired]
             outcomes = {
                 "expired": [task_id for task_id, _ in expired],
                 "pending": sorted(
