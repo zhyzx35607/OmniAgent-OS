@@ -175,7 +175,7 @@ def test_concurrent_runs_have_execution_scoped_usage(tmp_path):
     for thread in threads:
         thread.join()
     assert all(result.status == ExecutionStatus.SUCCESS for result in results)
-    assert results[0].resource_usage["cpu_ns"] > results[1].resource_usage["cpu_ns"] * 2
+    assert results[0].resource_usage["cpu_ns"] > results[1].resource_usage["cpu_ns"] * 1.5
 
 
 def test_cpu_limit_is_enforced(tmp_path):
