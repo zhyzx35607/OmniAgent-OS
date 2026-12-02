@@ -166,11 +166,20 @@ class SharedBlackboard:
     ) -> list[Record]:
         if (
             isinstance(offset, bool)
+            or not isinstance(offset, int)
             or offset < 0
             or isinstance(limit, bool)
+            or not isinstance(limit, int)
             or not 1 <= limit <= 1000
         ):
             raise ValueError("offset must be non-negative and limit must be between 1 and 1000")
+        for value, field in ((task_id, "task_id"), (key, "key"), (author, "author")):
+            if value is not None and (not isinstance(value, str) or not value):
+                raise ValueError(f"{field} must be a non-empty string")
+        if version is not None and (
+            isinstance(version, bool) or not isinstance(version, int) or version < 1
+        ):
+            raise ValueError("version must be a positive integer")
         events, _ = self._read()
         records = [
             Record(
@@ -194,6 +203,8 @@ class SharedBlackboard:
     @classmethod
     def import_stream(cls, path: str | Path, stream: bytes | str) -> SharedBlackboard:
         raw = stream.encode() if isinstance(stream, str) else stream
+        if not isinstance(raw, bytes):
+            raise TypeError("stream must be bytes or string")
         events: list[dict[str, Any]] = []
         state: dict[tuple[str, str], int] = {}
         for line in raw.splitlines():
@@ -208,7 +219,17 @@ class SharedBlackboard:
             state[identity] = event["revision"]
             events.append(event)
         target = cls(path)
-        target.path.write_bytes(b"".join(canonical(event) + b"\n" for event in events))
+        with target.lock_path.open("a+b") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            temporary = target.path.with_name(target.path.name + ".tmp")
+            try:
+                with temporary.open("wb") as output:
+                    output.write(b"".join(canonical(event) + b"\n" for event in events))
+                    output.flush()
+                    os.fsync(output.fileno())
+                os.replace(temporary, target.path)
+            finally:
+                temporary.unlink(missing_ok=True)
         return target
 
     def replay(self) -> list[Record]:
@@ -238,8 +259,16 @@ def _validate_event(event: Any, expected_sequence: int) -> None:
     if not isinstance(event, dict) or set(event) != fields:
         raise ValueError("invalid event fields")
     body = {name: event[name] for name in fields if name != "sha256"}
-    if event["version"] != EVENT_VERSION or event["sequence"] != expected_sequence:
+    if (
+        isinstance(event["version"], bool)
+        or event["version"] != EVENT_VERSION
+        or isinstance(event["sequence"], bool)
+        or not isinstance(event["sequence"], int)
+        or event["sequence"] != expected_sequence
+    ):
         raise ValueError("unsupported version or non-contiguous sequence")
+    if not isinstance(event["sha256"], str):
+        raise ValueError("event hash mismatch")
     if event["sha256"] != hashlib.sha256(canonical(body)).hexdigest():
         raise ValueError("event hash mismatch")
     for field in ("task_id", "key", "agent_id", "source"):

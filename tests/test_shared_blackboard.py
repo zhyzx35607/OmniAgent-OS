@@ -63,3 +63,21 @@ def test_import_rejects_corrupt_event_and_pagination_is_bounded(tmp_path):
     damaged = board.export().replace(b'"value":1', b'"value":2')
     with pytest.raises(ValueError, match="hash"):
         SharedBlackboard.import_stream(tmp_path / "damaged.jsonl", damaged)
+
+
+def test_query_rejects_invalid_filter_types_and_import_replaces_atomically(tmp_path):
+    source = SharedBlackboard(tmp_path / "source.jsonl")
+    source.publish("task", "key", 1, expected_revision=0, agent_id="agent", source="source")
+    target = SharedBlackboard(tmp_path / "target.jsonl")
+    target.publish("old", "key", 2, expected_revision=0, agent_id="agent", source="source")
+
+    with pytest.raises(ValueError, match="version"):
+        source.query(version=True)
+    with pytest.raises(ValueError, match="offset"):
+        source.query(offset="0")
+    with pytest.raises(ValueError, match="author"):
+        source.query(author=object())
+
+    imported = SharedBlackboard.import_stream(target.path, source.export())
+    assert imported.export() == source.export()
+    assert [record.task_id for record in imported.replay()] == ["task"]
