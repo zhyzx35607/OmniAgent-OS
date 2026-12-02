@@ -35,6 +35,7 @@ omniagent-egress = "omniagent.sandbox_egress.cli:main"
 omniagent-sandbox-filesystems = "omniagent.sandbox_filesystems.cli:main"
 omniagent-event-streams = "omniagent.event_streams.scenario:main"
 omniagent-capability-leases = "omniagent.capability_leases.scenario:main"
+omniagent-dependency-analysis = "omniagent.dependency_analysis.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/omniagent"]
