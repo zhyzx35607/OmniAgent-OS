@@ -1,0 +1,6 @@
+{"type":"header","version":1}
+{"type":"task.start","id":"outer"}
+{"type":"task.start","id":"tool","parent":"outer"}
+{"type":"deadline","id":"outer"}
+{"type":"complete","id":"tool"}
+{"type":"complete","id":"outer"}

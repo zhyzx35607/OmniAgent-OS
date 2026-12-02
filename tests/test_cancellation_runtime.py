@@ -11,6 +11,7 @@ from omniagent.cancellation_runtime import (
     await_or_cancel,
     bounded_drain,
 )
+from omniagent.cancellation_runtime.replay import replay_events
 from omniagent.cancellation_runtime.scenario import run_scenario
 from omniagent.deadline_runtime import DeadlineContext
 from omniagent.orchestration import AgentResult, OrchestrationPlan, Supervisor, TaskSpec
@@ -218,3 +219,22 @@ def test_tool_dispatch_stops_active_awaitable_and_journals_reason(tmp_path) -> N
         assert state.error == "shutdown"
 
     asyncio.run(run())
+
+
+def test_versioned_replay_reports_nested_propagation_races_and_deadline() -> None:
+    events = [
+        {"type": "header", "version": 1},
+        {"type": "task.start", "id": "outer"},
+        {"type": "task.start", "id": "inner", "parent": "outer"},
+        {"type": "cancel", "id": "outer", "reason": "deadline_exceeded"},
+        {"type": "complete", "id": "inner"},
+        {"type": "complete", "id": "outer"},
+    ]
+    first = replay_events(events)
+    assert first == replay_events(events)
+    assert first["states"] == {"run": "running", "outer": "cancelled", "inner": "cancelled"}
+    assert first["completion_races"] == [
+        {"id": "inner", "winner": "cancelled", "late_event": "complete"},
+        {"id": "outer", "winner": "cancelled", "late_event": "complete"},
+    ]
+    assert first["orphaned_work"] == ["inner", "outer"]
