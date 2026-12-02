@@ -9,8 +9,9 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 fixture = root / "fixtures" / "scenarios.jsonl"
+binary = Path(sys.argv[1]).resolve()
 result = subprocess.run(
-    [sys.argv[1]], input=fixture.read_text(), text=True, capture_output=True, check=True
+    [binary], input=fixture.read_text(), text=True, capture_output=True, check=True
 )
 records = [json.loads(line) for line in result.stdout.splitlines()]
 expected = [
