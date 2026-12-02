@@ -4,6 +4,7 @@ import asyncio
 import threading
 from typing import Any
 
+from omniagent.cancellation import RetryPolicy, retry_async
 from omniagent.cancellation_runtime import (
     CancellationReason,
     CancellationRequested,
@@ -264,3 +265,30 @@ def test_versioned_replay_reports_nested_propagation_races_and_deadline() -> Non
         {"id": "outer", "winner": "cancelled", "late_event": "complete"},
     ]
     assert first["orphaned_work"] == ["inner", "outer"]
+    assert first["propagation_order"] == replay_events(events)["propagation_order"]
+
+
+def test_retry_policy_stops_on_cancellation_and_retries_transient_failure() -> None:
+    async def run() -> None:
+        attempts = 0
+
+        async def operation(_attempt: int) -> str:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise OSError("temporary")
+            return "ok"
+
+        result = await retry_async(operation, policy=RetryPolicy(2, 0, 0))
+        assert result == "ok" and attempts == 2
+
+        token = CancellationToken()
+        token.cancel(CancellationReason.SHUTDOWN)
+        try:
+            await retry_async(operation, cancellation=token)
+        except CancellationRequested as error:
+            assert error.reason is CancellationReason.SHUTDOWN
+        else:
+            raise AssertionError("retry proceeded after cancellation")
+
+    asyncio.run(run())

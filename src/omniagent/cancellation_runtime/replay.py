@@ -23,14 +23,14 @@ def replay_events(events: list[dict[str, Any]]) -> dict[str, Any]:
         identifier = event.get("id")
         if not isinstance(identifier, str) or not identifier:
             raise ValueError(f"event {index} requires a non-empty id")
-        if kind == "task.start":
+        if kind in {"task.start", "tool.start"}:
             parent = event.get("parent", "run")
             if identifier in tokens or parent not in tokens:
                 raise ValueError(f"invalid task parent or duplicate id in event {index}")
             tokens[identifier] = tokens[parent].child()
             states[identifier] = "running"
             order.append({"sequence": index - 1, "event": kind, "id": identifier,
-                          "parent": parent})
+                          "parent": parent, "state": "running"})
         elif kind in {"cancel", "deadline", "complete"}:
             if identifier not in tokens:
                 raise ValueError(f"unknown cancellation target in event {index}")
@@ -42,9 +42,15 @@ def replay_events(events: list[dict[str, Any]]) -> dict[str, Any]:
                 except (KeyError, ValueError) as error:
                     raise ValueError(f"invalid cancellation reason in event {index}") from error
                 tokens[identifier].cancel(reason, str(event.get("detail", "")))
+                # Preserve insertion order (parent before descendants) so the
+                # propagation trace is stable and reflects the token tree.
                 for descendant, token in tokens.items():
                     if states[descendant] == "running" and token.cancellation is not None:
                         states[descendant] = "cancelled"
+                        if descendant != identifier:
+                            order.append({"sequence": index - 1, "event": "propagate",
+                                          "id": descendant, "parent": identifier,
+                                          "reason": token.cancellation.reason.value})
             elif previous == "running":
                 states[identifier] = "completed"
             if previous in {"completed", "cancelled"}:
