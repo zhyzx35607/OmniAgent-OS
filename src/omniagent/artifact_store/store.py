@@ -162,7 +162,7 @@ class FileArtifactStore:
                 # Rebuild this run's accounting from its durable reference manifest.
                 manifest = self.root / "runs" / hashlib.sha256(scope.encode()).hexdigest()
                 manifest.parent.mkdir(parents=True, exist_ok=True)
-                if not run_digests and manifest.exists():
+                if manifest.exists():
                     run_digests.update(manifest.read_text().splitlines())
                     prior_usage = sum(self._path(item).stat().st_size for item in run_digests)
                     self._run_usage[scope] = prior_usage

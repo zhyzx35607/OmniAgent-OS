@@ -42,40 +42,57 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.max_artifact_bytes < 0:
         parser.error("--max-artifact-bytes must be non-negative")
-    store = FileArtifactStore(args.store, max_artifact_bytes=args.max_artifact_bytes)
-    exchange = WorkerArtifactExchange(store, max_transfer_bytes=args.max_artifact_bytes)
+    try:
+        store = FileArtifactStore(args.store, max_artifact_bytes=args.max_artifact_bytes)
+        exchange = WorkerArtifactExchange(store, max_transfer_bytes=args.max_artifact_bytes)
 
-    if args.command == "ingest":
-        provenance = json.loads(args.provenance)
-        if not isinstance(provenance, dict):
-            parser.error("--provenance must be a JSON object")
-        manifest = exchange.publish(
-            sys.stdin.buffer,
-            media_type=args.media_type,
-            producer_run=args.producer_run,
-            provenance=provenance,
-            provenance_links=args.provenance_link,
-            run_scope=args.run_scope,
-        )
-        _emit({"cli_version": CLI_VERSION, "operation": "ingest", "manifest": manifest.to_dict()})
-    else:
-        manifest = _manifest(args.manifest)
-        if args.command == "verify":
-            byte_length = exchange.verify(manifest)
+        if args.command == "ingest":
+            provenance = json.loads(args.provenance)
+            if not isinstance(provenance, dict):
+                raise ValueError("--provenance must be a JSON object")
+            manifest = exchange.publish(
+                sys.stdin.buffer,
+                media_type=args.media_type,
+                producer_run=args.producer_run,
+                provenance=provenance,
+                provenance_links=args.provenance_link,
+                run_scope=args.run_scope,
+            )
             _emit(
-                {
-                    "cli_version": CLI_VERSION,
-                    "operation": "verify",
-                    "status": "ok",
-                    "digest": manifest.digest,
-                    "byte_length": byte_length,
-                }
+                {"cli_version": CLI_VERSION, "operation": "ingest", "manifest": manifest.to_dict()}
             )
         else:
-            _emit(
-                {"cli_version": CLI_VERSION, "operation": "inspect", "manifest": manifest.to_dict()}
-            )
-    return 0
+            manifest = _manifest(args.manifest)
+            if args.command == "verify":
+                byte_length = exchange.verify(manifest)
+                _emit(
+                    {
+                        "cli_version": CLI_VERSION,
+                        "operation": "verify",
+                        "status": "ok",
+                        "digest": manifest.digest,
+                        "byte_length": byte_length,
+                    }
+                )
+            else:
+                _emit(
+                    {
+                        "cli_version": CLI_VERSION,
+                        "operation": "inspect",
+                        "manifest": manifest.to_dict(),
+                    }
+                )
+        return 0
+    except (OSError, ValueError, json.JSONDecodeError) as error:
+        _emit(
+            {
+                "cli_version": CLI_VERSION,
+                "operation": args.command,
+                "status": "error",
+                "error": str(error),
+            }
+        )
+        return 1
 
 
 if __name__ == "__main__":

@@ -54,6 +54,71 @@ def test_worker_fetch_detects_corrupt_blob_and_configured_limits(tmp_path):
         b"".join(exchange.fetch(manifest))
 
 
+def test_duplicate_publication_restart_authorization_and_interrupted_write(tmp_path):
+    store = FileArtifactStore(tmp_path, max_artifact_bytes=32)
+    first = store.publish(
+        [b"same", b"-payload"],
+        media_type="text/plain",
+        producer_run="worker",
+        run_scope="shared-run",
+        provenance={"attempt": 1},
+    )
+    second = store.publish(
+        [b"same-payload"],
+        media_type="text/plain",
+        producer_run="worker",
+        run_scope="shared-run",
+        provenance={"attempt": 2},
+    )
+    assert first.digest == second.digest
+
+    reopened = FileArtifactStore(tmp_path, max_artifact_bytes=32)
+    exchange = WorkerArtifactExchange(reopened, authorized_runs=["shared-run"])
+    assert b"".join(exchange.fetch(ArtifactManifest.from_reference(first))) == b"same-payload"
+    with pytest.raises(TypeError, match="yield bytes"):
+        reopened.publish(
+            [b"partial", "not bytes"],
+            media_type="text/plain",
+            producer_run="worker",
+            provenance={},
+        )
+    assert not list(tmp_path.glob(".artifact-*"))
+
+
+def test_manifest_schema_and_cli_error_records_are_stable(tmp_path):
+    with pytest.raises(ValueError, match="schema version"):
+        ArtifactManifest(
+            digest="sha256:" + "0" * 64,
+            byte_length=0,
+            media_type="text/plain",
+            producer_run="worker",
+            run_scope="worker",
+            provenance={},
+            schema_version=99,
+        )
+
+    store = tmp_path / "store"
+    base = [sys.executable, "-m", "omniagent.worker_artifacts.cli", "--store", str(store)]
+    env = {**os.environ, "PYTHONPATH": str(Path(__file__).parents[1] / "src")}
+    command = subprocess.run(
+        [*base, "ingest", "--media-type", "invalid", "--producer-run", "run"],
+        input=b"payload",
+        capture_output=True,
+        env=env,
+    )
+    repeated = subprocess.run(
+        [*base, "ingest", "--media-type", "invalid", "--producer-run", "run"],
+        input=b"payload",
+        capture_output=True,
+        env=env,
+    )
+    assert command.returncode == repeated.returncode == 1
+    assert command.stdout == repeated.stdout
+    error_record = json.loads(command.stdout)
+    assert error_record["cli_version"] == 1
+    assert error_record["status"] == "error"
+
+
 def test_jsonl_cli_round_trip_is_canonical_and_repeatable(tmp_path):
     store = tmp_path / "store"
     manifest_path = tmp_path / "manifest.json"
