@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "weather-answer",
+  "limits": {"max_calls": 4},
+  "calls": [
+    {"boundary": "model", "request": {"prompt": "weather"}, "response": {"output": "Sunny."}},
+    {"boundary": "tool", "request": {"tool": "forecast", "arguments": {"city": "Oslo"}}, "response": {"temperature_c": 12}},
+    {"boundary": "model", "request": {"prompt": "summarize", "temperature_c": 12}, "response": {"output": " Enjoy your day."}}
+  ],
+  "expected": {
+    "output": "Sunny. Enjoy your day.",
+    "events": [
+      {"sequence": 0, "boundary": "model", "request": {"prompt": "weather"}, "response": {"output": "Sunny."}},
+      {"sequence": 1, "boundary": "tool", "request": {"tool": "forecast", "arguments": {"city": "Oslo"}}, "response": {"temperature_c": 12}},
+      {"sequence": 2, "boundary": "model", "request": {"prompt": "summarize", "temperature_c": 12}, "response": {"output": " Enjoy your day."}}
+    ],
+    "termination": "completed"
+  }
+}

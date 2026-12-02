@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://omniagent-os.dev/schemas/eval-replay-scenario-v1.json",
+  "title": "OmniAgent deterministic evaluation replay scenario",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "calls", "expected"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "id": {"type": "string", "minLength": 1},
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"max_calls": {"type": "integer", "minimum": 0, "maximum": 10000}}
+    },
+    "calls": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["boundary", "request", "response"],
+        "properties": {
+          "boundary": {"enum": ["model", "tool"]},
+          "request": {},
+          "response": {}
+        }
+      }
+    },
+    "expected": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["output", "events", "termination"],
+      "properties": {
+        "output": {"type": "string"},
+        "events": {"type": "array", "items": {"type": "object"}},
+        "termination": {"enum": ["completed", "failed", "limit"]}
+      }
+    }
+  }
+}
