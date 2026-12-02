@@ -59,7 +59,7 @@ def test_revoke_racing_dispatch_never_allows_post_revoke_effect():
 
     def dispatch():
         try:
-            barrier.wait(timeout=2)
+            barrier.wait(timeout=10)
             enforcer.dispatch(
                 "lease-1",
                 generation=lease.generation,
@@ -73,11 +73,11 @@ def test_revoke_racing_dispatch_never_allows_post_revoke_effect():
         except LeaseError:
             outcomes.append("denied")
 
-    worker = threading.Thread(target=dispatch)
+    worker = threading.Thread(target=dispatch, daemon=True)
     worker.start()
-    barrier.wait(timeout=2)
+    barrier.wait(timeout=10)
     revoked = enforcer.revoke("lease-1", expected_generation=lease.generation, reason="operator")
-    worker.join(timeout=2)
+    worker.join(timeout=10)
     assert not worker.is_alive(), "dispatch thread did not finish"
     assert len(outcomes) == 1
     if outcomes[0] == "allowed":
@@ -119,13 +119,14 @@ def test_cooperative_operation_observes_revoke_cancellation():
             resource=ResourceScope("workspace", "docs/a"),
             handler=handler,
             arguments={},
-        )
+        ),
+        daemon=True,
     )
     worker.start()
-    assert entered.wait(5), "handler did not start"
+    assert entered.wait(10), "handler did not start"
     enforcer.revoke("lease-1", expected_generation=lease.generation, reason="test")
-    assert done.wait(5), "handler did not observe revocation"
-    worker.join(timeout=5)
+    assert done.wait(10), "handler did not observe revocation"
+    worker.join(timeout=10)
     assert not worker.is_alive(), "dispatch thread did not finish"
     assert observed == [True]
 

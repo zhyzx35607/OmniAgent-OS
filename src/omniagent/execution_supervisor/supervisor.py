@@ -193,6 +193,8 @@ def execute(
 
     for reader in readers:
         reader.join(timeout=2)
+    if reason is None and output_exceeded.is_set():
+        reason = TerminationReason.OUTPUT_LIMIT
     peak_memory = _peak_memory_bytes(process.pid) or peak_memory
     for stream in (process.stdout, process.stderr):
         stream.close()
