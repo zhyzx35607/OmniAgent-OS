@@ -33,6 +33,7 @@ def run_scenario() -> dict[str, object]:
         rejected = False
     except (StaleFence, ValueError):
         rejected = True
+    replay = LeaseCoordinator.replay(TickClock(), coordinator.events)
     return {
         "scenario": "partition_recovery",
         "history": coordinator.history(),
@@ -41,6 +42,8 @@ def run_scenario() -> dict[str, object]:
             "stored_value": store.values["job-7"][1],
             "stale_token_rejected": rejected,
             "recovered_token": second.token,
+            "replayed_value": replay.persistence.values["job-7"][1],
+            "replayed_history_matches": replay.history() == coordinator.history(),
         },
     }
 
