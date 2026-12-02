@@ -1,6 +1,7 @@
 """Capability-based subprocess execution with bounded resources."""
 
 # Retain the original in-process JSON-schema tool API.
+from ..policy import NetworkCapability
 from ..sandbox_legacy import PolicyDenied, Tool, ToolSandbox
 from .executor import (
     ExecutionBackend,
@@ -30,6 +31,7 @@ __all__ = [
     "LocalExecutionBackend",
     "SandboxExecutor",
     "SandboxProfile",
+    "NetworkCapability",
     "SandboxPolicy",
     "SubprocessExecutor",
     "PolicyDenied",

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import os
 import selectors
 import shutil
@@ -16,12 +17,13 @@ import signal
 import subprocess
 import threading
 import time
+import uuid
 from dataclasses import asdict, dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Protocol
 
-from ..policy import FilesystemCapability, Policy, ResourceRequest, evaluate
+from ..policy import FilesystemCapability, NetworkCapability, Policy, ResourceRequest, evaluate
 
 
 class ExecutionStatus(StrEnum):
@@ -120,6 +122,10 @@ class SandboxPolicy:
     allow_subprocess: bool = False
     wall_clock_seconds: float = 5.0
     output_bytes: int = 65536
+    allowed_executables: tuple[str, ...] = ()
+    allowed_network: tuple[NetworkCapability, ...] = ()
+    memory_bytes: int = 0
+    cpu_seconds: int = 0
     version: int = 1
 
     def __post_init__(self) -> None:
@@ -127,6 +133,13 @@ class SandboxPolicy:
             raise ValueError("unsupported sandbox policy version")
         if self.wall_clock_seconds <= 0 or self.output_bytes < 0:
             raise ValueError("deadline must be positive and output_bytes nonnegative")
+        if self.memory_bytes < 0 or self.cpu_seconds < 0:
+            raise ValueError("resource limits must be nonnegative")
+        if any(not Path(path).is_absolute() for path in self.allowed_executables):
+            raise ValueError("allowed executable paths must be absolute")
+        if (not math.isfinite(self.wall_clock_seconds) or self.wall_clock_seconds <= 0
+                or not math.isfinite(self.output_bytes)):
+            raise ValueError("resource limits must be finite")
         if len(set(self.environment)) != len(self.environment) or any(
             not key or "=" in key for key in self.environment
         ):
@@ -134,11 +147,16 @@ class SandboxPolicy:
         for grant in self.allowed_paths:
             if (not Path(grant.path).is_absolute() or not (grant.read or grant.write)):
                 raise ValueError("allowed paths must be absolute")
+        for grant in self.allowed_network:
+            if (not grant.host or any(not isinstance(port, int) or not 1 <= port <= 65535
+                                      for port in grant.ports)):
+                raise ValueError("invalid network destination capability")
 
     @classmethod
     def from_dict(cls, data: dict[str, object]) -> SandboxPolicy:
         allowed = {"version", "allowed_paths", "environment", "allow_subprocess",
-                   "wall_clock_seconds", "output_bytes"}
+                   "wall_clock_seconds", "output_bytes", "allowed_executables",
+                   "allowed_network", "memory_bytes", "cpu_seconds"}
         if set(data) - allowed or data.get("version") != 1:
             raise ValueError("unsupported or invalid sandbox policy document")
         paths = data.get("allowed_paths", [])
@@ -156,9 +174,20 @@ class SandboxPolicy:
         allow_subprocess = data.get("allow_subprocess", False)
         if not isinstance(allow_subprocess, bool):
             raise ValueError("allow_subprocess must be boolean")
+        executables = data.get("allowed_executables", [])
+        if not isinstance(executables, list) or not all(isinstance(x, str) for x in executables):
+            raise ValueError("allowed_executables must be an array of absolute paths")
+        network = data.get("allowed_network", [])
+        if not isinstance(network, list):
+            raise ValueError("allowed_network must be an array")
+        network_caps = tuple(NetworkCapability(item["host"], tuple(item.get("ports", [])))
+                             for item in network if isinstance(item, dict))
+        if len(network_caps) != len(network):
+            raise ValueError("invalid network capability")
         return cls(grants, tuple(environment), allow_subprocess,
                    float(data.get("wall_clock_seconds", 5.0)),
-                   int(data.get("output_bytes", 65536)), 1)
+                   int(data.get("output_bytes", 65536)), tuple(executables), network_caps,
+                   int(data.get("memory_bytes", 0)), int(data.get("cpu_seconds", 0)), 1)
 
 
 class FilesystemAccessGuard:
@@ -188,6 +217,7 @@ class ExecutionRequest:
     environment: tuple[tuple[str, str], ...] = ()
     requested_paths: tuple[FilesystemGrant, ...] = ()
     run_id: str = "sandbox-run"
+    network: tuple[NetworkCapability, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.command or any(not isinstance(arg, str) for arg in self.command):
@@ -214,6 +244,7 @@ class ExecutionReceipt:
     output_truncated: bool = False
     reason: str = ""
     termination_reason: str = ""
+    audit_events: tuple[dict[str, object], ...] = ()
 
     def to_dict(self) -> dict[str, object]:
         result = asdict(self)
@@ -247,9 +278,11 @@ class LocalExecutionBackend:
         cancellation: object | None = None,
     ) -> ExecutionReceipt:
         started = time.monotonic()
+        correlation_id = request.run_id or str(uuid.uuid4())
         guard = FilesystemAccessGuard(request.workspace)
         workspace = guard.workspace
         requested_env = dict(request.environment)
+        events: list[dict[str, object]] = []
         def receipt(status, code, decision, exit_status=None, **kwargs):
             reason = kwargs.pop("reason", "")
             usage = kwargs.pop("resource_usage", None) or {
@@ -267,17 +300,47 @@ class LocalExecutionBackend:
                 exit_status,
                 reason=reason,
                 termination_reason=reason,
+                audit_events=tuple(events + [{"event": "process_outcome",
+                                              "run_id": correlation_id,
+                                              "status": status.value,
+                                              "exit_status": exit_status,
+                                              "termination_reason": reason}]),
                 **kwargs,
             )
 
         if not policy.allow_subprocess:
+            events.append({"event": "policy_decision", "run_id": correlation_id,
+                           "allowed": False, "reason": "subprocess capability denied"})
             return receipt(ExecutionStatus.POLICY_DENIED, FailureCode.POLICY_DENIED,
                            {"allowed": False, "reason": "subprocess capability denied"},
                            reason="subprocess capability denied")
         if any(key not in policy.environment for key in requested_env):
+            events.append({"event": "policy_decision", "run_id": correlation_id,
+                           "allowed": False, "reason": "environment variable denied"})
             return receipt(ExecutionStatus.POLICY_DENIED, FailureCode.POLICY_DENIED,
                            {"allowed": False, "reason": "environment variable denied"},
                            reason="environment variable denied")
+        executable = shutil.which(request.command[0]) or request.command[0]
+        if policy.allowed_executables and str(Path(executable).resolve()) not in {
+            str(Path(path).resolve()) for path in policy.allowed_executables
+        }:
+            events.append({"event": "policy_decision", "run_id": correlation_id,
+                           "allowed": False, "reason": "executable capability denied"})
+            return receipt(ExecutionStatus.POLICY_DENIED, FailureCode.POLICY_DENIED,
+                           {"allowed": False, "executable": executable,
+                            "reason": "executable capability denied"},
+                           reason="executable capability denied")
+        for destination in request.network:
+            if not any(destination.host.lower() == grant.host.lower()
+                       and (not grant.ports or set(destination.ports).issubset(grant.ports))
+                       for grant in policy.allowed_network):
+                events.append({"event": "policy_decision", "run_id": correlation_id,
+                               "allowed": False, "reason": "network destination denied",
+                               "host": destination.host})
+                return receipt(ExecutionStatus.POLICY_DENIED, FailureCode.POLICY_DENIED,
+                               {"allowed": False, "host": destination.host,
+                                "reason": "network destination denied"},
+                               reason="network destination denied")
         grants = policy.allowed_paths
         requests = request.requested_paths
         for requested in requests:
@@ -295,6 +358,10 @@ class LocalExecutionBackend:
                                {"allowed": False, "path": requested.path,
                                 "reason": "path capability denied"},
                                reason="path capability denied")
+        events.append({"event": "policy_decision", "run_id": correlation_id,
+                       "allowed": True, "executable": executable,
+                       "paths": [p.path for p in requests],
+                       "network": [n.host for n in request.network]})
         # An empty mapping is intentional: host variables are never inherited.
         env = {key: value for key, value in request.environment if key in policy.environment}
         bwrap = shutil.which("bwrap")
@@ -311,6 +378,8 @@ class LocalExecutionBackend:
             environment=policy.environment,
             timeout_seconds=policy.wall_clock_seconds,
             output_bytes=policy.output_bytes,
+            memory_bytes=policy.memory_bytes,
+            cpu_seconds=policy.cpu_seconds,
             require_isolation=True,
         )
         actual_command = SubprocessExecutor._bubblewrap(bwrap, request.command, effective)
@@ -355,6 +424,17 @@ class LocalExecutionBackend:
                 "command returned nonzero status",
             )
         measured.update(_output_usage(stdout, stderr))
+        memory_exceeded = (policy.memory_bytes
+                           and measured.get("memory_bytes", 0) > policy.memory_bytes)
+        cpu_exceeded = (policy.cpu_seconds
+                        and measured.get("cpu_ns", 0) > policy.cpu_seconds * 1_000_000_000)
+        if memory_exceeded or cpu_exceeded:
+            status, code, reason = (ExecutionStatus.RESOURCE_EXHAUSTED,
+                                    FailureCode.OUTPUT_LIMIT, "resource limit exceeded")
+        if timed_out or output_limited or status == ExecutionStatus.RESOURCE_EXHAUSTED:
+            events.append({"event": "resource_limit_violation", "run_id": correlation_id,
+                           "limit": "wall_clock" if timed_out else
+                           "output_bytes" if output_limited else "process_resource"})
         return receipt(status, code, {"allowed": True, "paths": [p.path for p in requests],
                                       "environment": sorted(requested_env)},
                        process.returncode, stdout=out, stderr=err,
