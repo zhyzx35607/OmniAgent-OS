@@ -71,6 +71,23 @@ def _directory_flags() -> int:
     return os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_CLOEXEC", 0)
 
 
+def _open_root(path: Path) -> int:
+    """Open an absolute directory one component at a time without following links."""
+    flags = _directory_flags() | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path.anchor, flags)
+    try:
+        for part in path.parts[1:]:
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        if not stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise FilesystemError("unsupported_file_type")
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 class FilesystemBroker:
     """Run-scoped filesystem broker using directory descriptors and no-follow opens."""
 
@@ -88,7 +105,10 @@ class FilesystemBroker:
 
     def _audit(self, run_id: str, path: str, operation: Operation, count: int,
                denial: str | None) -> None:
-        normalized = path.replace(os.sep, "/")
+        try:
+            normalized = "/".join(_relative_path(path))
+        except (FilesystemError, TypeError, ValueError):
+            normalized = "<invalid>"
         with self._lock:
             self._events.append(AuditEvent(run_id, normalized, operation, count, denial))
 
@@ -101,8 +121,7 @@ class FilesystemBroker:
             if operation not in capability.operations:
                 continue
             try:
-                resolved = capability.root.resolve(strict=True)
-                fd = os.open(resolved, _directory_flags() | getattr(os, "O_NOFOLLOW", 0))
+                fd = _open_root(capability.root)
                 if not stat.S_ISDIR(os.fstat(fd).st_mode):
                     os.close(fd)
                     continue
