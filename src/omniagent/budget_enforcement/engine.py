@@ -76,7 +76,9 @@ class BudgetEngine:
         )
         self.run = BudgetTree(run_id, limits)
         self.deadline_ns = self.policy.deadline_ns
-        self.deadline_ms = deadline_ms
+        self.deadline_ms = (deadline_ms if deadline_ms is not None else
+                            self.deadline_ns // 1_000_000
+                            if self.deadline_ns is not None else None)
         self.now_ms = 0
         self.committed_results: dict[str, object] = {}
         self._lock = threading.RLock()
@@ -84,6 +86,21 @@ class BudgetEngine:
     def _advance(self, now_ms: int) -> bool:
         if type(now_ms) is not int or now_ms < self.now_ms:
             raise ValueError("now_ms must be a nondecreasing nonnegative integer")
+        if self.run.cancellation.cancelled:
+            return False
+        elapsed = now_ms - self.now_ms
+        if elapsed:
+            # Charge elapsed run time through the same hierarchical ledger used
+            # for admission. Charging a delta avoids double-counting checkpoints.
+            try:
+                self.run.reserve("wall_time_ms", elapsed)
+            except BudgetExceeded:
+                self.now_ms = now_ms
+                self.run.cancellation.cancel("budget_exhausted:wall_time_ms")
+                self.run.events.append(BudgetEvent("budget.preempted", self.run.owner,
+                                                   resource="wall_time_ms",
+                                                   reason="limit_exceeded"))
+                return False
         self.now_ms = now_ms
         if self.deadline_ns is not None and now_ms * 1_000_000 >= self.deadline_ns:
             newly_cancelled = not self.run.cancellation.cancelled
@@ -103,6 +120,8 @@ class BudgetEngine:
         *,
         now_ms: int = 0,
     ) -> Decision:
+        if not isinstance(owner, BudgetTree) or owner._root is not self.run:
+            raise ValueError("owner must belong to this run")
         with self._lock:
             if not self._advance(now_ms):
                 reason = (
@@ -147,13 +166,16 @@ class BudgetEngine:
                                                    reason=reason))
             return not was_cancelled
 
-    def execute(self, operation: Callable[[], T], *, now_ms: int | None = None) -> T:
-        """Run one synchronous agent/tool unit between cooperative checkpoints."""
+    def checkpoint_or_raise(self, *, now_ms: int | None = None) -> None:
+        """Cooperative checkpoint suitable for agent and tool execution hooks."""
         if not self.checkpoint(now_ms=now_ms):
             raise RuntimeError(f"run preempted: {self.run.cancellation.reason}")
+
+    def execute(self, operation: Callable[[], T], *, now_ms: int | None = None) -> T:
+        """Run one synchronous agent/tool unit between cooperative checkpoints."""
+        self.checkpoint_or_raise(now_ms=now_ms)
         result = operation()
-        if not self.checkpoint():
-            raise RuntimeError(f"run preempted: {self.run.cancellation.reason}")
+        self.checkpoint_or_raise()
         return result
 
     async def execute_async(
@@ -163,8 +185,7 @@ class BudgetEngine:
         now_ms: int | None = None,
     ) -> T:
         """Run an awaitable with cancellation racing and checkpoints at boundaries."""
-        if not self.checkpoint(now_ms=now_ms):
-            raise RuntimeError(f"run preempted: {self.run.cancellation.reason}")
+        self.checkpoint_or_raise(now_ms=now_ms)
         task = asyncio.ensure_future(operation())
         watcher = asyncio.create_task(self._wait_cancelled())
         try:
@@ -176,8 +197,7 @@ class BudgetEngine:
                 await asyncio.gather(task, return_exceptions=True)
                 raise RuntimeError(f"run preempted: {self.run.cancellation.reason}")
             result = await task
-            if not self.checkpoint():
-                raise RuntimeError(f"run preempted: {self.run.cancellation.reason}")
+            self.checkpoint_or_raise()
             return result
         finally:
             if not watcher.done():
