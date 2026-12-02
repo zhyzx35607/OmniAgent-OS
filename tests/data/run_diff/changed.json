@@ -1,0 +1,1 @@
+[{"kind":"tool.call","step_id":"s1","payload":{"tool":"lookup","query":"x"}},{"kind":"tool.result","step_id":"s1","payload":{"tool":"lookup","result":"wrong"}},{"kind":"agent.done","step_id":"s2","payload":{"text":"done"}}]
