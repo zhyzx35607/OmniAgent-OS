@@ -16,13 +16,16 @@ def test_alignment_attributes_result_change_and_reorder():
     baseline = load("baseline.json")
     reordered = load("reordered.json")
     changed = load("changed.json")
-    assert any(
-        d.classification == "reordered" for d in compare_records(baseline, reordered).differences
-    )
+    reordered_report = compare_records(baseline, reordered)
+    assert reordered_report.score == 0
+    assert any(d.classification == "reordered" for d in reordered_report.differences)
     report = compare_records(baseline, changed)
     assert report.earliest_divergence == 1
     assert report.score > 0
-    assert report.differences[0].classification == "substitution"
+    assert any(
+        d.classification == "substitution" and d.candidate_index == 1
+        for d in report.differences
+    )
 
 
 def test_cli_is_stable_and_threshold_gates():

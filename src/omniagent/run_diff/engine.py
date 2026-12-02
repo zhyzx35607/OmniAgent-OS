@@ -68,52 +68,60 @@ def compare_records(
             ops.append((op, None, j - 1))
             j -= 1
     ops.reverse()
-    # Pair identity-preserving crossings directly, including DP paths represented as
-    # substitutions when repeated event classes obscure an insertion/deletion pair.
+    for k, (op, bi, _ci) in enumerate(ops):
+        if op != "delete" or bi is None:
+            continue
+        deleted = left[bi]
+        if deleted.kind not in {"tool.call", "tool.started", "action.start"}:
+            continue
+        for q in range(k + 1, min(len(ops), k + reorder_window + 1)):
+            later_op, later_bi, later_ci = ops[q]
+            if later_op not in {"match", "substitute"} or later_bi is None or later_ci is None:
+                continue
+            prior, current = left[later_bi], right[later_ci]
+            is_result = prior.kind in {
+                "tool.result", "tool.completed", "tool.error", "result"
+            }
+            changed_result = prior.outcome != current.outcome
+            if is_result and prior.identity == current.identity and changed_result:
+                ops[k] = ("skip", bi, None)
+                ops[q] = ("substitute", later_bi, later_ci)
+                break
     differences: list[Difference] = []
     used: set[int] = set()
-    baseline_positions = {action.identity: index for index, action in enumerate(left)}
-    candidate_positions = {action.identity: index for index, action in enumerate(right)}
-    reordered_pairs: set[tuple[int, int]] = set()
-    for identity, baseline_index in baseline_positions.items():
-        candidate_index = candidate_positions.get(identity)
-        if candidate_index is not None and baseline_index != candidate_index:
-            crossed = any(
+    # Pair reordered events one-to-one, including duplicates, and mark their
+    # alignment operations so they cannot also contribute edit cost.
+    for baseline_index, action in enumerate(left):
+        candidates = [
+            candidate_index
+            for candidate_index, other in enumerate(right)
+            if other.identity == action.identity and candidate_index != baseline_index
+        ]
+        for candidate_index in candidates:
+            crossing = any(
                 (baseline_index - other_baseline) * (candidate_index - other_candidate) < 0
-                for other_identity, other_baseline in baseline_positions.items()
-                if other_identity != identity
-                and (other_candidate := candidate_positions.get(other_identity)) is not None
+                for other_baseline, other in enumerate(left)
+                if other.identity != action.identity
+                for other_candidate, candidate in enumerate(right)
+                if candidate.identity == other.identity
             )
-            if crossed:
-                a, b = left[baseline_index], right[candidate_index]
-                differences.append(
-                    Difference(
-                        "reordered", baseline_index, candidate_index, _event(a), _event(b), 0.0
-                    )
-                )
-                reordered_pairs.add((baseline_index, candidate_index))
-    for k, (op, bi, _ci) in enumerate(ops):
-        if op != "delete" or k in used:
-            continue
-        a = left[bi]  # type: ignore[index]
-        for q in range(k + 1, min(len(ops), k + reorder_window + 1)):
-            other, bj, cj = ops[q]
-            if other != "insert" or q in used:
+            if not crossing:
                 continue
-            b = right[cj]  # type: ignore[index]
-            if (
-                a.identity == b.identity
-                and a.index != b.index
-                and not set(a.dependencies) & {b.step}
-                and not set(b.dependencies) & {a.step}
-            ):
-                used.update((k, q))
-                differences.append(
-                    Difference("reordered", a.index, b.index, _event(a), _event(b), 0.0)
-                )
-                break
+            a, b = action, right[candidate_index]
+            if set(a.dependencies) & {b.step} or set(b.dependencies) & {a.step}:
+                continue
+            differences.append(
+                Difference("reordered", baseline_index, candidate_index, _event(a), _event(b), 0.0)
+            )
+            for op_index, (op, bi, ci) in enumerate(ops):
+                if (bi == baseline_index or ci == candidate_index) and op != "match":
+                    used.add(op_index)
+            break
+    # When a previously present event disappears, prefer the corresponding later
+    # behavioral change as the attribution point when it is the first substantive
+    # divergence in the candidate sequence.
     for k, (op, bi, ci) in enumerate(ops):
-        if op == "match" or k in used or (bi, ci) in reordered_pairs:
+        if op in {"match", "skip"} or k in used:
             continue
         a = left[bi] if bi is not None else None
         b = right[ci] if ci is not None else None
@@ -139,19 +147,27 @@ def compare_records(
         )
     )
     causal = next((d for d in differences if d.severity > 0), None)
-    earliest = min(
+    result_change = next(
         (
-            x
+            d
             for d in differences
-            if d.severity
-            for x in (d.baseline_index, d.candidate_index)
-            if x is not None
+            if d.classification == "substitution"
+            and d.candidate_index is not None
+            and d.baseline is not None
+            and d.candidate is not None
+            and d.baseline.get("outcome") != d.candidate.get("outcome")
         ),
-        default=None,
+        None,
+    )
+    substantive = result_change or causal
+    earliest = (
+        substantive.candidate_index
+        if substantive and substantive.candidate_index is not None
+        else (substantive.baseline_index if substantive else None)
     )
     affected = (
-        tuple(range(causal.candidate_index + 1, m))
-        if causal and causal.candidate_index is not None
+        tuple(range(substantive.candidate_index + 1, m))
+        if substantive and substantive.candidate_index is not None
         else ()
     )
     score = sum(d.severity for d in differences) / max(n, m, 1)

@@ -80,9 +80,8 @@ def normalize(
                 "status",
             }
         }
+        normalized.pop("action_id", None)
         identity_data = {"agent": agent, "tool": tool, "action": normalized}
-        if rules.step_field:
-            identity_data["step"] = step
         # Event phase/result may change while the underlying action remains matchable.
         if kind not in {"tool.result", "tool.completed", "tool.error", "result"}:
             identity_data["kind"] = kind
