@@ -1,3 +1,4 @@
+import json
 import shutil
 import sys
 import threading
@@ -132,4 +133,27 @@ def test_timeout_and_output_limits_are_enforced(tmp_path):
     output = broker.execute(noisy)
     assert output.limited and len(output.stdout.encode()) <= 64
     assert [item.reason_code for item in broker.decisions[-2:]] == [
-        ReasonCode.RESOURCE_LIMIT, ReasonCode.RESOURCE_LIMIT]
+        ReasonCode.WALL_TIMEOUT, ReasonCode.OUTPUT_LIMIT]
+
+
+def test_timeout_resource_limit_and_success_have_distinct_results(tmp_path):
+    broker = SandboxBroker(policy(tmp_path))
+    timeout = broker.execute(request(tmp_path, command=(sys.executable, "-c",
+        "import time; time.sleep(2)"), limits=ResourceLimits(wall_seconds=0.08, output_bytes=64)))
+    capped = broker.execute(request(tmp_path, command=(sys.executable, "-c",
+        "print('z' * 200)")))
+    normal = broker.execute(request(tmp_path, command=(sys.executable, "-c", "print('ok')")))
+    records = [json.loads(line) for line in broker.decision_jsonl().splitlines()]
+    assert timeout.termination == "wall_timeout" and timeout.limited
+    assert capped.termination == "output_limit" and capped.limited
+    assert normal.returncode == 0 and normal.termination == "exited" and not normal.limited
+    assert [record["reason_code"] for record in records] == [
+        "wall_timeout", "output_limit", "allowed"]
+
+
+def test_backend_reports_available_controls():
+    from omniagent.sandbox_broker import LocalBackend
+
+    capabilities = LocalBackend.capabilities()
+    assert capabilities.backend and capabilities.detail
+    assert capabilities.cpu_limit and capabilities.memory_limit
