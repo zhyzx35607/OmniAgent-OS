@@ -11,8 +11,7 @@ from typing import Any
 
 from ..orchestration import AgentResult, OrchestrationPlan, Supervisor, TaskSpec
 from ..policy import Policy
-from ..providers import HTTPProvider
-from ..router import LLMRouter
+from ..router import LLMRouter, configured_router_from_environment
 
 SUPPORTED_SUFFIXES = {".md", ".markdown", ".txt", ".text"}
 MAX_DOCUMENTS = 500
@@ -88,47 +87,8 @@ def normalize_documents(
 
 
 def build_router() -> LLMRouter:
-    """Build the configured HTTP provider without falling back to the offline mock."""
-    provider = os.environ.get("OMNIAGENT_PROVIDER", "openai-responses").strip().lower()
-    model_defaults = {
-        "openai-responses": "gpt-4.1-mini",
-        "openai-chat": "gpt-4.1-mini",
-        "anthropic": "claude-3-5-haiku-latest",
-        "gemini": "gemini-2.0-flash",
-    }
-    if provider not in model_defaults:
-        raise ValueError(
-            "OMNIAGENT_PROVIDER must be openai-responses, openai-chat, anthropic, or gemini"
-        )
-    model = os.environ.get("OMNIAGENT_MODEL", model_defaults[provider]).strip()
-    if not model:
-        raise ValueError("OMNIAGENT_MODEL must not be empty")
-    key_names = {
-        "openai-responses": "OPENAI_API_KEY",
-        "openai-chat": "OPENAI_API_KEY",
-        "anthropic": "ANTHROPIC_API_KEY",
-        "gemini": "GEMINI_API_KEY",
-    }
-    api_key = os.environ.get("OMNIAGENT_API_KEY") or os.environ.get(key_names[provider])
-    if not api_key:
-        raise ValueError(
-            f"No API credential found. Set OMNIAGENT_API_KEY or {key_names[provider]}"
-        )
-    endpoint = os.environ.get("OMNIAGENT_ENDPOINT")
-    if not endpoint:
-        if provider in {"openai-responses", "openai-chat"}:
-            base = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-            suffix = "/responses" if provider == "openai-responses" else "/chat/completions"
-            endpoint = base if base.endswith(suffix) else base + suffix
-        elif provider == "anthropic":
-            endpoint = "https://api.anthropic.com/v1/messages"
-        else:
-            endpoint = (
-                "https://generativelanguage.googleapis.com/v1beta/models/"
-                f"{model}:generateContent"
-            )
-    http_provider = HTTPProvider(endpoint, api_key, provider, model)
-    return LLMRouter({provider: http_provider})
+    """Return the application's configured provider router, never an offline mock."""
+    return configured_router_from_environment()
 
 
 def load_policy(policy_path: str | Path | None = None) -> Policy | None:

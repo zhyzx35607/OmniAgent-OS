@@ -17,6 +17,9 @@ def record_decision(item: ApprovalItem, ledger_path: str | Path) -> None:
 
 def apply_decision(item: ApprovalItem, ledger_path: str | Path) -> dict[str, Any] | None:
     """Record the decision, then resume the selective workflow when approved."""
+    if item.run_context.get("workflow_name") == "folder_task":
+        record_decision(item, item.run_context["ledger_path"])
+        return {"folder_task_run_id": item.run_context["folder_run_id"]}
     record_decision(item, ledger_path)
     if item.decision != "approve":
         return None

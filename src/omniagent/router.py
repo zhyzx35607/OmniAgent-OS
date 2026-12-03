@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -66,3 +67,49 @@ class LLMRouter:
                     if attempt < self.retries:
                         time.sleep(self.backoff * (2**attempt))
         raise RuntimeError("all providers failed: " + "; ".join(failures))
+
+
+def configured_router_from_environment() -> LLMRouter:
+    """Build an LLM router from the application's provider environment settings."""
+    provider_name = os.environ.get("OMNIAGENT_PROVIDER", "openai-responses").strip().lower()
+    model_defaults = {
+        "openai-responses": "gpt-4.1-mini",
+        "openai-chat": "gpt-4.1-mini",
+        "anthropic": "claude-3-5-haiku-latest",
+        "gemini": "gemini-2.0-flash",
+    }
+    if provider_name not in model_defaults:
+        raise ValueError(
+            "OMNIAGENT_PROVIDER must be openai-responses, openai-chat, anthropic, or gemini"
+        )
+    model = os.environ.get("OMNIAGENT_MODEL", model_defaults[provider_name]).strip()
+    if not model:
+        raise ValueError("OMNIAGENT_MODEL must not be empty")
+    key_names = {
+        "openai-responses": "OPENAI_API_KEY",
+        "openai-chat": "OPENAI_API_KEY",
+        "anthropic": "ANTHROPIC_API_KEY",
+        "gemini": "GEMINI_API_KEY",
+    }
+    api_key = os.environ.get("OMNIAGENT_API_KEY") or os.environ.get(key_names[provider_name])
+    if not api_key:
+        raise ValueError(
+            f"No API credential found. Set OMNIAGENT_API_KEY or {key_names[provider_name]}"
+        )
+    endpoint = os.environ.get("OMNIAGENT_ENDPOINT")
+    if not endpoint:
+        if provider_name in {"openai-responses", "openai-chat"}:
+            base = os.environ.get("OPENAI_BASE_URL", "https://api.openai.com/v1").rstrip("/")
+            suffix = "/responses" if provider_name == "openai-responses" else "/chat/completions"
+            endpoint = base if base.endswith(suffix) else base + suffix
+        elif provider_name == "anthropic":
+            endpoint = "https://api.anthropic.com/v1/messages"
+        else:
+            endpoint = (
+                "https://generativelanguage.googleapis.com/v1beta/models/"
+                f"{model}:generateContent"
+            )
+
+    from .providers import HTTPProvider
+
+    return LLMRouter({provider_name: HTTPProvider(endpoint, api_key, provider_name, model)})

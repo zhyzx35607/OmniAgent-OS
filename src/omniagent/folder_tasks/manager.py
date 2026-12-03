@@ -8,10 +8,14 @@ import json
 import threading
 import uuid
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from ..policy import Policy
+from ..approval_inbox import ApprovalItem, ArtifactChange, Inbox, record_run_review
+from ..policy import Decision, Policy, evaluate
+from ..trace import EventLedger
 from .runner import FolderDocument, normalize_documents, run_documents
 
 
@@ -20,6 +24,7 @@ class FolderTaskManager:
         self.root = Path(data_dir).expanduser().resolve()
         self.root.mkdir(parents=True, exist_ok=True)
         self.policy = policy
+        self.inbox = Inbox(self.root / "approvals.json")
         self._lock = threading.RLock()
         self._runs: dict[str, dict[str, Any]] = {}
         self._threads: dict[str, list[threading.Thread]] = {}
@@ -86,19 +91,101 @@ class FolderTaskManager:
         return self.get_run(run_id)
 
     def _launch(self, run_id: str, document_ids: list[str]) -> None:
+        runnable_ids = []
+        approved_rule_indexes = {}
         with self._lock:
             state = self._runs[run_id]
             for document_id in document_ids:
-                self._document_record(state, document_id)["attempts"] += 1
+                document = self._document_record(state, document_id)
+                attempt = document["attempts"] + 1
+                execution_run_id = f"{run_id}-{document_id}-{attempt}"
+                decision = (
+                    evaluate(self.policy, tool="folder_document", capabilities=set(),
+                             run_id=execution_run_id)
+                    if self.policy
+                    else None
+                )
+                approved = document.pop("approved", False)
+                if decision and decision.effect == "require_review" and approved:
+                    assert decision.rule_index is not None
+                    approved_rule_indexes[document_id] = decision.rule_index
+                elif decision and decision.effect == "require_review":
+                    self._record_policy_decision(
+                        run_id, attempt, execution_run_id, document_id, decision
+                    )
+                    self._request_approval(run_id, document, execution_run_id, decision)
+                    document["status"] = "awaiting_approval"
+                    continue
+                elif decision and not decision.allowed:
+                    self._record_policy_decision(
+                        run_id, attempt, execution_run_id, document_id, decision
+                    )
+                    document["status"] = "failed"
+                    document["error"] = {
+                        "type": "policy_denied",
+                        "message": decision.reason,
+                    }
+                    continue
+                document["attempts"] = attempt
+                document["status"] = "queued"
+                runnable_ids.append(document_id)
+            self._refresh_run_status(state)
             self._save(state)
+        if not runnable_ids:
+            return
         thread = threading.Thread(
             target=self._execute,
-            args=(run_id, document_ids),
+            args=(run_id, runnable_ids, approved_rule_indexes),
             name=f"folder-task-{run_id}",
             daemon=True,
         )
         self._threads.setdefault(run_id, []).append(thread)
         thread.start()
+
+    def _record_policy_decision(self, run_id: str, attempt: int, execution_run_id: str,
+                                document_id: str, decision: Decision) -> None:
+        event_store = self._run_dir(run_id) / f".events-{document_id}-{attempt}.sqlite"
+        EventLedger(event_store).append(
+            execution_run_id,
+            "policy.decision",
+            0,
+            {"task_id": document_id, "decision": decision.to_dict()},
+        )
+
+    def _request_approval(self, run_id: str, document: dict[str, Any],
+                          execution_run_id: str, decision: Decision) -> None:
+        attempt = int(execution_run_id.rsplit("-", 1)[1])
+        event_store = self._run_dir(run_id) / f".events-{document['id']}-{attempt}.sqlite"
+        item = ApprovalItem(
+            item_id=f"folder-{uuid.uuid4().hex}",
+            run_id=execution_run_id,
+            step_id=document["id"],
+            action=f"Send {document['path']} to the configured agent",
+            reason=decision.reason,
+            artifacts=(ArtifactChange(
+                document["path"],
+                {"provider_submission": "not approved"},
+                {"provider_submission": "send source document for processing"},
+            ),),
+            run_context={
+                "workflow_name": "folder_task",
+                "document_id": document["id"],
+                "folder_run_id": run_id,
+                "ledger_path": str(event_store.resolve()),
+            },
+        )
+        self.inbox.add(item)
+        document["approval_id"] = item.item_id
+        document["approval_reason"] = decision.reason
+
+    def _approved_policy(self, rule_indexes: list[int]) -> Policy | None:
+        if self.policy is None or not rule_indexes:
+            return self.policy
+        rules = list(self.policy.rules)
+        for index in rule_indexes:
+            if 0 <= index < len(rules) and rules[index].effect == "require_review":
+                rules[index] = replace(rules[index], effect="allow")
+        return Policy(tuple(rules), self.policy.max_rules)
 
     def _document_record(self, state: dict[str, Any], document_id: str) -> dict[str, Any]:
         for document in state["documents"]:
@@ -121,12 +208,15 @@ class FolderTaskManager:
         statuses = [document["status"] for document in state["documents"]]
         if any(status in {"queued", "running"} for status in statuses):
             state["status"] = "running"
+        elif "awaiting_approval" in statuses:
+            state["status"] = "awaiting_approval"
         elif any(status == "failed" for status in statuses):
             state["status"] = "failed"
         else:
             state["status"] = "completed"
 
-    def _execute(self, run_id: str, document_ids: list[str]) -> None:
+    def _execute(self, run_id: str, document_ids: list[str],
+                 approved_rule_indexes: dict[str, int]) -> None:
         with self._lock:
             state = self._runs[run_id]
             instruction = (self._run_dir(run_id) / "instruction.txt").read_text(encoding="utf-8")
@@ -138,29 +228,40 @@ class FolderTaskManager:
             ).read_text(encoding="utf-8")
             sources.append(FolderDocument.create(document["path"], content,
                                                  identity=document["id"]))
-        attempts = max((document["attempts"] for document in selected), default=1)
-        event_store = self._run_dir(run_id) / f".events-{attempts}.sqlite"
-        try:
-            outcome = run_documents(
-                sources,
-                instruction,
-                run_id=f"{run_id}-{attempts}",
-                event_store=event_store,
-                policy=self.policy,
-                status_callback=lambda doc_id, status, error: (
-                    self._set_document(run_id, doc_id, status, error)
-                    if status == "running"
-                    else None
-                ),
-            )
-        except Exception as error:
-            failure = {"type": type(error).__name__, "message": str(error)[:500]}
-            for document in selected:
-                self._set_document(run_id, document["id"], "failed", failure)
-            return
-        for document in selected:
+        source_by_id = {document.document_id: document for document in sources}
+
+        def execute_document(document: dict[str, Any]) -> tuple[str, dict[str, Any]]:
             document_id = document["id"]
-            result = outcome["documents"][document_id]
+            attempt = document["attempts"]
+            try:
+                outcome = run_documents(
+                    [source_by_id[document_id]],
+                    instruction,
+                    run_id=f"{run_id}-{document_id}-{attempt}",
+                    event_store=self._run_dir(run_id)
+                    / f".events-{document_id}-{attempt}.sqlite",
+                    policy=self._approved_policy(
+                        [approved_rule_indexes[document_id]]
+                        if document_id in approved_rule_indexes
+                        else []
+                    ),
+                    status_callback=lambda doc_id, status, error: (
+                        self._set_document(run_id, doc_id, status, error)
+                        if status == "running"
+                        else None
+                    ),
+                )
+                return document_id, outcome["documents"][document_id]
+            except Exception as error:
+                return document_id, {
+                    "status": "failed",
+                    "error": {"type": type(error).__name__, "message": str(error)[:500]},
+                }
+
+        with ThreadPoolExecutor(max_workers=min(4, len(selected))) as pool:
+            outcomes = list(pool.map(execute_document, selected))
+        for document_id, result in outcomes:
+            document = self._document_record(self._runs[run_id], document_id)
             if result["status"] == "succeeded":
                 path = self._run_dir(run_id) / "results" / f"{document_id}.md"
                 path.write_text(result["text"], encoding="utf-8")
@@ -179,6 +280,10 @@ class FolderTaskManager:
             document = self._document_record(state, document_id)
             if document["status"] != "failed":
                 raise ValueError("only an unsuccessful document can be retried")
+            if document.get("error", {}).get("type") in {
+                "policy_denied", "approval_rejected", "approval_changes_requested"
+            }:
+                raise ValueError("policy and approval outcomes require a new folder run")
             document["status"] = "queued"
             document["error"] = None
             self._refresh_run_status(state)
@@ -186,7 +291,61 @@ class FolderTaskManager:
         self._launch(run_id, [document_id])
         return self.get_run(run_id)
 
+    def decide_approval(self, run_id: str, document_id: str,
+                        decision: str) -> dict[str, Any]:
+        with self._lock:
+            state = self._runs.get(run_id)
+            if state is None:
+                raise KeyError(run_id)
+            document = self._document_record(state, document_id)
+            if document["status"] != "awaiting_approval" or not document.get("approval_id"):
+                raise ValueError("document is not awaiting approval")
+            self.inbox.decide(document["approval_id"], decision)
+        return self.get_run(run_id)
+
+    def _reconcile_approvals(self, run_id: str) -> None:
+        approved_documents = []
+        with self._lock:
+            state = self._runs.get(run_id)
+            if state is None:
+                raise KeyError(run_id)
+            for document in state["documents"]:
+                if document["status"] != "awaiting_approval":
+                    continue
+                item = self.inbox.get(document["approval_id"])
+                if item.status == "pending":
+                    continue
+                event_store = item.run_context["ledger_path"]
+                ledger = EventLedger(event_store)
+                if not any(
+                    event.kind == "run_review"
+                    and event.payload.get("approval_id") == item.item_id
+                    for event in ledger.events(item.run_id)
+                ):
+                    record_run_review(ledger, item)
+                if item.status == "approved":
+                    document["approved"] = True
+                    document["status"] = "queued"
+                    document["error"] = None
+                    approved_documents.append(document["id"])
+                else:
+                    error_type = (
+                        "approval_rejected"
+                        if item.status == "rejected"
+                        else "approval_changes_requested"
+                    )
+                    document["status"] = "failed"
+                    document["error"] = {
+                        "type": error_type,
+                        "message": item.note or f"Approval was {item.status.replace('_', ' ')}.",
+                    }
+            self._refresh_run_status(state)
+            self._save(state)
+        if approved_documents:
+            self._launch(run_id, approved_documents)
+
     def get_run(self, run_id: str) -> dict[str, Any]:
+        self._reconcile_approvals(run_id)
         with self._lock:
             state = self._runs.get(run_id)
             if state is None:
@@ -194,6 +353,11 @@ class FolderTaskManager:
             result = copy.deepcopy(state)
         for document in result["documents"]:
             document["document_id"] = document["id"]
+            document["retryable"] = document["status"] == "failed" and document.get(
+                "error", {}
+            ).get("type") not in {
+                "policy_denied", "approval_rejected", "approval_changes_requested"
+            }
             document["result_url"] = (
                 f"/api/runs/{run_id}/documents/{document['id']}/result"
                 if document["status"] == "succeeded"

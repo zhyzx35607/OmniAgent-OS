@@ -158,6 +158,31 @@ h1 {
   background: var(--paper);
   box-shadow: var(--shadow);
 }
+.workspace-card {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  max-width: 620px;
+  padding: 20px;
+  text-decoration: none;
+  transition: border-color .15s ease, transform .15s ease;
+}
+.workspace-card:hover { border-color: #b9c9f5; transform: translateY(-1px); }
+.workspace-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--blue);
+  background: var(--blue-pale);
+  font-size: 20px;
+}
+.workspace-copy { display: grid; gap: 5px; }
+.workspace-copy strong { color: #263951; font-size: 13px; }
+.workspace-copy span { color: var(--muted); font-size: 11px; line-height: 1.5; }
+.workspace-arrow { margin-left: auto; color: var(--blue); font-size: 16px; }
 .composer { padding: 23px 25px 18px; }
 .section-title-row, .run-title-line, .composer-footer, .instruction-footer {
   display: flex;
@@ -375,6 +400,7 @@ progress::-moz-progress-bar { border-radius: 8px; background: #5478e8; }
 .mini-status.succeeded { background: #56a477; }
 .mini-status.failed { background: #d06a68; }
 .mini-status.running { background: #d4a73d; box-shadow: 0 0 0 3px #fff4d7; }
+.mini-status.awaiting_approval { background: #d4a73d; box-shadow: 0 0 0 3px #fff4d7; }
 .item-arrow { color: #a0aaba; font-size: 13px; }
 .document-panel { padding: 0; }
 .empty-detail { display: grid; min-height: 280px; align-content: center; justify-items: center; padding: 32px; text-align: center; }
@@ -388,6 +414,7 @@ progress::-moz-progress-bar { border-radius: 8px; background: #5478e8; }
 .detail-state.succeeded { color: var(--green); background: var(--green-pale); }
 .detail-state.failed { color: var(--red); background: var(--red-pale); }
 .detail-state.running, .detail-state.pending { color: var(--amber); background: var(--amber-pale); }
+.detail-state.awaiting_approval { color: var(--amber); background: var(--amber-pale); }
 .detail-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 18px; border-bottom: 1px solid #edf0f4; }
 .text-button, .download-link {
   display: inline-flex;

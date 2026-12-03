@@ -9,6 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
+from ..policy import Policy
 from .manager import FolderTaskManager
 
 WEB_ROOT = Path(__file__).with_name("web")
@@ -39,7 +40,9 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(content_length))
 
     def _static(self, path: str) -> None:
-        if path in {"/", "/folder-tasks", "/folder-tasks/"}:
+        if path in {"/", "/home"}:
+            file_path = WEB_ROOT / "home.html"
+        elif path in {"/folder-tasks", "/folder-tasks/"}:
             file_path = WEB_ROOT / "index.html"
         elif path.startswith("/folder-tasks/assets/"):
             name = path.removeprefix("/folder-tasks/assets/")
@@ -144,6 +147,26 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 return
             self._json(run, 202)
             return
+        approval_match = re.fullmatch(
+            r"/api/runs/([a-f0-9]+)/documents/([a-f0-9]+)/approval", path
+        )
+        if approval_match:
+            run_id, document_id = approval_match.groups()
+            try:
+                request = self._body()
+                if not isinstance(request, dict):
+                    raise ValueError("request must be a JSON object")
+                run = self.manager.decide_approval(
+                    run_id, document_id, request.get("decision")
+                )
+            except KeyError:
+                self._error("run or document not found", 404)
+                return
+            except (ValueError, json.JSONDecodeError) as error:
+                self._error(str(error), 409)
+                return
+            self._json(run, 202)
+            return
         self._error("not found", 404)
 
     def log_message(self, format: str, *args: object) -> None:
@@ -151,14 +174,15 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
 
 def serve(
-    host: str = "127.0.0.1", port: int = 8765, data_dir: str | Path = ".folder_tasks"
+    host: str = "127.0.0.1", port: int = 8765, data_dir: str | Path = ".folder_tasks",
+    *, policy: Policy | None = None,
 ) -> None:
     if host not in {"127.0.0.1", "localhost", "::1"}:
         raise ValueError("the folder-task web app can only bind to a loopback address")
     handler = type(
         "ConfiguredFolderTaskHandler",
         (FolderTaskHandler,),
-        {"manager": FolderTaskManager(data_dir)},
+        {"manager": FolderTaskManager(data_dir, policy=policy)},
     )
     server = ThreadingHTTPServer((host, port), handler)
     print(f"Folder tasks available at http://{host}:{server.server_port}/folder-tasks")

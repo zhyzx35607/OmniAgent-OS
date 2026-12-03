@@ -15,7 +15,9 @@ from urllib.request import Request, urlopen
 from omniagent.folder_tasks.manager import FolderTaskManager
 from omniagent.folder_tasks.runner import FolderDocument, run_documents
 from omniagent.folder_tasks.webapp import FolderTaskHandler
+from omniagent.policy import Policy
 from omniagent.router import LLMRouter
+from omniagent.trace import EventLedger
 
 
 class DocumentProvider:
@@ -71,13 +73,15 @@ def test_retry_keeps_completed_result_and_packages_current_outcomes(tmp_path, mo
     import omniagent.folder_tasks.manager as manager_module
 
     invocations = []
+    calls_by_path = {}
 
     def run_selected(documents, instruction, *, status_callback, **kwargs):
         invocations.append([document.document_id for document in documents])
         outcomes = {}
         for document in documents:
             status_callback(document.document_id, "running", None)
-            if document.path == "b.md" and len(invocations) == 1:
+            calls_by_path[document.path] = calls_by_path.get(document.path, 0) + 1
+            if document.path == "b.md" and calls_by_path[document.path] == 1:
                 outcomes[document.document_id] = {
                     "status": "failed",
                     "error": {"type": "provider_error", "message": "temporary"},
@@ -122,8 +126,101 @@ def test_retry_keeps_completed_result_and_packages_current_outcomes(tmp_path, mo
 
     updated = manager.get_run(run["run_id"])
     assert [item["status"] for item in updated["documents"]] == ["succeeded", "succeeded"]
-    assert invocations[1] == [retry_id]
+    assert [retry_id] in invocations
     completed_after_retry, _ = manager.result_text(run["run_id"], first_id)
     assert completed_after_retry == completed_before_retry
     with zipfile.ZipFile(io.BytesIO(manager.results_zip(run["run_id"]))) as bundle:
         assert len([name for name in bundle.namelist() if name.endswith(".result.md")]) == 2
+
+
+def test_policy_review_uses_approval_inbox_before_provider_dispatch(tmp_path, monkeypatch):
+    import omniagent.folder_tasks.manager as manager_module
+
+    calls = []
+
+    class CountingProvider:
+        def generate(self, prompt, **options):
+            calls.append(prompt)
+            return "Approved provider result"
+
+    actual_run_documents = run_documents
+
+    def run_with_provider(*args, **kwargs):
+        return actual_run_documents(
+            *args,
+            router_factory=lambda: LLMRouter({"test-provider": CountingProvider()}),
+            **kwargs,
+        )
+
+    monkeypatch.setattr(manager_module, "run_documents", run_with_provider)
+    policy = Policy.from_dict({
+        "rules": [{
+            "effect": "require_review",
+            "tools": ["folder_document"],
+            "reason": "Review source sharing first.",
+        }],
+    })
+    manager = FolderTaskManager(tmp_path / "data", policy=policy)
+    run = manager.start_run("Extract actions", [
+        {"path": "north.md", "content": "North source"},
+        {"path": "south.md", "content": "South source"},
+    ])
+    first, second = run["documents"]
+
+    assert [document["status"] for document in run["documents"]] == [
+        "awaiting_approval", "awaiting_approval"
+    ]
+    assert calls == []
+    assert manager.inbox.get(first["approval_id"]).status == "pending"
+    assert manager.inbox.get(second["approval_id"]).status == "pending"
+
+    handler = type("TestFolderTaskHandler", (FolderTaskHandler,), {"manager": manager})
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    approval_url = (
+        f"{base_url}/api/runs/{run['run_id']}"
+        f"/documents/{first['id']}/approval"
+    )
+    try:
+        with urlopen(f"{base_url}/") as response:
+            assert "Workspace" in response.read().decode()
+        with urlopen(f"{base_url}/folder-tasks") as response:
+            assert "Folder tasks" in response.read().decode()
+        request = Request(
+            approval_url,
+            data=json.dumps({"decision": "approve"}).encode(),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(request) as response:
+            assert response.status == 202
+            assert json.loads(response.read())["run_id"] == run["run_id"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+    manager.wait(run["run_id"])
+    assert manager.get_run(run["run_id"])["documents"][0]["status"] == "succeeded"
+    assert manager.get_run(run["run_id"])["documents"][1]["status"] == "awaiting_approval"
+    assert len(calls) == 1
+
+    manager.decide_approval(run["run_id"], second["id"], "approve")
+    manager.wait(run["run_id"])
+
+    result = manager.get_run(run["run_id"])
+    assert [document["status"] for document in result["documents"]] == [
+        "succeeded", "succeeded"
+    ]
+    assert len(calls) == 2
+    assert any("North source" in prompt for prompt in calls)
+    assert any("South source" in prompt for prompt in calls)
+    for document in result["documents"]:
+        events = EventLedger(
+            tmp_path / "data" / "runs" / run["run_id"]
+            / f".events-{document['id']}-1.sqlite"
+        ).events(f"{run['run_id']}-{document['id']}-1")
+        assert any(event.kind == "run_review" for event in events)
+        assert any(event.kind == "task.completed" for event in events)

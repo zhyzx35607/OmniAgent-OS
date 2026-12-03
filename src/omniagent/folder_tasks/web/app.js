@@ -29,6 +29,7 @@ const state = {
 const successStatuses = new Set(["success", "succeeded", "complete", "completed"]);
 const failedStatuses = new Set(["failed", "error", "unsuccessful", "cancelled", "canceled", "blocked"]);
 const activeStatuses = new Set(["pending", "queued", "running", "processing", "retrying"]);
+const approvalStatuses = new Set(["awaiting_approval"]);
 
 function statusOf(document) {
   const status = String(document.status || "pending").toLowerCase();
@@ -97,7 +98,8 @@ function setMessage(message, kind = "error") {
 }
 
 function updateSubmitButton() {
-  const runBusy = state.run && state.run.documents.some((document) => activeStatuses.has(document.status));
+  const runBusy = state.run && state.run.documents.some((document) =>
+    activeStatuses.has(document.status) || approvalStatuses.has(document.status));
   runButton.disabled = state.submitting || runBusy || state.files.length === 0 || !instructionInput.value.trim();
   runButton.querySelector("span:first-child").textContent = state.submitting ? "Starting…" : "Run on folder";
 }
@@ -128,9 +130,11 @@ function renderRun() {
   const documents = state.run.documents;
   const successes = documents.filter((document) => document.status === "succeeded").length;
   const failures = documents.filter((document) => document.status === "failed").length;
+  const approvals = documents.filter((document) => approvalStatuses.has(document.status)).length;
   const finished = successes + failures;
   const total = documents.length;
   const active = finished < total;
+  const working = documents.filter((document) => activeStatuses.has(document.status)).length;
 
   runSection.hidden = false;
   sourceCount.textContent = String(total);
@@ -141,14 +145,13 @@ function renderRun() {
   runState.classList.toggle("complete", !active && failures === 0);
   runState.classList.toggle("failed", !active && failures > 0 && successes === 0);
   runState.querySelector("span:last-child").textContent = active
-    ? "In progress"
+    ? approvals && !working ? "Awaiting approval" : "In progress"
     : failures
       ? "Review needed"
       : "Complete";
 
   if (active) {
-    const working = documents.filter((document) => activeStatuses.has(document.status)).length;
-    runSummary.textContent = `${successes} complete · ${working} in progress · ${failures} need attention`;
+    runSummary.textContent = `${successes} complete · ${working} processing · ${approvals} awaiting approval · ${failures} need attention`;
   } else if (failures) {
     runSummary.textContent = `${successes} results ready · ${failures} unsuccessful ${failures === 1 ? "document" : "documents"} can be retried individually.`;
   } else {
@@ -196,7 +199,9 @@ function renderSourceList() {
     statusDot.className = `mini-status ${status}`;
     statusDot.setAttribute("aria-hidden", "true");
     const statusLabel = document.createElement("span");
-    statusLabel.textContent = status === "succeeded" ? "Result ready" : status;
+    statusLabel.textContent = status === "succeeded"
+      ? "Result ready"
+      : status === "awaiting_approval" ? "Needs approval" : status;
     statusLine.append(statusDot, statusLabel);
     copy.append(name, statusLine);
 
@@ -265,7 +270,22 @@ function renderDocumentDetail() {
     download.innerHTML = '<span aria-hidden="true">↓</span> Download result';
     actions.append(download);
   }
-  if (status === "failed") {
+  if (status === "awaiting_approval") {
+    const approve = document.createElement("button");
+    approve.type = "button";
+    approve.className = "text-button primary";
+    approve.textContent = state.retrying.has(item.id) ? "Approving…" : "Approve and process";
+    approve.disabled = state.retrying.has(item.id);
+    approve.addEventListener("click", () => decideApproval(item, "approve"));
+    const reject = document.createElement("button");
+    reject.type = "button";
+    reject.className = "text-button";
+    reject.textContent = "Reject";
+    reject.disabled = state.retrying.has(item.id);
+    reject.addEventListener("click", () => decideApproval(item, "reject"));
+    actions.append(approve, reject);
+  }
+  if (status === "failed" && item.retryable !== false) {
     const retry = document.createElement("button");
     retry.type = "button";
     retry.className = "text-button primary";
@@ -300,10 +320,17 @@ function renderDocumentDetail() {
       message.textContent = error;
       content.append(message);
     }
-    const explanation = document.createElement("p");
-    explanation.className = "field-hint";
-    explanation.textContent = "Retrying will run the instruction for this document only. Other finished results are preserved.";
-    content.append(explanation);
+    if (item.retryable !== false) {
+      const explanation = document.createElement("p");
+      explanation.className = "field-hint";
+      explanation.textContent = "Retrying will run the instruction for this document only. Other finished results are preserved.";
+      content.append(explanation);
+    }
+  } else if (status === "awaiting_approval") {
+    const message = document.createElement("p");
+    message.className = "preview-placeholder";
+    message.textContent = item.approval_reason || "Policy requires approval before the source is sent to the configured provider.";
+    content.append(message);
   } else {
     const message = document.createElement("p");
     message.className = "preview-placeholder";
@@ -346,7 +373,8 @@ async function loadPreview(item) {
 }
 
 function isRunActive() {
-  return state.run?.documents.some((document) => activeStatuses.has(document.status)) ?? false;
+  return state.run?.documents.some((document) =>
+    activeStatuses.has(document.status) || approvalStatuses.has(document.status)) ?? false;
 }
 
 function schedulePoll(delay = 1200) {
@@ -389,6 +417,31 @@ async function retryDocument(item) {
     state.retrying.delete(item.id);
     renderDocumentDetail();
     setMessage(`Retry failed for ${item.path}: ${error.message}`);
+  }
+}
+
+async function decideApproval(item, decision) {
+  if (state.retrying.has(item.id)) return;
+  state.retrying.add(item.id);
+  renderDocumentDetail();
+  try {
+    const payload = await apiRequest(
+      `/api/runs/${encodeURIComponent(state.run.run_id)}/documents/${safeDocumentId(item)}/approval`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision }),
+      },
+    );
+    const updated = normalizeRun(payload);
+    if (updated.documents.length) state.run = updated;
+    state.retrying.delete(item.id);
+    renderRun();
+    schedulePoll(350);
+  } catch (error) {
+    state.retrying.delete(item.id);
+    renderDocumentDetail();
+    setMessage(`Could not record the approval for ${item.path}: ${error.message}`);
   }
 }
 
