@@ -10,6 +10,9 @@ from typing import Any
 
 from .engine import Capability, EvaluationContext, Policy, Principal, evaluate
 
+_MAX_SCENARIOS = 10000
+_MAX_SCENARIO_BYTES = 16 * 1024 * 1024
+
 
 def _capabilities(value: Any) -> tuple[Capability, ...]:
     if not isinstance(value, list):
@@ -79,7 +82,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.max_evaluations < 0:
             raise ValueError("max-evaluations must be nonnegative")
         policy = Policy.load(args.policy)
-        content = Path(args.scenarios).read_text(encoding="utf-8")
+        with Path(args.scenarios).open("rb") as source:
+            scenario_bytes = source.read(_MAX_SCENARIO_BYTES + 1)
+        if len(scenario_bytes) > _MAX_SCENARIO_BYTES:
+            raise ValueError(f"scenario file exceeds {_MAX_SCENARIO_BYTES} bytes")
+        content = scenario_bytes.decode("utf-8")
         try:
             scenarios = json.loads(content)
         except json.JSONDecodeError:
@@ -88,10 +95,13 @@ def main(argv: list[str] | None = None) -> int:
             scenarios = [scenarios]
         if not isinstance(scenarios, list):
             raise ValueError("scenarios must be an array or object")
-        for row in scenarios:
+        if len(scenarios) > _MAX_SCENARIOS:
+            raise ValueError(f"scenarios must contain at most {_MAX_SCENARIOS} entries")
+        decisions = [_scenario(row, policy, args.max_evaluations) for row in scenarios]
+        for decision in decisions:
             print(
                 json.dumps(
-                    _scenario(row, policy, args.max_evaluations),
+                    decision,
                     sort_keys=True,
                     separators=(",", ":"),
                     allow_nan=False,

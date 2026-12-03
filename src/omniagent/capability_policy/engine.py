@@ -5,11 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
+from types import MappingProxyType
 from typing import Any, Literal
 
 Effect = Literal["allow", "deny", "require_approval"]
 _LIMITS = frozenset({"cpu", "memory_mb", "timeout"})
+_MAX_POLICY_BYTES = 16 * 1024 * 1024
 
 
 def _name(value: Any, label: str) -> None:
@@ -17,9 +20,18 @@ def _name(value: Any, label: str) -> None:
         raise ValueError(f"{label} must be a nonempty string of at most 256 characters")
 
 
-def _string_map(value: Any, label: str) -> None:
+def _is_finite(value: int | float) -> bool:
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
+def _freeze_string_map(value: Any, label: str) -> Mapping[str, str]:
+    if value is None:
+        return MappingProxyType({})
     if (
-        not isinstance(value, dict)
+        not isinstance(value, Mapping)
         or len(value) > 128
         or any(
             not isinstance(key, str)
@@ -30,21 +42,43 @@ def _string_map(value: Any, label: str) -> None:
         )
     ):
         raise ValueError(f"{label} must be a bounded string map")
+    return MappingProxyType(dict(value))
 
 
-def _limits(value: Any, label: str) -> None:
+def _freeze_limits(value: Any, label: str) -> Mapping[str, float]:
+    if value is None:
+        return MappingProxyType({})
     if (
-        not isinstance(value, dict)
+        not isinstance(value, Mapping)
         or set(value) - _LIMITS
         or any(
             not isinstance(amount, (int, float))
             or isinstance(amount, bool)
-            or not math.isfinite(amount)
+            or not _is_finite(amount)
             or amount < 0
             for amount in value.values()
         )
     ):
         raise ValueError(f"{label} must contain finite nonnegative known resource limits")
+    return MappingProxyType(dict(value))
+
+
+def _freeze_names(value: Any, label: str, *, maximum: int = 128) -> tuple[str, ...]:
+    if not isinstance(value, (tuple, list)) or not 1 <= len(value) <= maximum:
+        raise ValueError(f"{label} must contain 1 to {maximum} entries")
+    for item in value:
+        _name(item, label)
+    return tuple(value)
+
+
+def _freeze_capabilities(value: Any, label: str) -> tuple[Capability, ...]:
+    if (
+        not isinstance(value, (tuple, list))
+        or len(value) > 128
+        or not all(isinstance(capability, Capability) for capability in value)
+    ):
+        raise ValueError(f"{label} must be a bounded capability list")
+    return tuple(value)
 
 
 @dataclass(frozen=True)
@@ -56,10 +90,11 @@ class Capability:
     def __post_init__(self) -> None:
         _name(self.name, "capability name")
         _name(self.resource, "capability resource")
-        if not self.operations or len(self.operations) > 64:
+        if not isinstance(self.operations, (tuple, list)) or not 1 <= len(self.operations) <= 64:
             raise ValueError("capability operations must contain 1 to 64 entries")
         for operation in self.operations:
             _name(operation, "capability operation")
+        object.__setattr__(self, "operations", tuple(self.operations))
 
     def covers(self, requested: Capability) -> bool:
         return (
@@ -73,15 +108,16 @@ class Capability:
 class Principal:
     id: str
     capabilities: tuple[Capability, ...] = ()
-    attributes: dict[str, str] | None = None
+    attributes: Mapping[str, str] | None = None
 
     def __post_init__(self) -> None:
         _name(self.id, "principal id")
-        if len(self.capabilities) > 128 or not all(
-            isinstance(c, Capability) for c in self.capabilities
-        ):
-            raise ValueError("principal capabilities must be a bounded capability list")
-        _string_map(self.attributes or {}, "principal attributes")
+        object.__setattr__(
+            self, "capabilities", _freeze_capabilities(self.capabilities, "principal capabilities")
+        )
+        object.__setattr__(
+            self, "attributes", _freeze_string_map(self.attributes, "principal attributes")
+        )
 
 
 @dataclass(frozen=True)
@@ -89,9 +125,9 @@ class EvaluationContext:
     action: str
     resource: str = "*"
     run_id: str = ""
-    attributes: dict[str, str] | None = None
+    attributes: Mapping[str, str] | None = None
     requested_capabilities: tuple[Capability, ...] = ()
-    resources: dict[str, float] | None = None
+    resources: Mapping[str, float] | None = None
     now: float = 0
 
     def __post_init__(self) -> None:
@@ -99,16 +135,19 @@ class EvaluationContext:
         _name(self.resource, "resource")
         if not isinstance(self.run_id, str) or len(self.run_id) > 256:
             raise ValueError("run_id must be a string of at most 256 characters")
-        _string_map(self.attributes or {}, "context attributes")
-        if len(self.requested_capabilities) > 128 or not all(
-            isinstance(c, Capability) for c in self.requested_capabilities
-        ):
-            raise ValueError("requested capabilities must be a bounded capability list")
-        _limits(self.resources or {}, "requested resources")
+        object.__setattr__(
+            self, "attributes", _freeze_string_map(self.attributes, "context attributes")
+        )
+        object.__setattr__(
+            self,
+            "requested_capabilities",
+            _freeze_capabilities(self.requested_capabilities, "requested capabilities"),
+        )
+        object.__setattr__(self, "resources", _freeze_limits(self.resources, "requested resources"))
         if (
             not isinstance(self.now, (int, float))
             or isinstance(self.now, bool)
-            or not math.isfinite(self.now)
+            or not _is_finite(self.now)
         ):
             raise ValueError("now must be a finite timestamp")
 
@@ -121,38 +160,39 @@ class PolicyRule:
     principals: tuple[str, ...] = ("*",)
     resources: tuple[str, ...] = ("*",)
     capabilities: tuple[Capability, ...] = ()
-    context: dict[str, str] | None = None
-    limits: dict[str, float] | None = None
+    context: Mapping[str, str] | None = None
+    limits: Mapping[str, float] | None = None
     expires_at: float | None = None
     reason: str = ""
+    principal_attributes: Mapping[str, str] | None = None
+    run_id: str | None = None
 
     def __post_init__(self) -> None:
         _name(self.id, "rule id")
         if self.effect not in ("allow", "deny", "require_approval"):
             raise ValueError("effect must be allow, deny, or require_approval")
-        for label, values in (
-            ("actions", self.actions),
-            ("principals", self.principals),
-            ("resources", self.resources),
-        ):
-            if not values or len(values) > 128:
-                raise ValueError(f"{label} must contain 1 to 128 entries")
-            for value in values:
-                _name(value, label)
-        if len(self.capabilities) > 128 or not all(
-            isinstance(c, Capability) for c in self.capabilities
-        ):
-            raise ValueError("rule capabilities must be a bounded capability list")
-        _string_map(self.context or {}, "rule context")
-        _limits(self.limits or {}, "rule limits")
+        for label in ("actions", "principals", "resources"):
+            object.__setattr__(self, label, _freeze_names(getattr(self, label), label))
+        object.__setattr__(
+            self, "capabilities", _freeze_capabilities(self.capabilities, "rule capabilities")
+        )
+        object.__setattr__(self, "context", _freeze_string_map(self.context, "rule context"))
+        object.__setattr__(
+            self,
+            "principal_attributes",
+            _freeze_string_map(self.principal_attributes, "rule principal attributes"),
+        )
+        object.__setattr__(self, "limits", _freeze_limits(self.limits, "rule limits"))
         if self.expires_at is not None and (
             not isinstance(self.expires_at, (int, float))
             or isinstance(self.expires_at, bool)
-            or not math.isfinite(self.expires_at)
+            or not _is_finite(self.expires_at)
         ):
             raise ValueError("expires_at must be a finite timestamp")
         if not isinstance(self.reason, str) or len(self.reason) > 1024:
             raise ValueError("reason must be a string of at most 1024 characters")
+        if self.run_id is not None:
+            _name(self.run_id, "run id")
 
 
 @dataclass(frozen=True)
@@ -161,6 +201,9 @@ class Policy:
     max_rules: int = 1000
 
     def __post_init__(self) -> None:
+        if not isinstance(self.rules, (tuple, list)):
+            raise ValueError("policy rules must be a bounded rule list")
+        object.__setattr__(self, "rules", tuple(self.rules))
         if (
             not isinstance(self.max_rules, int)
             or isinstance(self.max_rules, bool)
@@ -185,8 +228,11 @@ class Policy:
 
     @classmethod
     def load(cls, path: str) -> Policy:
-        with open(path, encoding="utf-8") as source:
-            value = json.load(source)
+        with open(path, "rb") as source:
+            content = source.read(_MAX_POLICY_BYTES + 1)
+        if len(content) > _MAX_POLICY_BYTES:
+            raise ValueError(f"policy file exceeds {_MAX_POLICY_BYTES} bytes")
+        value = json.loads(content)
         return cls.from_dict(value)
 
     def fingerprint(self) -> str:
@@ -231,10 +277,12 @@ def _canonical(value: Any) -> Any:
                 (_canonical(c) for c in value.capabilities),
                 key=lambda c: json.dumps(c, sort_keys=True),
             ),
-            "context": value.context or {},
-            "limits": value.limits or {},
+            "context": dict(value.context or {}),
+            "limits": dict(value.limits or {}),
             "expires_at": value.expires_at,
             "reason": value.reason,
+            "principal_attributes": dict(value.principal_attributes or {}),
+            "run_id": value.run_id,
         }
     if isinstance(value, Policy):
         return {"max_rules": value.max_rules, "rules": [_canonical(r) for r in value.rules]}
@@ -264,6 +312,8 @@ def _parse_rule(raw: Any) -> PolicyRule:
         "limits",
         "expires_at",
         "reason",
+        "principal_attributes",
+        "run_id",
     }
     if not isinstance(raw, dict) or set(raw) - fields:
         raise ValueError("invalid policy rule")
@@ -288,6 +338,8 @@ def _parse_rule(raw: Any) -> PolicyRule:
         raw.get("limits", {}),
         raw.get("expires_at"),
         raw.get("reason", ""),
+        raw.get("principal_attributes", {}),
+        raw.get("run_id"),
     )
 
 
@@ -319,6 +371,14 @@ def evaluate(
             (
                 context.resource not in rule.resources and "*" not in rule.resources,
                 "resource mismatch",
+            ),
+            (rule.run_id is not None and rule.run_id != context.run_id, "run id mismatch"),
+            (
+                any(
+                    principal.attributes.get(key) != value
+                    for key, value in (rule.principal_attributes or {}).items()
+                ),
+                "principal attribute mismatch",
             ),
             (
                 any(
@@ -366,15 +426,16 @@ def evaluate(
         for rule in allows:
             for key, limit in (rule.limits or {}).items():
                 limits[key] = min(limits.get(key, limit), limit)
-    reason = (
-        chosen[0].reason
-        if chosen and chosen[0].reason
-        else {
+    if truncated and not denies:
+        reason = "evaluation bound reached"
+    elif chosen and chosen[0].reason:
+        reason = chosen[0].reason
+    else:
+        reason = {
             "allow": "applicable allow rule matched",
             "deny": "explicit deny rule matched" if denies else "no applicable allow rule",
             "require_approval": "approval rule matched",
         }[outcome]
-    )
     return Decision(
         outcome,
         policy.fingerprint(),
