@@ -1,6 +1,5 @@
 import json
 import shutil
-import shutil
 import sys
 import threading
 
