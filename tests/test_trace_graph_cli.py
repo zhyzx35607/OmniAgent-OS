@@ -9,6 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from omniagent.trace_graph import TraceEvent, dump_jsonl
+
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "data" / "trace_graph_seed.jsonl"
 
@@ -113,3 +115,46 @@ def test_cli_recovers_partial_and_corrupted_final_records(tmp_path: Path) -> Non
 
     strict = _invoke("summary", str(partial))
     assert strict.returncode == 2
+
+
+def test_cli_counts_attempts_per_tool(tmp_path: Path) -> None:
+    events = []
+
+    def append(sequence: int, event_type: str, **fields: object) -> None:
+        events.append(
+            TraceEvent.create(
+                run_id="two-tools",
+                sequence=sequence,
+                event_type=event_type,
+                wall_time_ns=sequence,
+                monotonic_ns=sequence,
+                **fields,
+            )
+        )
+
+    append(0, "run_started")
+    append(1, "step_started", step_id="step")
+    append(2, "span_started", step_id="step", span_id="root")
+    append(
+        3,
+        "tool_attempt_started",
+        step_id="step",
+        span_id="root",
+        attempt=1,
+        tool_name="search",
+    )
+    append(
+        4,
+        "tool_attempt_started",
+        step_id="step",
+        span_id="root",
+        attempt=1,
+        tool_name="fetch",
+    )
+    source = tmp_path / "two-tools.jsonl"
+    source.write_text(dump_jsonl(events), encoding="utf-8")
+
+    summary = _invoke("summary", str(source))
+
+    assert summary.returncode == 0, summary.stderr
+    assert json.loads(summary.stdout)["attempt_count"] == 2

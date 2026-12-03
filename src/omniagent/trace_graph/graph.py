@@ -5,11 +5,10 @@ from __future__ import annotations
 import heapq
 from collections import defaultdict
 from collections.abc import Iterable
-from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
-from .model import TraceEvent
+from .model import TraceEvent, _copy_json
 
 
 @dataclass(frozen=True, slots=True)
@@ -574,7 +573,7 @@ def failed_tool_attribution(events: Iterable[TraceEvent]) -> tuple[ToolFailure, 
                 event.tool_name,
                 event.attempt,
                 event.span_id,
-                deepcopy(event.failure),
+                _copy_json(event.failure),
                 max(0, counts[(event.step_id, event.tool_name)] - 1),
             )
         )

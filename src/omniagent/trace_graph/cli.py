@@ -135,9 +135,11 @@ def _run_report(events: list[TraceEvent]) -> dict[str, Any]:
         "step_count": len({event.step_id for event in ordered if event.step_id is not None}),
         "span_count": len({event.span_id for event in ordered if event.span_id is not None}),
         "attempt_count": len({
-            (event.step_id, event.attempt)
+            (event.step_id, event.tool_name, event.attempt)
             for event in ordered
-            if event.step_id is not None and event.attempt is not None
+            if event.step_id is not None
+            and event.tool_name is not None
+            and event.attempt is not None
         }),
         "terminal_states": dict(sorted(Counter(
             event.terminal_state for event in ordered if event.terminal_state is not None

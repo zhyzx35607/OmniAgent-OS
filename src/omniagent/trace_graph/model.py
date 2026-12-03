@@ -6,8 +6,8 @@ import hashlib
 import json
 import math
 from collections.abc import Iterable, Mapping
-from copy import deepcopy
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 
 TRACE_SCHEMA_VERSION = 1
@@ -56,6 +56,22 @@ def _validate_json_value(value: Any, path: str) -> None:
             _validate_json_value(item, f"{path}.{key}")
         return
     raise ValueError(f"{path} contains a value that cannot be encoded as JSON")
+
+
+def _freeze_json(value: Any) -> Any:
+    if isinstance(value, dict):
+        return MappingProxyType({key: _freeze_json(item) for key, item in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(_freeze_json(item) for item in value)
+    return value
+
+
+def _copy_json(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {key: _copy_json(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_copy_json(item) for item in value]
+    return value
 
 
 def make_event_id(run_id: str, sequence: int, event_type: str) -> str:
@@ -117,7 +133,7 @@ class TraceEvent:
     attempt: int | None = None
     tool_name: str | None = None
     terminal_state: str | None = None
-    failure: dict[str, Any] | None = None
+    failure: Mapping[str, Any] | None = None
     schema_version: int = TRACE_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
@@ -157,7 +173,7 @@ class TraceEvent:
             raise ValueError("failure must be an object or null")
         if self.failure is not None:
             _validate_json_value(self.failure, "failure")
-            object.__setattr__(self, "failure", deepcopy(self.failure))
+            object.__setattr__(self, "failure", _freeze_json(self.failure))
         if self.failure is not None and self.terminal_state != "failed":
             raise ValueError("failure provenance is only valid for failed terminal events")
         self._validate_event_fields()
@@ -182,7 +198,7 @@ class TraceEvent:
                 f"{kind} {'requires' if is_terminal_event else 'forbids'} terminal_state"
             )
         if self.terminal_state == "failed":
-            if not isinstance(self.failure, dict):
+            if not isinstance(self.failure, Mapping):
                 raise ValueError("failed terminal events require failure provenance")
             if not all(
                 isinstance(self.failure.get(key), str) and self.failure[key].strip()
@@ -207,7 +223,7 @@ class TraceEvent:
             "attempt": self.attempt,
             "tool_name": self.tool_name,
             "terminal_state": self.terminal_state,
-            "failure": deepcopy(self.failure),
+            "failure": _copy_json(self.failure),
         }
 
     def to_json(self) -> str:
