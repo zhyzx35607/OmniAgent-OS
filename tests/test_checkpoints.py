@@ -347,6 +347,9 @@ def test_checkpoint_v2_migrates_without_losing_payload(tmp_path):
     ).to_dict()
     v2["format_version"] = 2
     v2.pop("tool_outcomes")
+    v2.pop("causal_frontier")
+    v2.pop("causal_event_count")
+    v2.pop("causal_digest")
     v2["tasks"][0]["dependencies"] = []
     v2["tasks"][0]["artifact_refs"] = []
     migrated = Checkpoint.from_dict(v2)

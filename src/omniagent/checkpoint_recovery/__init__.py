@@ -14,6 +14,14 @@ from ..checkpoints import (
     TaskCheckpoint,
     plan_recovery,
 )
+from .coordinator import CausalRecoveryCoordinator
+from .ledger_store import CausalLedgerStore
+from .position import (
+    CausalPosition,
+    capture_causal_position,
+    events_at_position,
+    verify_causal_position,
+)
 
 __all__ = [
     "Checkpoint",
@@ -24,4 +32,10 @@ __all__ = [
     "TaskCheckpoint",
     "SideEffectCheckpoint",
     "plan_recovery",
+    "CausalPosition",
+    "CausalLedgerStore",
+    "CausalRecoveryCoordinator",
+    "capture_causal_position",
+    "events_at_position",
+    "verify_causal_position",
 ]

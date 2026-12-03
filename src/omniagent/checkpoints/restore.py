@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Any
 
@@ -35,6 +36,8 @@ class RestoreCoordinator:
 
     def restore(self, digest: str, plan: OrchestrationPlan) -> RestoreResult:
         checkpoint = self.store.get(digest)
+        if checkpoint.causal_digest is not None:
+            raise ValueError("checkpoint requires causal-ledger recovery")
         if checkpoint.run_id != plan.run_id:
             raise ValueError("checkpoint run identity mismatch")
         if checkpoint.graph_fingerprint != graph_fingerprint(plan):
@@ -115,12 +118,16 @@ class RestoreCoordinator:
             for task in checkpoint.tasks:
                 for raw_reference in task.artifact_refs:
                     if raw_reference.startswith("sha256:"):
-                        if raw_reference.startswith("sha256:") and len(raw_reference) == 71:
-                            self.artifact_store.verify(raw_reference)
-                        else:
-                            reference = ArtifactRef.from_dict(raw_reference)
-                            list(self.artifact_store.open(reference))
-                        available.add(raw_reference)
+                        self.artifact_store.verify(raw_reference)
+                    else:
+                        try:
+                            reference_data = json.loads(raw_reference)
+                        except json.JSONDecodeError as error:
+                            raise ValueError("invalid checkpoint artifact reference") from error
+                        reference = ArtifactRef.from_dict(reference_data)
+                        for _ in self.artifact_store.open(reference):
+                            pass
+                    available.add(raw_reference)
         recovery = plan_recovery(checkpoint, plan, available_artifacts=available)
         committed_outputs = states.get("outputs", {})
         reusable_with_output = set(recovery.reusable) & set(committed_outputs)
@@ -137,12 +144,18 @@ class RestoreCoordinator:
         reasons.update({task_id: "committed_event_missing_output"
                         for task_id in operator_required if task_id not in recovery.reasons})
         recovery = RecoveryPlan(
-            tuple(sorted(reusable_with_output | committed)),
+            tuple(sorted(reusable_with_output | (committed & set(committed_outputs)))),
             tuple(task for task in rerunnable if task not in operator_required),
             tuple(sorted(blocked)),
             reasons,
             tuple(sorted(operator_required)),
         )
+        states["outputs"] = {
+            task_id: output
+            for task_id, output in committed_outputs.items()
+            if task_id in recovery.reusable and task_id not in recovery.blocked
+        }
+        states["committed_tasks"] = list(recovery.reusable)
         return RestoreResult(
             recovery,
             states,
