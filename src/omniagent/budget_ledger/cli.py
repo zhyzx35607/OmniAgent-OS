@@ -6,7 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
-from .ledger import Account, BudgetLedger, LedgerEntry
+from .ledger import Account, BudgetLedger
 
 
 def main() -> None:
@@ -17,11 +17,13 @@ def main() -> None:
     args = parser.parse_args()
     account_data = json.loads(Path(args.accounts).read_text(encoding="utf-8"))
     accounts = [Account(**raw) for raw in account_data]
-    entries = [LedgerEntry(**json.loads(line)) for line in
-               Path(args.entries).read_text(encoding="utf-8").splitlines() if line]
-    summary = BudgetLedger.replay(accounts, entries).summary()
-    print(json.dumps(summary, sort_keys=True, separators=(",", ":"),
-                     indent=2 if args.pretty else None))
+    ledger = BudgetLedger.read_jsonl(accounts, args.entries)
+    summary = ledger.summary()
+    print(
+        json.dumps(
+            summary, sort_keys=True, separators=(",", ":"), indent=2 if args.pretty else None
+        )
+    )
 
 
 if __name__ == "__main__":
