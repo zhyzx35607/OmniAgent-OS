@@ -15,6 +15,13 @@ def _diagnostics_json(diagnostics: tuple[Diagnostic, ...]) -> str:
                       sort_keys=True, separators=(",", ":"))
 
 
+def _read_bounded(path: Path, max_input_bytes: int) -> bytes:
+    if type(max_input_bytes) is not int or max_input_bytes < 1:
+        raise ValueError("max_input_bytes must be positive")
+    with path.open("rb") as source:
+        return source.read(max_input_bytes + 1)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="omniagent-causal-ledger")
     subcommands = parser.add_subparsers(dest="command", required=True)
@@ -27,13 +34,12 @@ def main() -> None:
             subcommand.add_argument("run_id")
     args = parser.parse_args()
     try:
-        raw = Path(args.ledger).read_bytes()
+        raw = _read_bounded(Path(args.ledger), args.max_input_bytes)
         result = import_jsonl(raw, max_input_bytes=args.max_input_bytes,
                               max_events=args.max_events)
     except (OSError, ValueError, TypeError) as error:
-        print(json.dumps({"diagnostics": [{"code": "input_error", "event_id": "",
-                                           "detail": str(error)}]}, sort_keys=True),
-              file=sys.stderr)
+        diagnostic = Diagnostic("input_error", "", str(error))
+        print(_diagnostics_json((diagnostic,)), file=sys.stderr)
         raise SystemExit(2) from error
     ledger = CausalLedger(result.events)
     if args.command == "validate":
@@ -45,12 +51,22 @@ def main() -> None:
         sys.stdout.buffer.write(ledger.export_jsonl())
         if result.diagnostics:
             print(_diagnostics_json(result.diagnostics), file=sys.stderr)
+            raise SystemExit(2)
     else:
-        timeline = ledger.timeline(args.run_id)
+        try:
+            timeline = ledger.timeline(args.run_id)
+        except ValueError:
+            print(_diagnostics_json(result.diagnostics), file=sys.stderr)
+            raise SystemExit(2) from None
         output = {"run_id": args.run_id, "actors": {
-            actor: [event.event_id for event in events]
+            actor: [{"event_id": event.event_id, "sequence": event.sequence,
+                     "kind": event.kind.value}
+                    for event in events]
             for actor, events in timeline.items()}}
         print(json.dumps(output, sort_keys=True, separators=(",", ":")))
+        if result.diagnostics:
+            print(_diagnostics_json(result.diagnostics), file=sys.stderr)
+            raise SystemExit(2)
 
 
 if __name__ == "__main__":

@@ -35,7 +35,15 @@ class CausalLedger:
         self.merge(events)
 
     def append(self, event: Event) -> bool:
-        return self.merge((event,)) == 1
+        if not isinstance(event, Event):
+            raise TypeError("ledger accepts Event instances")
+        previous = self._events.get(event.event_id)
+        if previous is not None:
+            if previous != event:
+                raise ValueError(f"duplicate_id_conflict:{event.event_id}")
+            return False
+        self.merge((event,))
+        return True
 
     def merge(self, events: Iterable[Event]) -> int:
         incoming = tuple(events)
@@ -68,6 +76,12 @@ class CausalLedger:
                 if parent.run_id != event.run_id:
                     diagnostics.append(Diagnostic("cross_run_parent", event.event_id,
                                                    reference.event_id))
+                if (parent.run_id, parent.actor_type, parent.actor_id) == (
+                    event.run_id, event.actor_type, event.actor_id
+                ) and parent.sequence >= event.sequence:
+                    diagnostics.append(Diagnostic(
+                        "invalid_transition", event.event_id,
+                        f"parent {reference.event_id} is not an earlier actor sequence"))
                 children[parent.event_id].append(event.event_id)
                 indegree[event.event_id] += 1
         ready = [key for key, degree in indegree.items() if degree == 0]
@@ -83,27 +97,55 @@ class CausalLedger:
         for event_id in sorted(set(events) - set(ordered)):
             diagnostics.append(Diagnostic("cycle", event_id, "event is in or depends on a cycle"))
 
-        by_actor: dict[tuple[str, str], list[Event]] = {}
+        by_actor: dict[tuple[str, str, str], list[Event]] = {}
         for event in events.values():
-            by_actor.setdefault((event.run_id, event.actor_id), []).append(event)
-        for (_, actor_id), actor_events in sorted(by_actor.items()):
+            by_actor.setdefault((event.run_id, event.actor_type, event.actor_id), []).append(event)
+        lifecycle_kinds = {
+            "orchestrator": ("run_started", "run_finished"),
+            "agent": ("agent_started", "agent_finished"),
+            "tool": ("tool_started", "tool_finished"),
+        }
+        for (_, actor_type, actor_id), actor_events in sorted(by_actor.items()):
             ordered_actor = sorted(actor_events, key=lambda item: (item.sequence, item.event_id))
             seen_sequences: set[int] = set()
             previous: Event | None = None
+            started = False
+            finished = False
+            start_kind, finish_kind = lifecycle_kinds[actor_type]
             for event in ordered_actor:
                 if event.sequence in seen_sequences:
                     diagnostics.append(Diagnostic("duplicate_sequence", event.event_id,
                                                    f"actor {actor_id} sequence {event.sequence}"))
                 seen_sequences.add(event.sequence)
+                if previous is None and event.sequence != 1:
+                    diagnostics.append(Diagnostic(
+                        "sequence_gap", event.event_id,
+                        f"expected 1, found {event.sequence}"))
                 if previous is not None:
                     if event.sequence != previous.sequence + 1:
                         diagnostics.append(Diagnostic(
                             "sequence_gap", event.event_id,
                             f"expected {previous.sequence + 1}, found {event.sequence}"))
-                    elif previous.event_id not in {p.event_id for p in event.parents}:
+                    if previous.event_id not in {p.event_id for p in event.parents}:
                         diagnostics.append(Diagnostic(
                             "invalid_transition", event.event_id,
                             f"sequence {event.sequence} does not reference previous actor event"))
+                    if finished:
+                        diagnostics.append(Diagnostic(
+                            "invalid_transition", event.event_id,
+                            f"actor {actor_id} emitted an event after {finish_kind}"))
+                if event.kind.value == start_kind:
+                    if started or finished:
+                        diagnostics.append(Diagnostic(
+                            "invalid_transition", event.event_id,
+                            f"actor {actor_id} emitted {start_kind} more than once"))
+                    started = True
+                elif event.kind.value == finish_kind:
+                    if not started or finished:
+                        diagnostics.append(Diagnostic(
+                            "invalid_transition", event.event_id,
+                            f"actor {actor_id} emitted {finish_kind} without one active start"))
+                    finished = True
                 previous = event
         return tuple(sorted(diagnostics))
 
@@ -127,6 +169,8 @@ class CausalLedger:
                 indegree[child] -= 1
                 if indegree[child] == 0:
                     heapq.heappush(ready, child)
+        if len(result) != len(selected):
+            raise ValueError(f"causal_order: cycle detected in run {run_id!r}")
         return tuple(result)
 
     def timeline(self, run_id: str) -> dict[str, tuple[Event, ...]]:
@@ -150,7 +194,10 @@ def import_jsonl(data: str | bytes, *, max_input_bytes: int = MAX_INPUT_BYTES,
         raise ValueError("max_input_bytes must be positive")
     if type(max_events) is not int or max_events < 1:
         raise ValueError("max_events must be positive")
-    raw = data.encode("utf-8") if isinstance(data, str) else data
+    try:
+        raw = data.encode("utf-8") if isinstance(data, str) else data
+    except UnicodeEncodeError as error:
+        return ImportResult((), (Diagnostic("invalid_encoding", "", str(error)),))
     if not isinstance(raw, bytes):
         raise TypeError("JSONL input must be text or bytes")
     if len(raw) > max_input_bytes:
@@ -166,10 +213,11 @@ def import_jsonl(data: str | bytes, *, max_input_bytes: int = MAX_INPUT_BYTES,
             diagnostics.append(Diagnostic("blank_line", "", str(number)))
             continue
         try:
-            value = json.loads(line, parse_constant=lambda item: (_ for _ in ()).throw(
-                ValueError(f"invalid constant {item}")))
+            value = json.loads(line, parse_constant=_reject_constant,
+                               object_pairs_hook=_unique_object)
             event = Event.from_dict(value)
-        except (json.JSONDecodeError, ValueError, TypeError, KeyError) as error:
+        except (json.JSONDecodeError, UnicodeDecodeError, ValueError, TypeError,
+                KeyError, RecursionError) as error:
             diagnostics.append(Diagnostic("invalid_event", "", f"line {number}: {error}"))
             continue
         previous = seen.get(event.event_id)
@@ -182,3 +230,16 @@ def import_jsonl(data: str | bytes, *, max_input_bytes: int = MAX_INPUT_BYTES,
     ledger = CausalLedger(events)
     diagnostics.extend(ledger.validate())
     return ImportResult(tuple(events), tuple(sorted(diagnostics)))
+
+
+def _reject_constant(value: str) -> None:
+    raise ValueError(f"invalid JSON constant {value}")
+
+
+def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON object key {key!r}")
+        result[key] = value
+    return result
