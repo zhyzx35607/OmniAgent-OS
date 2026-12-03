@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from .eval import EvalArena, load_suite, render_markdown
@@ -25,6 +26,187 @@ from .trace import EventLedger, OTLPExporter, Span, SpanContext
 FORMAT_VERSION = 3
 
 
+def _assignments(items: list[str], option: str) -> dict[str, str]:
+    values = {}
+    for item in items:
+        if "=" not in item:
+            raise SystemExit(f"{option} expects NAME=VALUE")
+        name, value = item.split("=", 1)
+        if not name or name in values:
+            raise SystemExit(f"{option} names must be non-empty and unique")
+        values[name] = value
+    return values
+
+
+def _task_app_command(args: argparse.Namespace) -> None:
+    from .task_apps import TaskApp, TaskAppStore
+
+    store = TaskAppStore(args.store)
+    if args.task_app_command == "create":
+        events = EventLedger(args.trace).events(args.run_id)
+        completion = next(
+            (event for event in reversed(events) if event.kind == "run.completed"), None
+        )
+        if completion is not None and completion.payload.get("status") not in {
+            "completed",
+            "succeeded",
+        }:
+            raise SystemExit(f"source run {args.run_id!r} did not succeed")
+        llm_event = next(
+            (event for event in reversed(events) if event.kind == "llm.completed"), None
+        )
+        if llm_event is None or not isinstance(llm_event.payload.get("prompt"), str):
+            raise SystemExit(f"successful source run {args.run_id!r} was not found in {args.trace}")
+        if completion is None and not llm_event.payload.get("output"):
+            raise SystemExit(f"source run {args.run_id!r} has no successful output")
+
+        sources = _assignments(args.field, "--field")
+        labels = _assignments(args.label, "--label")
+        defaults = _assignments(args.default, "--default")
+        if not sources:
+            raise SystemExit("create needs at least one --field NAME=SOURCE")
+        if unknown := (set(labels) | set(defaults)) - set(sources):
+            raise SystemExit(
+                f"labels/defaults reference unknown fields: {', '.join(sorted(unknown))}"
+            )
+        fields = [
+            {
+                "name": name,
+                "source": source,
+                "label": labels.get(name, name.replace("_", " ").title()),
+                "default": defaults.get(name, source),
+            }
+            for name, source in sources.items()
+        ]
+        payload = llm_event.payload
+        settings = payload.get("execution_settings", {})
+        if not settings:
+            settings = {key: payload[key] for key in ("provider", "model") if key in payload}
+        app = TaskApp.from_run(
+            name=args.name,
+            run_id=args.run_id,
+            request=payload["prompt"],
+            fields=fields,
+            execution_settings=settings,
+            description=args.description,
+        )
+        store.save(app)
+        print(
+            json.dumps({"app": app.to_dict(), "preview": app.render({})}, indent=2, sort_keys=True)
+        )
+    elif args.task_app_command == "list":
+        print(json.dumps([
+            {
+                "id": app.id,
+                "name": app.name,
+                "description": app.description,
+                "fields": [field.to_dict() for field in app.fields],
+                "run_count": len(store.run_history(app.id)),
+            }
+            for app in store.list()
+        ], indent=2, sort_keys=True))
+    elif args.task_app_command == "show":
+        app = store.get(args.app_id)
+        print(
+            json.dumps(
+                {"app": app.to_dict(), "history": store.run_history(app.id)},
+                indent=2,
+                sort_keys=True,
+            )
+        )
+    elif args.task_app_command == "preview":
+        app = store.get(args.app_id)
+        print(app.render(_assignments(args.input, "--input")))
+    elif args.task_app_command == "edit":
+        app = store.get(args.app_id)
+        definition = app.to_dict()
+        labels = _assignments(args.label, "--label")
+        defaults = _assignments(args.default, "--default")
+        known = {field["name"] for field in definition["fields"]}
+        if unknown := (set(labels) | set(defaults)) - known:
+            raise SystemExit(f"unknown fields: {', '.join(sorted(unknown))}")
+        for field in definition["fields"]:
+            if field["name"] in labels:
+                field["label"] = labels[field["name"]]
+            if field["name"] in defaults:
+                field["default"] = defaults[field["name"]]
+        if args.description is not None:
+            definition["description"] = args.description
+        if args.template is not None:
+            definition["request_template"] = args.template
+        updated = store.save(TaskApp.from_dict(definition))
+        print(json.dumps(updated.to_dict(), indent=2, sort_keys=True))
+    elif args.task_app_command == "export":
+        path = store.export_definition(args.app_id, args.file)
+        print(json.dumps({"app_id": args.app_id, "file": str(path)}, sort_keys=True))
+    elif args.task_app_command == "import":
+        app = store.import_definition(args.file)
+        print(json.dumps(app.to_dict(), indent=2, sort_keys=True))
+    elif args.task_app_command == "history":
+        print(json.dumps(store.run_history(args.app_id), indent=2, sort_keys=True))
+    elif args.task_app_command == "run":
+        from .submission import submit_request
+
+        app = store.get(args.app_id)
+        request = app.render(_assignments(args.input, "--input"))
+        result = submit_request(
+            request,
+            trace_path=args.trace,
+            scheduler_path=args.scheduler,
+            artifacts_path=args.artifacts,
+            settings=dict(app.execution_settings),
+            app_id=app.id,
+            policy_path=args.policy,
+            approved=args.approve,
+        )
+        result.setdefault("artifacts", [])
+        store.record_run(
+            app.id,
+            {
+                "run_id": result["run_id"],
+                "status": result.get("status", "unknown"),
+                "request": request,
+                "output": result.get("output", ""),
+                "artifacts": result["artifacts"],
+            },
+        )
+        print(json.dumps(result, indent=2, sort_keys=True))
+    elif args.task_app_command == "open":
+        from .artifact_store import ArtifactRef
+        from .submission import open_artifact
+
+        matches = [
+            record for record in store.run_history(args.app_id) if record["run_id"] == args.run_id
+        ]
+        if not matches:
+            raise SystemExit(f"run {args.run_id!r} was not found in task app history")
+        artifacts = matches[-1].get("artifacts", [])
+        if matches[-1].get("status") != "completed":
+            raise SystemExit(f"run {args.run_id!r} has no completed output")
+        refs = []
+        for artifact in artifacts:
+            raw = artifact.get("reference", artifact) if isinstance(artifact, dict) else artifact
+            if isinstance(raw, dict) and "digest" in raw:
+                refs.append(ArtifactRef.from_dict(raw))
+        if not refs:
+            output = matches[-1].get("output", "")
+            if args.output:
+                Path(args.output).write_text(output, encoding="utf-8")
+            else:
+                print(output)
+            return
+        selected = next((ref for ref in refs if ref.media_type.startswith("text/")), refs[0])
+        content = open_artifact(
+            selected.to_dict(), args.artifacts, authorized_runs=[args.run_id]
+        )
+        if args.output:
+            Path(args.output).write_bytes(content)
+        else:
+            sys.stdout.buffer.write(content)
+            if content and not content.endswith(b"\n"):
+                sys.stdout.buffer.write(b"\n")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="omniagent")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -33,6 +215,70 @@ def main() -> None:
     run.add_argument("--trace", default="omniagent.sqlite")
     folder_tasks = sub.add_parser("folder-tasks", help="run or serve the folder-task workflow")
     folder_tasks.add_argument("args", nargs=argparse.REMAINDER)
+    run.add_argument("--scheduler", default="scheduler.jsonl")
+    run.add_argument("--artifacts", default="omniagent-artifacts")
+    run.add_argument("--provider")
+    run.add_argument("--model")
+    run.add_argument("--offline", action="store_true", help="use the deterministic mock provider")
+    task_apps = sub.add_parser("task-app", help="save and run reusable task forms")
+    task_apps_sub = task_apps.add_subparsers(dest="task_app_command", required=True)
+
+    def app_store(command: argparse.ArgumentParser) -> None:
+        command.add_argument(
+            "--store", default=str(Path.home() / ".local/share/omniagent/task-apps")
+        )
+
+    create_app = task_apps_sub.add_parser("create", help="make an app from a successful run")
+    create_app.add_argument("name")
+    create_app.add_argument("--run-id", required=True)
+    create_app.add_argument("--trace", default="omniagent.sqlite")
+    create_app.add_argument("--field", action="append", default=[], metavar="NAME=SOURCE")
+    create_app.add_argument("--label", action="append", default=[], metavar="NAME=LABEL")
+    create_app.add_argument("--default", action="append", default=[], metavar="NAME=VALUE")
+    create_app.add_argument("--description", default="")
+    app_store(create_app)
+
+    list_apps = task_apps_sub.add_parser("list", help="show saved task apps")
+    app_store(list_apps)
+    show_app = task_apps_sub.add_parser("show", help="show an app and its run history")
+    show_app.add_argument("app_id")
+    app_store(show_app)
+    preview_app = task_apps_sub.add_parser("preview", help="preview a rendered task request")
+    preview_app.add_argument("app_id")
+    preview_app.add_argument("--input", action="append", default=[], metavar="NAME=VALUE")
+    app_store(preview_app)
+    edit_app = task_apps_sub.add_parser("edit", help="edit field labels, defaults, or template")
+    edit_app.add_argument("app_id")
+    edit_app.add_argument("--label", action="append", default=[], metavar="NAME=LABEL")
+    edit_app.add_argument("--default", action="append", default=[], metavar="NAME=VALUE")
+    edit_app.add_argument("--description")
+    edit_app.add_argument("--template")
+    app_store(edit_app)
+    export_app = task_apps_sub.add_parser("export", help="export an editable definition")
+    export_app.add_argument("app_id")
+    export_app.add_argument("file")
+    app_store(export_app)
+    import_app = task_apps_sub.add_parser("import", help="import an editable definition")
+    import_app.add_argument("file")
+    app_store(import_app)
+    history_app = task_apps_sub.add_parser("history", help="show an app's runs and artifacts")
+    history_app.add_argument("app_id")
+    app_store(history_app)
+    run_app = task_apps_sub.add_parser("run", help="fill out the form and submit fresh work")
+    run_app.add_argument("app_id")
+    run_app.add_argument("--input", action="append", default=[], metavar="NAME=VALUE")
+    run_app.add_argument("--trace", default="omniagent.sqlite")
+    run_app.add_argument("--scheduler", default="scheduler.jsonl")
+    run_app.add_argument("--artifacts", default="omniagent-artifacts")
+    run_app.add_argument("--policy", help="capability policy document")
+    run_app.add_argument("--approve", action="store_true", help="approve a policy-gated submission")
+    app_store(run_app)
+    open_app = task_apps_sub.add_parser("open", help="open a run's output artifact")
+    open_app.add_argument("app_id")
+    open_app.add_argument("--run-id", required=True)
+    open_app.add_argument("--artifacts", default="omniagent-artifacts")
+    open_app.add_argument("--output", help="write bytes to a file instead of stdout")
+    app_store(open_app)
     trace = sub.add_parser("trace")
     trace.add_argument("run_id", nargs="?")
     trace.add_argument("--store", default="omniagent.sqlite")
@@ -265,7 +511,9 @@ def main() -> None:
         from .folder_tasks.cli import main as folder_tasks_main
 
         raise SystemExit(folder_tasks_main(args.args))
-    if args.command == "tool-contracts":
+    elif args.command == "task-app":
+        _task_app_command(args)
+    elif args.command == "tool-contracts":
         from .tool_contracts import Contract, negotiate
 
         consumer = Contract.from_dict(json.loads(Path(args.consumer).read_text(encoding="utf-8")))
@@ -572,11 +820,21 @@ def main() -> None:
         else:
             print(serialized, end="")
     elif args.command == "run":
-        ledger = EventLedger(args.trace)
-        rid = "cli-run"
-        output = LLMRouter({"mock": MockProvider()}).generate(args.prompt)
-        ledger.append(rid, "llm.completed", 0, {"prompt": args.prompt, "output": output})
-        print(json.dumps({"run_id": rid, "output": output}))
+        from .submission import submit_request
+
+        settings = {
+            key: value for key, value in {"provider": args.provider, "model": args.model}.items()
+            if value is not None
+        }
+        result = submit_request(
+            args.prompt,
+            trace_path=args.trace,
+            scheduler_path=args.scheduler,
+            artifacts_path=args.artifacts,
+            settings=settings,
+            offline=args.offline,
+        )
+        print(json.dumps(result, sort_keys=True))
     elif args.command == "trace":
         if args.trace_action in {"validate", "summarize"}:
             from .tracing import load_jsonl, summarize, validate_records

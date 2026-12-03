@@ -47,8 +47,41 @@ omniagent knowledge claims --store evidence.sqlite
 omniagent knowledge contradictions --store evidence.sqlite
 ```
 
-The CLI uses an offline deterministic mock by default and requires no API credentials. Evaluation suites are JSON
-objects with a `name` and a non-empty `scenarios` array. Each scenario accepts `id`, `input`, `expected` (a required
+Runs use the configured provider (`OMNIAGENT_PROVIDER`, default `openai-chat`) and require
+`OPENAI_API_KEY` for OpenAI. Set `OPENAI_BASE_URL` for a compatible endpoint and select a model with
+`OPENAI_MODEL` or `OMNIAGENT_MODEL` (default `gpt-4o-mini`); `--provider` and `--model` can override
+those choices for one run. Use `--offline` to explicitly select the deterministic mock.
+
+## Reusable task apps
+
+Create a small form from a completed run by replacing the parts of its original request that should
+change next time. Each `--field` names an exact substring from that request; its default is the
+original text. Labels and defaults can be edited after creation, and `preview` shows the request
+that will be submitted.
+
+```sh
+omniagent run "Summarize this document: $DOCUMENT" --trace runs.sqlite \
+  --scheduler scheduler.jsonl --artifacts artifacts
+omniagent task-app create "Document summary" \
+  --run-id <successful-run-id-from-run-output> --trace runs.sqlite \
+  --field document="$DOCUMENT" \
+  --label document="Document to summarize" \
+  --default document="Paste a document here"
+omniagent task-app list
+omniagent task-app preview <app-id> --input document="$NEXT_DOCUMENT"
+omniagent task-app run <app-id> --input document="$NEXT_DOCUMENT" \
+  --trace runs.sqlite --scheduler scheduler.jsonl --artifacts artifacts --approve
+omniagent task-app history <app-id>
+omniagent task-app open <app-id> --run-id <new-run-id> --artifacts artifacts
+```
+
+Task apps keep their editable request template, named fields, defaults, and safe execution settings.
+They do not export credentials or captured conversation history. Use `task-app edit` to change labels,
+defaults, descriptions, or the template, or use `task-app export` and `task-app import` to edit and
+move a definition as JSON. A policy that requires approval blocks submission until you repeat the
+run with `--approve`.
+
+Evaluation suites are JSON objects with a `name` and a non-empty `scenarios` array. Each scenario accepts `id`, `input`, `expected` (a required
 substring, list of substrings, or object values), and optional `expected_tools`. Agent responses are evaluated by
 `EvalArena` and may include `output`, `tool_calls`, `input_tokens`, and `output_tokens`. Pass@k is the fraction of
 scenarios with at least one successful attempt. Reports include tool-call accuracy, token totals, latency, and
