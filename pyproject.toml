@@ -60,9 +60,10 @@ omniagent-trace-stream = "omniagent.trace_stream.scenario:main"
 omniagent-tool-saga = "omniagent.tool_sagas.scenario:main"
 omniagent-capability-sandbox = "omniagent.capability_sandbox.cli:main"
 omniagent-trace-graph = "omniagent.trace_graph.cli:main"
+omniagent-selective-reexecution = "selective_reexecution.cli:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/omniagent"]
+packages = ["src/omniagent", "omniagent/selective_reexecution/selective_reexecution"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
