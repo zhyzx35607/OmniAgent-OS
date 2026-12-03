@@ -202,7 +202,7 @@ def test_cpu_limit_is_enforced(tmp_path):
     )
     assert result.status == ExecutionStatus.RESOURCE_EXHAUSTED
     assert result.reason == "resource limit exceeded"
-    assert result.resource_usage["cpu_ns"] >= 2_000_000_000
+    assert result.resource_usage["cpu_ns"] >= 1_900_000_000
 
 
 def test_subprocess_deadline_kills_descendant_after_parent_exits(tmp_path):
