@@ -1,0 +1,9 @@
+Customer interviews, November 19
+
+Decision: schedule a weekly 30-minute customer feedback review beginning December 2.
+
+Actions:
+- Mateo will invite the account team and share the interview notes by November 24.
+- Engineering will estimate the export improvements. No owner or deadline was assigned.
+
+Open question: Should the feedback review include trial users as well as paid customers?

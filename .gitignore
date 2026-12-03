@@ -4,3 +4,4 @@ __pycache__/
 .pytest_cache/
 .run-review-browser/
 .run-review-quickstart.py
+.smoke/

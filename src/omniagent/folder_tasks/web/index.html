@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>Folder tasks · OmniAgent</title>
+    <link rel="stylesheet" href="/folder-tasks/assets/styles.css" />
+    <script src="/folder-tasks/assets/app.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="OmniAgent home">
+        <span class="brand-mark" aria-hidden="true">O</span>
+        <span>OmniAgent</span>
+      </a>
+      <nav aria-label="Main navigation">
+        <a class="nav-link active" href="/folder-tasks" aria-current="page">Folder tasks</a>
+      </nav>
+      <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> Local workspace</span>
+    </header>
+
+    <main class="page-shell">
+      <div class="page-heading">
+        <div>
+          <p class="eyebrow">DOCUMENT WORKSPACE</p>
+          <h1>Folder tasks</h1>
+          <p class="heading-copy">Apply one instruction across your notes and get a separate result for every file.</p>
+        </div>
+        <div class="step-indicator" aria-label="Choose documents, write instruction, review results">
+          <span class="step-number">01</span>
+          <span>Choose · Instruct · Review</span>
+        </div>
+      </div>
+
+      <section class="composer card" aria-labelledby="composer-title">
+        <div class="section-title-row">
+          <div>
+            <p class="eyebrow">NEW RUN</p>
+            <h2 id="composer-title">Start with a folder</h2>
+          </div>
+          <span class="quiet-label"><span class="small-lock" aria-hidden="true">●</span> Files stay in this workspace</span>
+        </div>
+
+        <div class="setup-grid">
+          <div class="file-column">
+            <label class="field-label" for="folder-input">Source documents</label>
+            <label class="folder-picker" for="folder-input">
+              <span class="folder-icon" aria-hidden="true">
+                <svg viewBox="0 0 32 32" focusable="false"><path d="M4.5 8.5h9l2.4 2.7h11.6v12.3H4.5z"/><path d="M4.5 11.2h23l-2.3 12.3H6.7z"/></svg>
+              </span>
+              <span class="picker-copy">
+                <strong>Choose a folder</strong>
+                <span>Markdown and text files are included</span>
+              </span>
+              <span class="picker-action">Browse</span>
+              <input id="folder-input" type="file" webkitdirectory directory multiple accept=".md,.markdown,.txt,.text,text/markdown,text/plain" />
+            </label>
+            <p id="file-summary" class="field-hint">Select a folder to see its supported documents.</p>
+            <ul id="selected-files" class="selected-files" aria-label="Selected source documents" hidden></ul>
+          </div>
+
+          <div class="instruction-column">
+            <label class="field-label" for="instruction">Instruction</label>
+            <textarea id="instruction" rows="5" placeholder="For each meeting note, extract decisions, owners, and due dates. Keep the original meaning and use concise bullets."></textarea>
+            <div class="instruction-footer">
+              <p class="field-hint">The same instruction is applied to every selected document.</p>
+              <span id="character-count" class="character-count">0</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer-footer">
+          <p class="run-note"><span class="note-icon" aria-hidden="true">↳</span> Each source gets its own result file.</p>
+          <button id="run-button" class="primary-button" type="button" disabled>
+            <span>Run on folder</span><span class="button-arrow" aria-hidden="true">↗</span>
+          </button>
+        </div>
+        <p id="form-message" class="message" role="status" aria-live="polite" hidden></p>
+      </section>
+
+      <section id="run-section" class="run-section" aria-labelledby="run-title" hidden>
+        <div class="run-overview card">
+          <div class="run-overview-main">
+            <div class="run-title-line">
+              <div>
+                <p class="eyebrow">CURRENT RUN</p>
+                <h2 id="run-title">Document results</h2>
+              </div>
+              <span id="run-state" class="run-state"><span class="state-dot" aria-hidden="true"></span><span>Preparing</span></span>
+            </div>
+            <p id="run-summary" class="run-summary">Your documents will appear here as they finish.</p>
+            <div class="progress-line">
+              <progress id="run-progress" max="1" value="0" aria-label="Document run progress"></progress>
+              <span id="progress-label" class="progress-label">0 of 0</span>
+            </div>
+          </div>
+          <a id="bundle-link" class="bundle-button" href="#" hidden>
+            <span class="zip-icon" aria-hidden="true">ZIP</span>
+            Download all
+          </a>
+        </div>
+
+        <div class="results-layout">
+          <aside class="source-panel card" aria-labelledby="source-list-title">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">SOURCES</p>
+                <h2 id="source-list-title">Documents <span id="source-count" class="count-pill">0</span></h2>
+              </div>
+            </div>
+            <div id="source-list" class="source-list" role="listbox" aria-label="Run documents"></div>
+          </aside>
+
+          <section id="document-detail" class="document-panel card" aria-live="polite" aria-label="Selected document result">
+            <div class="empty-detail">
+              <span class="empty-icon" aria-hidden="true">▤</span>
+              <h2>Select a document</h2>
+              <p>Choose a source from the list to review its individual result.</p>
+            </div>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <footer class="page-footer">
+      <span>OMNIAGENT</span>
+      <span>One instruction, one deliverable per source</span>
+    </footer>
+  </body>
+</html>

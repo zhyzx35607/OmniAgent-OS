@@ -1,0 +1,76 @@
+"""CLI for local folder-task runs and its web interface."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import uuid
+import zipfile
+from pathlib import Path, PurePosixPath
+
+from .runner import load_policy, run_documents, scan_documents
+from .webapp import serve
+
+
+def run_folder(input_dir: str, instruction_file: str, out_dir: str,
+               policy_file: str | None = None) -> int:
+    instruction_path = Path(instruction_file)
+    if not instruction_path.is_file():
+        raise ValueError(f"instruction file does not exist: {instruction_file}")
+    instruction = instruction_path.read_text(encoding="utf-8")
+    documents = scan_documents(input_dir)
+    output = Path(out_dir)
+    output.mkdir(parents=True, exist_ok=True)
+    run_id = uuid.uuid4().hex[:16]
+    outcomes = run_documents(
+        documents,
+        instruction,
+        run_id=run_id,
+        event_store=output / ".folder-task-events.sqlite",
+        policy=load_policy(policy_file),
+    )
+    results = outcomes["documents"]
+    manifest = []
+    with zipfile.ZipFile(output / "results.zip", "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+        for document in documents:
+            result = results[document.document_id]
+            record = {"source": document.path, "status": result["status"]}
+            if result["status"] == "succeeded":
+                target = output / (document.path + ".result.md")
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(result["text"], encoding="utf-8")
+                bundle_path = PurePosixPath("results", document.path + ".result.md").as_posix()
+                bundle.write(target, bundle_path)
+                record["result"] = target.relative_to(output).as_posix()
+            else:
+                record["error"] = result["error"]
+            manifest.append(record)
+        bundle.writestr("manifest.json", json.dumps(manifest, indent=2, sort_keys=True))
+    (output / "manifest.json").write_text(json.dumps({
+        "run_id": run_id,
+        "instruction_file": instruction_path.name,
+        "documents": manifest,
+    }, indent=2, sort_keys=True), encoding="utf-8")
+    completed = sum(result["status"] == "succeeded" for result in results.values())
+    print(json.dumps({"run_id": run_id, "out_dir": str(output), "completed": completed,
+                      "failed": len(documents) - completed}, indent=2, sort_keys=True))
+    return 0 if completed == len(documents) else 1
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m omniagent.folder_tasks")
+    commands = parser.add_subparsers(dest="command", required=True)
+    run = commands.add_parser("run", help="apply one instruction to every Markdown/text file")
+    run.add_argument("--input", required=True, help="source folder")
+    run.add_argument("--instruction-file", required=True, help="text file with the instruction")
+    run.add_argument("--out", required=True, help="directory for source-associated outputs and ZIP")
+    run.add_argument("--policy", help="existing OmniAgent policy JSON")
+    web = commands.add_parser("web", help="serve the local folder-task application")
+    web.add_argument("--host", default="127.0.0.1")
+    web.add_argument("--port", default=8765, type=int)
+    web.add_argument("--data-dir", default=".folder_tasks")
+    args = parser.parse_args(argv)
+    if args.command == "run":
+        return run_folder(args.input, args.instruction_file, args.out, args.policy)
+    serve(args.host, args.port, args.data_dir)
+    return 0

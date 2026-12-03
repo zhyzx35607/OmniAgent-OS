@@ -31,6 +31,8 @@ def main() -> None:
     run = sub.add_parser("run")
     run.add_argument("prompt")
     run.add_argument("--trace", default="omniagent.sqlite")
+    folder_tasks = sub.add_parser("folder-tasks", help="run or serve the folder-task workflow")
+    folder_tasks.add_argument("args", nargs=argparse.REMAINDER)
     trace = sub.add_parser("trace")
     trace.add_argument("run_id", nargs="?")
     trace.add_argument("--store", default="omniagent.sqlite")
@@ -259,6 +261,10 @@ def main() -> None:
     policy_evaluate.add_argument("file")
     policy_evaluate.add_argument("request", help="JSON request file or - for stdin")
     args = parser.parse_args()
+    if args.command == "folder-tasks":
+        from .folder_tasks.cli import main as folder_tasks_main
+
+        raise SystemExit(folder_tasks_main(args.args))
     if args.command == "tool-contracts":
         from .tool_contracts import Contract, negotiate
 

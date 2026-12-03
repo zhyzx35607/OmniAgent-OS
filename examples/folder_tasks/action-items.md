@@ -1,0 +1,1 @@
+Turn these meeting notes into a concise, usable follow-up. Start with a descriptive title, then list each decision and each action item with its owner and due date when stated. Mark unstated owners or dates as "Unassigned" or "No date stated". Preserve open questions in a final section and do not invent details.

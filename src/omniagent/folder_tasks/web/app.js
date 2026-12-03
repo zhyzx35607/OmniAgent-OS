@@ -1,0 +1,449 @@
+const folderInput = document.querySelector("#folder-input");
+const fileSummary = document.querySelector("#file-summary");
+const selectedFilesList = document.querySelector("#selected-files");
+const instructionInput = document.querySelector("#instruction");
+const characterCount = document.querySelector("#character-count");
+const runButton = document.querySelector("#run-button");
+const formMessage = document.querySelector("#form-message");
+const runSection = document.querySelector("#run-section");
+const runState = document.querySelector("#run-state");
+const runSummary = document.querySelector("#run-summary");
+const runProgress = document.querySelector("#run-progress");
+const progressLabel = document.querySelector("#progress-label");
+const bundleLink = document.querySelector("#bundle-link");
+const sourceList = document.querySelector("#source-list");
+const sourceCount = document.querySelector("#source-count");
+const documentDetail = document.querySelector("#document-detail");
+
+const state = {
+  files: [],
+  run: null,
+  selectedDocumentId: null,
+  submitting: false,
+  retrying: new Set(),
+  previewCache: new Map(),
+  previewLoading: new Set(),
+  pollTimer: null,
+};
+
+const successStatuses = new Set(["success", "succeeded", "complete", "completed"]);
+const failedStatuses = new Set(["failed", "error", "unsuccessful", "cancelled", "canceled", "blocked"]);
+const activeStatuses = new Set(["pending", "queued", "running", "processing", "retrying"]);
+
+function statusOf(document) {
+  const status = String(document.status || "pending").toLowerCase();
+  if (successStatuses.has(status)) return "succeeded";
+  if (failedStatuses.has(status)) return "failed";
+  if (activeStatuses.has(status)) return status === "queued" ? "pending" : status;
+  return status;
+}
+
+function documentRows(run) {
+  const raw = run.documents ?? run.results ?? run.items ?? [];
+  const entries = Array.isArray(raw) ? raw : Object.entries(raw).map(([path, value]) => ({ path, ...value }));
+  return entries.map((item, index) => {
+    const source = typeof item === "string" ? { path: item } : item;
+    const path = String(source.path ?? source.source_path ?? source.filename ?? source.name ?? `Document ${index + 1}`);
+    const id = String(source.id ?? source.document_id ?? source.task_id ?? path);
+    return {
+      ...source,
+      id,
+      path,
+      status: statusOf(source),
+    };
+  });
+}
+
+function normalizeRun(payload) {
+  const run = payload.run && typeof payload.run === "object" ? payload.run : payload;
+  return {
+    ...run,
+    run_id: String(run.run_id ?? run.id ?? ""),
+    documents: documentRows(run),
+  };
+}
+
+function safeDocumentId(document) {
+  return encodeURIComponent(document.id);
+}
+
+function resultUrl(document) {
+  if (document.result_url) return document.result_url;
+  return `/api/runs/${encodeURIComponent(state.run.run_id)}/documents/${safeDocumentId(document)}/result`;
+}
+
+function bundleUrl() {
+  return `/api/runs/${encodeURIComponent(state.run.run_id)}/results.zip`;
+}
+
+async function apiRequest(url, options = {}) {
+  const response = await fetch(url, {
+    ...options,
+    headers: { Accept: "application/json", ...(options.headers || {}) },
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(detail.trim() || `Request failed (${response.status})`);
+  }
+  if (response.status === 204) return {};
+  const contentType = response.headers.get("content-type") || "";
+  return contentType.includes("application/json") ? response.json() : {};
+}
+
+function setMessage(message, kind = "error") {
+  formMessage.textContent = message;
+  formMessage.classList.toggle("success", kind === "success");
+  formMessage.hidden = !message;
+}
+
+function updateSubmitButton() {
+  const runBusy = state.run && state.run.documents.some((document) => activeStatuses.has(document.status));
+  runButton.disabled = state.submitting || runBusy || state.files.length === 0 || !instructionInput.value.trim();
+  runButton.querySelector("span:first-child").textContent = state.submitting ? "Starting…" : "Run on folder";
+}
+
+function renderSelectedFiles() {
+  const count = state.files.length;
+  fileSummary.textContent = count
+    ? `${count} supported ${count === 1 ? "document" : "documents"} selected.`
+    : "Select a folder to see its supported documents.";
+  selectedFilesList.replaceChildren();
+  selectedFilesList.hidden = count === 0;
+  state.files.slice(0, 6).forEach((file) => {
+    const item = document.createElement("li");
+    item.textContent = file.path;
+    item.title = file.path;
+    selectedFilesList.append(item);
+  });
+  if (count > 6) {
+    const more = document.createElement("li");
+    more.textContent = `+${count - 6} more`;
+    selectedFilesList.append(more);
+  }
+  updateSubmitButton();
+}
+
+function renderRun() {
+  if (!state.run) return;
+  const documents = state.run.documents;
+  const successes = documents.filter((document) => document.status === "succeeded").length;
+  const failures = documents.filter((document) => document.status === "failed").length;
+  const finished = successes + failures;
+  const total = documents.length;
+  const active = finished < total;
+
+  runSection.hidden = false;
+  sourceCount.textContent = String(total);
+  runProgress.max = Math.max(1, total);
+  runProgress.value = finished;
+  progressLabel.textContent = `${finished} of ${total}`;
+  runState.dataset.busy = String(active);
+  runState.classList.toggle("complete", !active && failures === 0);
+  runState.classList.toggle("failed", !active && failures > 0 && successes === 0);
+  runState.querySelector("span:last-child").textContent = active
+    ? "In progress"
+    : failures
+      ? "Review needed"
+      : "Complete";
+
+  if (active) {
+    const working = documents.filter((document) => activeStatuses.has(document.status)).length;
+    runSummary.textContent = `${successes} complete · ${working} in progress · ${failures} need attention`;
+  } else if (failures) {
+    runSummary.textContent = `${successes} results ready · ${failures} unsuccessful ${failures === 1 ? "document" : "documents"} can be retried individually.`;
+  } else {
+    runSummary.textContent = `All ${total} ${total === 1 ? "document is" : "documents are"} complete. Open a source to review and download its result.`;
+  }
+
+  bundleLink.href = bundleUrl();
+  bundleLink.hidden = successes === 0;
+  renderSourceList();
+  renderDocumentDetail();
+  updateSubmitButton();
+}
+
+function renderSourceList() {
+  const list = document.createDocumentFragment();
+  for (const item of state.run.documents) {
+    const status = item.status;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "source-item";
+    button.setAttribute("role", "option");
+    button.setAttribute("aria-selected", String(item.id === state.selectedDocumentId));
+    button.setAttribute("aria-label", `${item.path}, ${status}`);
+    button.addEventListener("click", () => {
+      state.selectedDocumentId = item.id;
+      renderSourceList();
+      renderDocumentDetail();
+    });
+
+    const extension = item.path.split(".").pop().toLowerCase();
+    const fileType = document.createElement("span");
+    fileType.className = "file-type";
+    fileType.setAttribute("aria-hidden", "true");
+    fileType.textContent = extension === "txt" || extension === "text" ? "TXT" : "MD";
+
+    const copy = document.createElement("span");
+    copy.className = "source-copy";
+    const name = document.createElement("span");
+    name.className = "source-name";
+    name.textContent = item.path;
+    name.title = item.path;
+    const statusLine = document.createElement("span");
+    statusLine.className = "source-status";
+    const statusDot = document.createElement("span");
+    statusDot.className = `mini-status ${status}`;
+    statusDot.setAttribute("aria-hidden", "true");
+    const statusLabel = document.createElement("span");
+    statusLabel.textContent = status === "succeeded" ? "Result ready" : status;
+    statusLine.append(statusDot, statusLabel);
+    copy.append(name, statusLine);
+
+    const arrow = document.createElement("span");
+    arrow.className = "item-arrow";
+    arrow.setAttribute("aria-hidden", "true");
+    arrow.textContent = "›";
+    button.append(fileType, copy, arrow);
+    list.append(button);
+  }
+  sourceList.replaceChildren(list);
+}
+
+function textForPreview(value) {
+  if (value == null) return "";
+  if (typeof value === "string") return value;
+  for (const key of ["text", "content", "markdown", "output", "result"]) {
+    if (typeof value[key] === "string") return value[key];
+  }
+  return JSON.stringify(value, null, 2);
+}
+
+function makePreview(title, text, className = "") {
+  const section = document.createElement("section");
+  section.className = `preview-section ${className}`.trim();
+  const label = document.createElement("p");
+  label.className = "preview-label";
+  label.textContent = title;
+  const content = document.createElement("pre");
+  content.className = "preview-content";
+  content.textContent = text;
+  section.append(label, content);
+  return section;
+}
+
+function renderDocumentDetail() {
+  const item = state.run.documents.find((document) => document.id === state.selectedDocumentId);
+  if (!item) {
+    documentDetail.innerHTML = '<div class="empty-detail"><span class="empty-icon" aria-hidden="true">▤</span><h2>Select a document</h2><p>Choose a source from the list to review its individual result.</p></div>';
+    return;
+  }
+
+  const status = item.status;
+  const header = document.createElement("div");
+  header.className = "detail-header";
+  const heading = document.createElement("div");
+  const title = document.createElement("h2");
+  title.textContent = item.path.split("/").pop();
+  title.title = item.path;
+  const path = document.createElement("p");
+  path.className = "detail-path";
+  path.textContent = item.path;
+  heading.append(title, path);
+  const badge = document.createElement("span");
+  badge.className = `detail-state ${status}`;
+  badge.textContent = status === "succeeded" ? "Result ready" : status;
+  header.append(heading, badge);
+
+  const actions = document.createElement("div");
+  actions.className = "detail-actions";
+  if (status === "succeeded") {
+    const download = document.createElement("a");
+    download.className = "download-link";
+    download.href = resultUrl(item);
+    download.setAttribute("download", "");
+    download.innerHTML = '<span aria-hidden="true">↓</span> Download result';
+    actions.append(download);
+  }
+  if (status === "failed") {
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "text-button primary";
+    retry.textContent = state.retrying.has(item.id) ? "Retrying…" : "Retry this document";
+    retry.disabled = state.retrying.has(item.id);
+    retry.title = "Only this source will be retried. Completed documents are kept.";
+    retry.addEventListener("click", () => retryDocument(item));
+    actions.append(retry);
+  }
+
+  const content = document.createElement("div");
+  content.className = "result-preview";
+  if (status === "succeeded") {
+    const embedded = textForPreview(item.result ?? item.output ?? item.content);
+    const cached = state.previewCache.get(item.id);
+    content.append(makePreview("Result", cached ?? embedded ?? ""));
+    if (cached === undefined && !embedded && !state.previewLoading.has(item.id)) {
+      const placeholder = content.querySelector(".preview-content");
+      placeholder.classList.add("preview-placeholder");
+      placeholder.textContent = "Loading result preview…";
+      void loadPreview(item);
+    } else if (cached === undefined && !embedded && state.previewLoading.has(item.id)) {
+      const placeholder = content.querySelector(".preview-content");
+      placeholder.classList.add("preview-placeholder");
+      placeholder.textContent = "Loading result preview…";
+    }
+  } else if (status === "failed") {
+    const error = textForPreview(item.error);
+    if (error) {
+      const message = document.createElement("p");
+      message.className = "error-copy";
+      message.textContent = error;
+      content.append(message);
+    }
+    const explanation = document.createElement("p");
+    explanation.className = "field-hint";
+    explanation.textContent = "Retrying will run the instruction for this document only. Other finished results are preserved.";
+    content.append(explanation);
+  } else {
+    const message = document.createElement("p");
+    message.className = "preview-placeholder";
+    message.textContent = status === "running" ? "This document is being processed." : "Waiting for this document to start.";
+    content.append(message);
+  }
+
+  const original = state.files.find((file) => file.path === item.path);
+  if (original) {
+    const details = document.createElement("details");
+    details.className = "source-preview-block";
+    const summary = document.createElement("summary");
+    summary.textContent = "View source document";
+    const source = document.createElement("pre");
+    source.className = "preview-content";
+    source.textContent = original.content;
+    details.append(summary, source);
+    content.append(details);
+  }
+
+  documentDetail.replaceChildren(header, actions, content);
+}
+
+async function loadPreview(item) {
+  state.previewLoading.add(item.id);
+  try {
+    const response = await fetch(resultUrl(item), { headers: { Accept: "text/plain, application/json" } });
+    if (!response.ok) throw new Error(`Could not load preview (${response.status})`);
+    const contentType = response.headers.get("content-type") || "";
+    const content = contentType.includes("application/json")
+      ? textForPreview(await response.json())
+      : await response.text();
+    state.previewCache.set(item.id, content);
+  } catch (error) {
+    state.previewCache.set(item.id, `Preview unavailable. Use Download result to open this deliverable.\n\n${error.message}`);
+  } finally {
+    state.previewLoading.delete(item.id);
+    if (state.selectedDocumentId === item.id) renderDocumentDetail();
+  }
+}
+
+function isRunActive() {
+  return state.run?.documents.some((document) => activeStatuses.has(document.status)) ?? false;
+}
+
+function schedulePoll(delay = 1200) {
+  clearTimeout(state.pollTimer);
+  if (!state.run?.run_id || !isRunActive()) return;
+  state.pollTimer = setTimeout(refreshRun, delay);
+}
+
+async function refreshRun() {
+  if (!state.run?.run_id) return;
+  try {
+    const payload = await apiRequest(`/api/runs/${encodeURIComponent(state.run.run_id)}`);
+    const updated = normalizeRun(payload);
+    if (updated.run_id) state.run = updated;
+    renderRun();
+    schedulePoll();
+  } catch (error) {
+    runSummary.textContent = `Can't refresh run status. Retrying shortly. ${error.message}`;
+    schedulePoll(2500);
+  }
+}
+
+async function retryDocument(item) {
+  if (state.retrying.has(item.id)) return;
+  state.retrying.add(item.id);
+  renderDocumentDetail();
+  try {
+    const payload = await apiRequest(
+      `/api/runs/${encodeURIComponent(state.run.run_id)}/documents/${safeDocumentId(item)}/retry`,
+      { method: "POST" },
+    );
+    const updated = normalizeRun(payload);
+    if (updated.documents.length) state.run = updated;
+    state.retrying.delete(item.id);
+    state.selectedDocumentId = item.id;
+    state.previewCache.delete(item.id);
+    renderRun();
+    schedulePoll(350);
+  } catch (error) {
+    state.retrying.delete(item.id);
+    renderDocumentDetail();
+    setMessage(`Retry failed for ${item.path}: ${error.message}`);
+  }
+}
+
+async function startRun() {
+  if (runButton.disabled) return;
+  state.submitting = true;
+  updateSubmitButton();
+  setMessage("");
+  runSection.hidden = false;
+  runSummary.textContent = "Reading documents and starting the run…";
+  try {
+    const payload = await apiRequest("/api/runs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        instruction: instructionInput.value.trim(),
+        documents: state.files.map(({ path, content }) => ({ path, content })),
+      }),
+    });
+    state.run = normalizeRun(payload);
+    if (!state.run.run_id) throw new Error("The server did not return a run identifier.");
+    if (!state.run.documents.length) throw new Error("The server did not return document statuses.");
+    state.selectedDocumentId = state.run.documents[0].id;
+    state.previewCache.clear();
+    renderRun();
+    schedulePoll(350);
+  } catch (error) {
+    runSection.hidden = true;
+    setMessage(`Could not start the folder task. ${error.message}`);
+  } finally {
+    state.submitting = false;
+    updateSubmitButton();
+  }
+}
+
+folderInput.addEventListener("change", async () => {
+  const selected = Array.from(folderInput.files || []);
+  const supported = selected.filter((file) => /\.(md|markdown|txt|text)$/i.test(file.name));
+  try {
+    state.files = await Promise.all(supported.map(async (file) => ({
+      path: file.webkitRelativePath || file.name,
+      content: await file.text(),
+    })));
+    state.files.sort((left, right) => left.path.localeCompare(right.path));
+    renderSelectedFiles();
+    setMessage(selected.length && !supported.length ? "No Markdown or text documents were found in this folder." : "");
+  } catch (error) {
+    state.files = [];
+    renderSelectedFiles();
+    setMessage(`Could not read the selected folder. ${error.message}`);
+  }
+});
+
+instructionInput.addEventListener("input", () => {
+  characterCount.textContent = instructionInput.value.length.toLocaleString();
+  updateSubmitButton();
+});
+runButton.addEventListener("click", startRun);
