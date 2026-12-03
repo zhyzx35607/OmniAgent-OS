@@ -1,0 +1,13 @@
+[package]
+name = "omniagent-trace-graph"
+version = "0.1.0"
+edition = "2021"
+description = "Durable append-only storage for versioned agent trace events"
+license = "MIT"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[dev-dependencies]

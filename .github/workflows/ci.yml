@@ -20,6 +20,10 @@ jobs:
       - run: cargo build --manifest-path omniagent/tool_sandbox/Cargo.toml
       - run: python omniagent/tool_sandbox/fixtures/verify.py "$(cargo metadata --manifest-path omniagent/tool_sandbox/Cargo.toml --no-deps --format-version 1 | python -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')/debug/omniagent-tool-sandbox"
       - run: pytest -q --junitxml=pytest-results.xml
+      - run: cargo test --all-targets
+        working-directory: omniagent/trace_graph
+      - run: cargo clippy --all-targets -- -D warnings
+        working-directory: omniagent/trace_graph
       - name: Annotate failing pytest cases
         if: failure()
         run: |
