@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 from .model import NormalizedAction
 
+_REORDER_WORK_PER_CELL = 128
+
 
 @dataclass(frozen=True, slots=True)
 class AlignmentOp:
@@ -127,14 +129,20 @@ def align_actions(
     cost zero. A permutation of unique, pairwise-independent actions within the
     configured window also costs zero and is reported as reordered actions.
     """
-    if max_cells < 1:
+    if type(max_cells) is not int or max_cells < 1:
         raise ValueError("max_cells must be positive")
-    if reorder_window < 1:
+    if type(reorder_window) is not int or reorder_window < 1:
         raise ValueError("reorder_window must be positive")
 
     n, m = len(baseline), len(candidate)
     if (n + 1) * (m + 1) > max_cells:
         raise ValueError("trace alignment exceeds max_cells")
+
+    window_width = min(reorder_window, n, m)
+    estimated_reorder_work = (n + m) * window_width**3
+    # Reorder discovery checks each candidate window and pairwise dependencies.
+    if estimated_reorder_work > max_cells * _REORDER_WORK_PER_CELL:
+        raise ValueError("trace reorder detection exceeds work budget")
 
     # Counts prevent an ambiguous duplicate action from being paired as a move.
     baseline_counts: dict[str, int] = {}
@@ -148,7 +156,7 @@ def align_actions(
     reorder_windows = _find_reorder_windows(
         baseline,
         candidate,
-        min(reorder_window, n, m),
+        window_width,
         unique_baseline,
         unique_candidate,
     )

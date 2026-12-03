@@ -146,6 +146,53 @@ def _difference(
     )
 
 
+def _compare_relative_timing(
+    operations: list[AlignmentOp],
+    baseline: list[NormalizedAction],
+    candidate: list[NormalizedAction],
+) -> list[AlignmentOp]:
+    """Compare timestamps relative to the first aligned timestamp pair."""
+    anchor: tuple[int, int] | None = None
+    for operation in operations:
+        if operation.baseline_index is None or operation.candidate_index is None:
+            continue
+        baseline_timestamp = baseline[operation.baseline_index].timestamp_ns
+        candidate_timestamp = candidate[operation.candidate_index].timestamp_ns
+        if baseline_timestamp is not None and candidate_timestamp is not None:
+            anchor = baseline_timestamp, candidate_timestamp
+            break
+
+    timed_operations: list[AlignmentOp] = []
+    for operation in operations:
+        if operation.baseline_index is None or operation.candidate_index is None:
+            timed_operations.append(operation)
+            continue
+
+        before = baseline[operation.baseline_index]
+        after = candidate[operation.candidate_index]
+        changed = (before.timestamp_ns is None) != (after.timestamp_ns is None)
+        if (
+            anchor is not None
+            and before.timestamp_ns is not None
+            and after.timestamp_ns is not None
+        ):
+            changed = (
+                before.timestamp_ns - anchor[0] != after.timestamp_ns - anchor[1]
+            )
+        if changed and operation.classification != "substitution":
+            timed_operations.append(
+                AlignmentOp(
+                    "substitution",
+                    operation.baseline_index,
+                    operation.candidate_index,
+                    1.0,
+                )
+            )
+        else:
+            timed_operations.append(operation)
+    return timed_operations
+
+
 def compare_records(
     baseline: list[dict[str, Any]],
     candidate: list[dict[str, Any]],
@@ -162,6 +209,7 @@ def compare_records(
         max_cells=max_cells,
         reorder_window=reorder_window,
     )
+    operations = _compare_relative_timing(operations, left, right)
     differences = tuple(
         _difference(operation, left, right)
         for operation in operations

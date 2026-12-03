@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 
-def canonical(value: Any) -> str:
+def canonical(value: object) -> str:
     """Encode JSON values deterministically, rejecting values JSON cannot represent."""
     try:
         return json.dumps(
@@ -72,6 +72,7 @@ class NormalizedAction:
     kind: str
     outcome: Any
     elapsed: float | None
+    timestamp_ns: int | None
     timestamp_offset: float | None
     inputs: dict[str, Any]
     resources: dict[str, Any]
@@ -86,11 +87,14 @@ _TOOL_ALIASES = ("tool", "tool_name")
 _OUTCOME_FIELDS = (
     "result",
     "tool_result",
+    "tool_output",
     "outcome",
     "status",
     "error",
     "response",
     "output",
+    "observation",
+    "decision",
 )
 _RESOURCE_CONTAINER_FIELDS = ("resources", "metrics", "usage")
 _ACTION_METADATA = {
@@ -131,6 +135,9 @@ _ACTION_METADATA = {
     "error",
     "response",
     "output",
+    "tool_output",
+    "observation",
+    "decision",
     "resources",
     "metrics",
     "usage",
@@ -159,8 +166,8 @@ _RESOURCE_FIELDS = {
 }
 
 
-def _path_value(mapping: dict[str, Any], field: str) -> Any:
-    value: Any = mapping
+def _path_value(mapping: dict[str, Any], field: str) -> object | None:
+    value: object = mapping
     for part in field.split("."):
         if not isinstance(value, dict) or part not in value:
             return None
@@ -170,7 +177,7 @@ def _path_value(mapping: dict[str, Any], field: str) -> Any:
 
 def _field_value(
     record: dict[str, Any], payload: dict[str, Any], configured: str, aliases: tuple[str, ...]
-) -> Any:
+) -> object | None:
     for field in (configured, *aliases):
         value = _path_value(payload, field)
         if value is None:
@@ -180,18 +187,32 @@ def _field_value(
     return None
 
 
-def _kind(record: dict[str, Any]) -> str:
-    value = record.get("kind", record.get("type", record.get("event", "action")))
+def _kind(record: dict[str, Any], payload: dict[str, Any]) -> str:
+    value = next(
+        (
+            source[field]
+            for source in (record, payload)
+            for field in ("kind", "type", "event", "record_type")
+            if field in source
+        ),
+        "action",
+    )
     if not isinstance(value, str) or not value:
         raise ValueError("record kind must be a non-empty string")
-    if value in {"tool.called", "tool_call", "tool.started"}:
-        return "tool.call"
-    if value in {"tool.completed", "tool.error", "result"}:
-        return "tool.result"
-    return value
+    return {
+        "tool.called": "tool.call",
+        "tool_call": "tool.call",
+        "tool.started": "tool.call",
+        "tool_started": "tool.call",
+        "tool.completed": "tool.result",
+        "tool.error": "tool.result",
+        "tool_finished": "tool.result",
+        "tool_result": "tool.result",
+        "result": "tool.result",
+    }.get(value, value)
 
 
-def _finite_number(value: Any, field: str) -> float:
+def _finite_number(value: object, field: str) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{field} must be a finite number")
     try:
@@ -203,7 +224,9 @@ def _finite_number(value: Any, field: str) -> float:
     return number
 
 
-def _elapsed(record: dict[str, Any], payload: dict[str, Any]) -> float | None:
+def _elapsed(
+    record: dict[str, Any], payload: dict[str, Any], ignored_fields: tuple[str, ...]
+) -> float | None:
     for field, scale in (
         ("duration_ns", 1_000_000_000),
         ("duration_us", 1_000_000),
@@ -216,19 +239,25 @@ def _elapsed(record: dict[str, Any], payload: dict[str, Any]) -> float | None:
         ("duration", 1),
         ("latency", 1),
     ):
+        if field in ignored_fields:
+            continue
         value = payload.get(field, record.get(field))
         if value is not None:
             return _finite_number(value, field) / scale
-    start = payload.get("start_ns", record.get("start_ns"))
-    end = payload.get("end_ns", record.get("end_ns"))
+    start = None if "start_ns" in ignored_fields else payload.get(
+        "start_ns", record.get("start_ns")
+    )
+    end = None if "end_ns" in ignored_fields else payload.get("end_ns", record.get("end_ns"))
     if start is not None and end is not None:
         start_value = _finite_number(start, "start_ns")
         end_value = _finite_number(end, "end_ns")
         if end_value < start_value:
             raise ValueError("end_ns precedes start_ns")
         return (end_value - start_value) / 1_000_000_000
-    start = payload.get("start_time", record.get("start_time"))
-    end = payload.get("end_time", record.get("end_time"))
+    start = None if "start_time" in ignored_fields else payload.get(
+        "start_time", record.get("start_time")
+    )
+    end = None if "end_time" in ignored_fields else payload.get("end_time", record.get("end_time"))
     if start is not None and end is not None:
         start_value = _finite_number(start, "start_time")
         end_value = _finite_number(end, "end_time")
@@ -255,17 +284,29 @@ def _timestamp_nanoseconds(record: dict[str, Any], payload: dict[str, Any]) -> i
     return round(nanoseconds)
 
 
-def _resources(record: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+def _resources(
+    record: dict[str, Any], payload: dict[str, Any], ignored_fields: tuple[str, ...]
+) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for field in _RESOURCE_CONTAINER_FIELDS:
+        if field in ignored_fields:
+            continue
         value = payload.get(field, record.get(field))
         if value is not None:
             if not isinstance(value, dict):
                 raise ValueError(f"{field} must be an object")
-            result.update(value)
+            result.update(
+                {
+                    key: item
+                    for key, item in value.items()
+                    if key not in ignored_fields and f"{field}.{key}" not in ignored_fields
+                }
+            )
     for source in (record, payload):
         for key, value in source.items():
-            if key in _RESOURCE_FIELDS or key.startswith(_RESOURCE_PREFIXES):
+            if (key in _RESOURCE_FIELDS or key.startswith(_RESOURCE_PREFIXES)) and (
+                key not in ignored_fields
+            ):
                 result[key] = value
     canonical(result)
     return result
@@ -288,6 +329,15 @@ def _dependencies(record: dict[str, Any], payload: dict[str, Any]) -> tuple[str,
             continue
         candidates = value if isinstance(value, (list, tuple, set)) else (value,)
         for candidate in candidates:
+            if isinstance(candidate, dict):
+                candidate = next(
+                    (
+                        candidate[key]
+                        for key in ("event_id", "span_id", "action_id", "step_id", "id")
+                        if key in candidate
+                    ),
+                    None,
+                )
             if not isinstance(candidate, (str, int)) or isinstance(candidate, bool):
                 raise ValueError(f"{field} entries must be strings or integers")
             values.append(str(candidate))
@@ -298,6 +348,26 @@ def _is_resource_field(field: str) -> bool:
     return field in _RESOURCE_FIELDS or field.startswith(_RESOURCE_PREFIXES)
 
 
+def _filter_ignored_value(value: object, prefix: str, ignored_fields: tuple[str, ...]) -> object:
+    if isinstance(value, dict):
+        return _filter_ignored_mapping(value, prefix, ignored_fields)
+    if isinstance(value, list):
+        return [_filter_ignored_value(item, prefix, ignored_fields) for item in value]
+    return value
+
+
+def _filter_ignored_mapping(
+    mapping: dict[str, Any], prefix: str, ignored_fields: tuple[str, ...]
+) -> dict[str, Any]:
+    filtered: dict[str, Any] = {}
+    for key, value in mapping.items():
+        path = f"{prefix}.{key}" if prefix else key
+        if path in ignored_fields:
+            continue
+        filtered[key] = _filter_ignored_value(value, path, ignored_fields)
+    return filtered
+
+
 def _action_fields(
     record: dict[str, Any], payload: dict[str, Any], rules: IdentityRules
 ) -> dict[str, Any]:
@@ -305,8 +375,8 @@ def _action_fields(
         selected = {}
         for field in rules.identity_fields:
             value = _field_value(record, payload, field, ())
-            if value is not None:
-                selected[field] = value
+            if value is not None and field not in rules.ignored_fields:
+                selected[field] = _filter_ignored_value(value, field, rules.ignored_fields)
         return selected
     ignored = set(rules.ignored_fields) | _ACTION_METADATA
     ignored.update(_AGENT_ALIASES)
@@ -315,20 +385,22 @@ def _action_fields(
     ignored.update({rules.agent_field, rules.tool_field})
     if rules.step_field:
         ignored.add(rules.step_field)
-    return {
+    selected = {
         key: value
         for key, value in payload.items()
         if key not in ignored and not _is_resource_field(key)
     }
+    return _filter_ignored_mapping(selected, "", rules.ignored_fields)
 
 
-def _semantic_fields(payload: dict[str, Any]) -> dict[str, Any]:
+def _semantic_fields(payload: dict[str, Any], ignored_fields: tuple[str, ...]) -> dict[str, Any]:
     ignored = _ACTION_METADATA | set(_AGENT_ALIASES) | set(_STEP_ALIASES) | set(_TOOL_ALIASES)
-    return {
+    selected = {
         key: value
         for key, value in payload.items()
         if key not in ignored and not _is_resource_field(key)
     }
+    return _filter_ignored_mapping(selected, "", ignored_fields)
 
 
 def normalize(
@@ -338,7 +410,8 @@ def normalize(
 
     Both the project's `{kind, payload}` events and vendor-neutral
     `{kind, attributes}` trace events are accepted. Transport IDs and absolute
-    timestamp origins do not affect semantic identity. Relative timing does.
+    timestamp origins do not affect semantic identity. Relative timing is
+    compared after actions have been aligned.
     """
     if not isinstance(records, list):
         raise ValueError("trace must be a list of record objects")
@@ -362,7 +435,7 @@ def normalize(
         if not isinstance(payload, dict):
             raise ValueError(f"record {index} payload must be an object")
 
-        kind = _kind(record)
+        kind = _kind(record, payload)
         agent_value = _field_value(record, payload, rules.agent_field, _AGENT_ALIASES)
         step_value = (
             _field_value(record, payload, rules.step_field, _STEP_ALIASES)
@@ -374,23 +447,44 @@ def normalize(
         step = "" if step_value is None else str(step_value)
         tool = None if tool_value is None else str(tool_value)
 
-        outcome = next(
-            (payload[field] for field in _OUTCOME_FIELDS if field in payload),
-            next((record[field] for field in _OUTCOME_FIELDS if field in record), None),
+        outcome_field = next(
+            (
+                field
+                for source in (payload, record)
+                for field in _OUTCOME_FIELDS
+                if field in source and field not in rules.ignored_fields
+            ),
+            None,
         )
-        elapsed = _elapsed(record, payload)
-        timestamp = timestamps[index]
-        timestamp_offset = (
-            (timestamp - timestamp_origin_ns) / 1_000_000_000
-            if timestamp is not None and timestamp_origin_ns is not None
+        outcome = (
+            _filter_ignored_value(
+                next(
+                    source[outcome_field]
+                    for source in (payload, record)
+                    if outcome_field in source
+                ),
+                outcome_field,
+                rules.ignored_fields,
+            )
+            if outcome_field is not None
             else None
         )
-        resources = _resources(record, payload)
+        elapsed = _elapsed(record, payload, rules.ignored_fields)
+        timestamp = timestamps[index]
+        timestamp_offset = None
+        if timestamp is not None and timestamp_origin_ns is not None:
+            try:
+                timestamp_offset = (timestamp - timestamp_origin_ns) / 1_000_000_000
+            except OverflowError as error:
+                raise ValueError("timestamp span is outside the supported range") from error
+            if not math.isfinite(timestamp_offset):
+                raise ValueError("timestamp span is outside the supported range")
+        resources = _resources(record, payload, rules.ignored_fields)
         dependencies = _dependencies(record, payload)
         action = _action_fields(record, payload, rules)
         if not rules.identity_fields and not action and step:
             action = {"$step": step}
-        semantic_action = _semantic_fields(payload)
+        semantic_action = _semantic_fields(payload, rules.ignored_fields)
         identity_data = {
             "agent": agent,
             "tool": tool,
@@ -405,7 +499,6 @@ def normalize(
             "action": semantic_action,
             "outcome": outcome,
             "elapsed": elapsed,
-            "timestamp_offset": timestamp_offset,
             "resources": resources,
         }
         semantic_key = hashlib.sha256(canonical(semantic_data).encode("utf-8")).hexdigest()
@@ -420,6 +513,7 @@ def normalize(
                 kind=kind,
                 outcome=outcome,
                 elapsed=elapsed,
+                timestamp_ns=timestamp,
                 timestamp_offset=timestamp_offset,
                 inputs=semantic_action,
                 resources=resources,
