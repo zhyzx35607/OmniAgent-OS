@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sys
 
-from .core import InMemoryPersistence, LeaseCoordinator, StaleFence
+from .core import InMemoryPersistence, LeaseCoordinator, LeaseError, StaleFence
 
 
 class TickClock:
@@ -30,17 +30,24 @@ def run_scenario() -> dict[str, object]:
     coordinator.commit("worker-b", second.token, "job-7", "recovered")
     try:
         coordinator.commit("worker-a", first.token, "job-7", "stale")
-        rejected = False
-    except (StaleFence, ValueError):
-        rejected = True
+        worker_commit_rejected = False
+    except LeaseError:
+        worker_commit_rejected = True
+    try:
+        store.commit("job-7", first.token, "stale")
+        persistence_commit_rejected = False
+    except StaleFence:
+        persistence_commit_rejected = True
     replay = LeaseCoordinator.replay(TickClock(), coordinator.events)
     return {
         "scenario": "partition_recovery",
         "history": coordinator.history(),
-        "rejected_stale_writes": int(rejected),
+        "rejected_stale_writes": int(worker_commit_rejected)
+        + int(persistence_commit_rejected),
         "recovery": {
             "stored_value": store.values["job-7"][1],
-            "stale_token_rejected": rejected,
+            "stale_worker_commit_rejected": worker_commit_rejected,
+            "stale_token_rejected": persistence_commit_rejected,
             "recovered_token": second.token,
             "replayed_value": replay.persistence.values["job-7"][1],
             "replayed_history_matches": replay.history() == coordinator.history(),

@@ -8,10 +8,11 @@ from .core import (
     LeaseCoordinator,
     LeaseError,
     LogicalClock,
+    Persistence,
     StaleFence,
 )
 
 __all__ = [
     "Event", "FailureInjector", "InMemoryPersistence", "Lease", "LeaseCoordinator",
-    "LeaseError", "LogicalClock", "StaleFence",
+    "LeaseError", "LogicalClock", "Persistence", "StaleFence",
 ]
