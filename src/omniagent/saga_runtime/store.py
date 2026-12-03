@@ -30,11 +30,13 @@ class SagaLog:
         self.path = Path(path)
         self._lock = RLock()
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._idempotency: dict[str, str] = {}
         self.state = self.replay()
 
     def replay(self) -> dict[str, Any]:
         state: dict[str, Any] = {"saga": None, "steps": {}, "sequence": 0,
-                                 "compensating": False}
+                                 "compensating": False, "terminal": False}
+        seen: dict[str, str] = {}
         if not self.path.exists():
             return state
         if self.path.stat().st_size > MAX_EVENTS * MAX_JSON_BYTES:
@@ -47,16 +49,42 @@ class SagaLog:
                     if len(line.encode("utf-8")) > MAX_JSON_BYTES:
                         raise ValueError("event exceeds size limit")
                     event = json.loads(line)
+                    key = event.get("idempotency_key") if isinstance(event, dict) else None
+                    if key is not None:
+                        if not isinstance(key, str) or not key:
+                            raise ValueError("invalid event idempotency key")
+                        fingerprint = canonical({"version": event["version"],
+                                                 "kind": event["kind"], "data": event["data"]})
+                        if key in seen:
+                            if seen[key] != fingerprint:
+                                raise ValueError("idempotency key reused for different event")
+                            continue
+                        seen[key] = fingerprint
                     self._apply(state, event)
                 except (KeyError, TypeError, ValueError, json.JSONDecodeError) as exc:
                     raise ValueError(f"invalid saga event at line {line_number}: {exc}") from exc
+        self._idempotency = seen
         return state
 
-    def append(self, kind: str, data: dict[str, Any]) -> dict[str, Any]:
+    def append(
+        self, kind: str, data: dict[str, Any], idempotency_key: str | None = None
+    ) -> dict[str, Any]:
         with self._lock:
             self.state = self.replay()
+            if self.state["terminal"]:
+                raise ValueError("terminal saga cannot be mutated")
+            if idempotency_key is not None:
+                prior = self._idempotency.get(idempotency_key)
+                fingerprint = canonical({"version": 1, "kind": kind, "data": data})
+                if prior is not None:
+                    if prior != fingerprint:
+                        raise ValueError("idempotency key reused for different event")
+                    return {"version": 1, "sequence": self.state["sequence"], "kind": kind,
+                            "data": data, "idempotency_key": idempotency_key}
             event = {"version": 1, "sequence": self.state["sequence"] + 1,
                      "kind": kind, "data": data}
+            if idempotency_key is not None:
+                event["idempotency_key"] = idempotency_key
             candidate = json.loads(json.dumps(self.state))
             self._apply(candidate, event)
             line = canonical(event) + "\n"
@@ -65,11 +93,16 @@ class SagaLog:
                 stream.flush()
                 os.fsync(stream.fileno())
             self.state = candidate
+            if idempotency_key is not None:
+                self._idempotency[idempotency_key] = canonical({"version": 1, "kind": kind,
+                                                                 "data": data})
             return event
 
     @staticmethod
     def _apply(state: dict[str, Any], event: Any) -> None:
-        if not isinstance(event, dict) or set(event) != {"version", "sequence", "kind", "data"}:
+        if not isinstance(event, dict) or set(event) not in (
+                {"version", "sequence", "kind", "data"},
+                {"version", "sequence", "kind", "data", "idempotency_key"}):
             raise ValueError("invalid event fields")
         if (type(event["version"]) is not int or event["version"] != 1
                 or type(event["sequence"]) is not int
@@ -97,6 +130,8 @@ class SagaLog:
             if state["saga"] is None or set(data) != {"step_id", "to", "outcome"}:
                 raise ValueError("malformed step transition")
             step_id, target = data["step_id"], data["to"]
+            if state["terminal"]:
+                raise ValueError("terminal saga cannot be mutated")
             if step_id not in state["steps"]:
                 raise ValueError("unknown step")
             step = state["steps"][step_id]
@@ -132,18 +167,24 @@ class SagaLog:
             elif outcome is not None:
                 raise ValueError("outcome must be null when starting an operation")
             step["status"] = target
+            if target == "compensated" and all(
+                    item["status"] in {"compensated", "pending", "failed"}
+                    for item in state["steps"].values()):
+                state["terminal"] = True
         else:
             raise ValueError("unknown saga event")
         state["sequence"] = event["sequence"]
 
-    def start(self, saga: Saga) -> None:
-        self.append("saga.started", {"saga": saga.to_dict()})
+    def start(self, saga: Saga, idempotency_key: str | None = None) -> None:
+        self.append("saga.started", {"saga": saga.to_dict()}, idempotency_key)
 
-    def transition(self, step_id: str, target: str, outcome: Any = None) -> None:
-        self.append("step.transition", {"step_id": step_id, "to": target, "outcome": outcome})
+    def transition(self, step_id: str, target: str, outcome: Any = None,
+                   idempotency_key: str | None = None) -> None:
+        self.append("step.transition", {"step_id": step_id, "to": target, "outcome": outcome},
+                    idempotency_key)
 
-    def begin_compensation(self) -> None:
-        self.append("compensation.started", {})
+    def begin_compensation(self, idempotency_key: str | None = None) -> None:
+        self.append("compensation.started", {}, idempotency_key)
 
     def operator_intervention(self, step_id: str, outcome: Any = None) -> None:
         """Record an explicit operator decision for a failed or uncertain step."""
