@@ -58,6 +58,7 @@ omniagent-lease-coordinator = "omniagent.lease_coordinator.scenario:main"
 omniagent-tool-audit = "omniagent.tool_audit.cli:main"
 omniagent-trace-stream = "omniagent.trace_stream.scenario:main"
 omniagent-tool-saga = "omniagent.tool_sagas.scenario:main"
+omniagent-worker-admission = "omniagent.worker_admission.scenario:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/omniagent"]
