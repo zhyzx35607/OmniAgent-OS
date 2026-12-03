@@ -146,7 +146,7 @@ def test_cli_writes_summary_and_opens_report(tmp_path: Path, monkeypatch, capsys
 
 
 def test_module_cli_returns_error_status_for_invalid_run(tmp_path: Path) -> None:
-    repository = Path(__file__).resolve().parents[3]
+    repository = Path(__file__).resolve().parents[1]
     source = repository / "src"
     environment = os.environ | {"PYTHONPATH": str(source)}
     result = subprocess.run(
