@@ -1,25 +1,149 @@
-"""Bounded sequence alignment and regression attribution."""
+"""Bounded semantic alignment and regression attribution for agent runs."""
 
 from __future__ import annotations
 
 from typing import Any
 
+from .alignment import AlignmentOp, align_actions
 from .model import Comparison, Difference, IdentityRules, NormalizedAction, normalize
 
 _DEFAULT_RULES = IdentityRules()
 
 
-def _event(a: NormalizedAction) -> dict[str, Any]:
+def _record_fields(action: NormalizedAction) -> dict[str, Any]:
+    fields = dict(action.raw)
+    for nested_field in ("payload", "attributes"):
+        nested = action.raw.get(nested_field)
+        if isinstance(nested, dict):
+            fields.update(nested)
+    return fields
+
+
+def _event(action: NormalizedAction) -> dict[str, Any]:
+    fields = _record_fields(action)
+    event_id = next(
+        (
+            str(fields[field])
+            for field in (
+                "event_id",
+                "span_id",
+                "causal_id",
+                "action_id",
+                "call_id",
+                "tool_call_id",
+            )
+            if fields.get(field) is not None
+        ),
+        None,
+    )
     return {
-        "index": a.index,
-        "kind": a.kind,
-        "agent": a.agent,
-        "step": a.step,
-        "tool": a.tool,
-        "outcome": a.outcome,
-        "elapsed": a.elapsed,
-        "resources": a.resources,
+        "index": action.index,
+        "event_id": event_id,
+        "kind": action.kind,
+        "agent": action.agent,
+        "step": action.step,
+        "tool": action.tool,
+        "outcome": action.outcome,
+        "elapsed": action.elapsed,
+        "timestamp_offset": action.timestamp_offset,
+        "inputs": action.inputs,
+        "resources": action.resources,
+        "dependencies": list(action.dependencies),
     }
+
+
+def _references(action: NormalizedAction) -> set[str]:
+    fields = _record_fields(action)
+    references = {action.step} if action.step else set()
+    for field in (
+        "event_id",
+        "span_id",
+        "causal_id",
+        "parent_id",
+        "parent_span_id",
+        "action_id",
+        "call_id",
+        "tool_call_id",
+        "step_id",
+        "step",
+        "task_step",
+    ):
+        value = fields.get(field)
+        if isinstance(value, (str, int)) and not isinstance(value, bool):
+            references.add(str(value))
+    return references
+
+
+def _causal_descendants(
+    actions: list[NormalizedAction],
+    candidate_cause_index: int | None,
+    baseline_cause: NormalizedAction | None,
+    candidate_start: int,
+) -> tuple[tuple[int, ...], str]:
+    """Resolve explicit causal references, falling back to trace order when absent."""
+    if candidate_start >= len(actions):
+        return (), "none"
+    cause = (
+        actions[candidate_cause_index]
+        if candidate_cause_index is not None
+        and 0 <= candidate_cause_index < len(actions)
+        else None
+    )
+    affected_references = _references(cause) if cause is not None else set()
+    if baseline_cause is not None:
+        affected_references.update(_references(baseline_cause))
+    affected: list[int] = []
+    cursor = candidate_start
+    while cursor < len(actions):
+        action = actions[cursor]
+        if set(action.dependencies).intersection(affected_references):
+            affected.append(cursor)
+            affected_references.update(_references(action))
+        cursor += 1
+    if affected:
+        return tuple(affected), "explicit_dependencies"
+    if any(action.dependencies for action in actions[candidate_start:]):
+        return (), "no_resolved_descendants"
+    return tuple(range(candidate_start, len(actions))), "trace_order"
+
+
+def _downstream_start(
+    operations: list[AlignmentOp], primary: AlignmentOp, candidate_size: int
+) -> int:
+    if primary.candidate_index is not None:
+        return primary.candidate_index + 1
+    for position, operation in enumerate(operations):
+        if operation is primary:
+            for later in operations[position + 1 :]:
+                if later.candidate_index is not None:
+                    return later.candidate_index
+            break
+    return candidate_size
+
+
+def _difference(
+    operation: AlignmentOp,
+    baseline: list[NormalizedAction],
+    candidate: list[NormalizedAction],
+) -> Difference:
+    before = (
+        baseline[operation.baseline_index]
+        if operation.baseline_index is not None
+        else None
+    )
+    after = (
+        candidate[operation.candidate_index]
+        if operation.candidate_index is not None
+        else None
+    )
+    return Difference(
+        classification=operation.classification,
+        baseline_index=operation.baseline_index,
+        candidate_index=operation.candidate_index,
+        baseline=_event(before) if before is not None else None,
+        candidate=_event(after) if after is not None else None,
+        severity=operation.cost,
+    )
 
 
 def compare_records(
@@ -30,145 +154,58 @@ def compare_records(
     max_cells: int = 2_000_000,
     reorder_window: int = 8,
 ) -> Comparison:
+    """Compare normalized behavior and attribute regressions to the first edit."""
     left, right = normalize(baseline, rules), normalize(candidate, rules)
-    n, m = len(left), len(right)
-    if (n + 1) * (m + 1) > max_cells:
-        raise ValueError("trace alignment exceeds max_cells")
-    # Levenshtein alignment, deterministic tie order: match/substitute, delete, insert.
-    dp = [[0] * (m + 1) for _ in range(n + 1)]
-    back = [[""] * (m + 1) for _ in range(n + 1)]
-    for i in range(1, n + 1):
-        dp[i][0], back[i][0] = i, "delete"
-    for j in range(1, m + 1):
-        dp[0][j], back[0][j] = j, "insert"
-    for i in range(1, n + 1):
-        for j in range(1, m + 1):
-            sub = dp[i - 1][j - 1] + (left[i - 1].identity != right[j - 1].identity)
-            options = [
-                (sub, "match" if left[i - 1].identity == right[j - 1].identity else "substitute"),
-                (dp[i - 1][j] + 1, "delete"),
-                (dp[i][j - 1] + 1, "insert"),
-            ]
-            dp[i][j], back[i][j] = min(
-                options,
-                key=lambda p: (p[0], {"match": 0, "substitute": 0, "delete": 1, "insert": 2}[p[1]]),
-            )
-    ops = []
-    i, j = n, m
-    while i or j:
-        op = back[i][j]
-        if op in {"match", "substitute"}:
-            ops.append((op, i - 1, j - 1))
-            i -= 1
-            j -= 1
-        elif op == "delete":
-            ops.append((op, i - 1, None))
-            i -= 1
-        else:
-            ops.append((op, None, j - 1))
-            j -= 1
-    ops.reverse()
-    for k, (op, bi, _ci) in enumerate(ops):
-        if op != "delete" or bi is None:
-            continue
-        deleted = left[bi]
-        if deleted.kind not in {"tool.call", "tool.started", "action.start"}:
-            continue
-        for q in range(k + 1, min(len(ops), k + reorder_window + 1)):
-            later_op, later_bi, later_ci = ops[q]
-            if later_op not in {"match", "substitute"} or later_bi is None or later_ci is None:
-                continue
-            prior, current = left[later_bi], right[later_ci]
-            is_result = prior.kind in {
-                "tool.result", "tool.completed", "tool.error", "result"
-            }
-            changed_result = prior.outcome != current.outcome
-            if is_result and prior.identity == current.identity and changed_result:
-                ops[k] = ("skip", bi, None)
-                ops[q] = ("substitute", later_bi, later_ci)
-                break
-    differences: list[Difference] = []
-    used: set[int] = set()
-    # Pair reordered events one-to-one, including duplicates, and mark their
-    # alignment operations so they cannot also contribute edit cost.
-    for baseline_index, action in enumerate(left):
-        candidates = [
-            candidate_index
-            for candidate_index, other in enumerate(right)
-            if other.identity == action.identity and candidate_index != baseline_index
-        ]
-        for candidate_index in candidates:
-            crossing = any(
-                (baseline_index - other_baseline) * (candidate_index - other_candidate) < 0
-                for other_baseline, other in enumerate(left)
-                if other.identity != action.identity
-                for other_candidate, candidate in enumerate(right)
-                if candidate.identity == other.identity
-            )
-            if not crossing:
-                continue
-            a, b = action, right[candidate_index]
-            if set(a.dependencies) & {b.step} or set(b.dependencies) & {a.step}:
-                continue
-            differences.append(
-                Difference("reordered", baseline_index, candidate_index, _event(a), _event(b), 0.0)
-            )
-            for op_index, (op, bi, ci) in enumerate(ops):
-                if (bi == baseline_index or ci == candidate_index) and op != "match":
-                    used.add(op_index)
-            break
-    # When a previously present event disappears, prefer the corresponding later
-    # behavioral change as the attribution point when it is the first substantive
-    # divergence in the candidate sequence.
-    for k, (op, bi, ci) in enumerate(ops):
-        if op in {"match", "skip"} or k in used:
-            continue
-        a = left[bi] if bi is not None else None
-        b = right[ci] if ci is not None else None
-        classification = "substitution" if op == "substitute" else op
-        # Equal actions with differing outcome are behavioral substitutions.
-        if (
-            a
-            and b
-            and a.identity == b.identity
-            and (a.outcome != b.outcome or a.resources != b.resources or a.elapsed != b.elapsed)
-        ):
-            classification = "substitution"
-        severity = 1.0 if classification in {"substitution", "delete", "insert"} else 0.0
-        differences.append(
-            Difference(
-                classification, bi, ci, _event(a) if a else None, _event(b) if b else None, severity
-            )
-        )
-    differences.sort(
-        key=lambda d: (
-            min(x for x in (d.baseline_index, d.candidate_index) if x is not None),
-            d.classification,
-        )
+    operations = align_actions(
+        left,
+        right,
+        max_cells=max_cells,
+        reorder_window=reorder_window,
     )
-    causal = next((d for d in differences if d.severity > 0), None)
-    result_change = next(
-        (
-            d
-            for d in differences
-            if d.classification == "substitution"
-            and d.candidate_index is not None
-            and d.baseline is not None
-            and d.candidate is not None
-            and d.baseline.get("outcome") != d.candidate.get("outcome")
-        ),
-        None,
+    differences = tuple(
+        _difference(operation, left, right)
+        for operation in operations
+        if operation.classification != "unchanged"
     )
-    substantive = result_change or causal
+    primary = next((operation for operation in operations if operation.cost > 0), None)
+    if primary is None:
+        return Comparison(differences, None, (), 0.0, None)
+
     earliest = (
-        substantive.candidate_index
-        if substantive and substantive.candidate_index is not None
-        else (substantive.baseline_index if substantive else None)
+        primary.candidate_index
+        if primary.candidate_index is not None
+        else primary.baseline_index
     )
-    affected = (
-        tuple(range(substantive.candidate_index + 1, m))
-        if substantive and substantive.candidate_index is not None
-        else ()
+    candidate_start = _downstream_start(operations, primary, len(right))
+    baseline_cause = (
+        left[primary.baseline_index]
+        if primary.baseline_index is not None
+        else None
     )
-    score = sum(d.severity for d in differences) / max(n, m, 1)
-    return Comparison(tuple(differences), earliest, affected, score)
+    affected, downstream_basis = (
+        _causal_descendants(
+            right,
+            primary.candidate_index,
+            baseline_cause,
+            candidate_start,
+        )
+        if candidate_start < len(right)
+        else ((), "none")
+    )
+    affected_events = [_event(right[index]) for index in affected]
+    primary_difference = _difference(primary, left, right)
+    attribution = {
+        "earliest_divergence": earliest,
+        "classification": primary.classification,
+        "baseline_index": primary.baseline_index,
+        "candidate_index": primary.candidate_index,
+        "evidence": {
+            "baseline": primary_difference.baseline,
+            "candidate": primary_difference.candidate,
+        },
+        "downstream_basis": downstream_basis,
+        "affected_candidate_indices": list(affected),
+        "affected_candidate_events": affected_events,
+    }
+    score = sum(operation.cost for operation in operations) / max(len(left), len(right), 1)
+    return Comparison(differences, earliest, affected, score, attribution)
