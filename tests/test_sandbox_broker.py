@@ -1,12 +1,16 @@
 import json
 import shutil
+import shutil
 import sys
 import threading
+
+import pytest
 
 from omniagent.sandbox_broker import (
     DecisionKind,
     ExecutionRequest,
     FilesystemCapability,
+    LocalBackend,
     NetworkCapability,
     Policy,
     ProcessCapability,
@@ -29,6 +33,14 @@ def request(workspace, *, command=None, paths=(), network=(), limits=None, run_i
     command = tuple(command or (sys.executable, "-c", "pass"))
     return ExecutionRequest(run_id, str(workspace), command, tuple(paths), tuple(network),
                             limits or ResourceLimits(wall_seconds=1, output_bytes=64))
+
+
+def require_isolated_backend(workspace):
+    if not shutil.which("bwrap"):
+        pytest.skip("bubblewrap is not installed")
+    probe = LocalBackend().execute(request(workspace))
+    if probe.returncode != 0:
+        pytest.skip(f"bubblewrap cannot isolate on this runner: {probe.stderr.strip()}")
 
 
 def test_path_traversal_and_explicit_network_denials(tmp_path):
@@ -57,6 +69,7 @@ def test_resource_precedence_and_cancellation_are_audited(tmp_path):
 def test_allow_executes_only_in_workspace_and_returns_bounded_output(tmp_path):
     workspace = tmp_path / "ws"
     workspace.mkdir()
+    require_isolated_backend(workspace)
     broker = SandboxBroker(policy(workspace))
     outcome = broker.execute(request(workspace, command=(sys.executable, "-c",
                                                         "print('ok')")))
@@ -67,10 +80,9 @@ def test_allow_executes_only_in_workspace_and_returns_bounded_output(tmp_path):
 
 
 def test_subprocess_cannot_read_host_file_outside_workspace(tmp_path):
-    if not shutil.which("bwrap"):
-        return
     workspace = tmp_path / "workspace"
     workspace.mkdir()
+    require_isolated_backend(workspace)
     outside = tmp_path / "outside.txt"
     outside.write_text("host-secret-sentinel")
     broker = SandboxBroker(policy(workspace))
@@ -91,6 +103,7 @@ def test_policy_deny_precedes_process_start(tmp_path):
 def test_directory_grant_and_audit_log_are_append_only(tmp_path):
     workspace = tmp_path / "workspace"
     (workspace / "nested").mkdir(parents=True)
+    require_isolated_backend(workspace)
     log = tmp_path / "decisions.jsonl"
     configured = policy(workspace)
     broker = SandboxBroker(Policy(
@@ -110,6 +123,7 @@ def test_directory_grant_and_audit_log_are_append_only(tmp_path):
 
 
 def test_running_process_cancellation_reaches_child(tmp_path):
+    require_isolated_backend(tmp_path)
     broker = SandboxBroker(policy(tmp_path))
     cancellation = threading.Event()
     timer = threading.Timer(0.05, cancellation.set)
@@ -125,6 +139,7 @@ def test_running_process_cancellation_reaches_child(tmp_path):
 
 
 def test_timeout_and_output_limits_are_enforced(tmp_path):
+    require_isolated_backend(tmp_path)
     broker = SandboxBroker(policy(tmp_path))
     timed_out = request(tmp_path, command=(sys.executable, "-c", "import time; time.sleep(3)"),
                         limits=ResourceLimits(wall_seconds=0.1, output_bytes=64))
@@ -137,6 +152,7 @@ def test_timeout_and_output_limits_are_enforced(tmp_path):
 
 
 def test_timeout_resource_limit_and_success_have_distinct_results(tmp_path):
+    require_isolated_backend(tmp_path)
     broker = SandboxBroker(policy(tmp_path))
     timeout = broker.execute(request(tmp_path, command=(sys.executable, "-c",
         "import time; time.sleep(2)"), limits=ResourceLimits(wall_seconds=0.08, output_bytes=64)))
@@ -154,6 +170,7 @@ def test_timeout_resource_limit_and_success_have_distinct_results(tmp_path):
 def test_filesystem_byte_limit_terminates_and_is_audited(tmp_path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
+    require_isolated_backend(workspace)
     configured = policy(workspace, limits=ResourceLimits(
         wall_seconds=1, filesystem_bytes=4096, output_bytes=64))
     broker = SandboxBroker(configured)
@@ -166,8 +183,13 @@ def test_filesystem_byte_limit_terminates_and_is_audited(tmp_path):
 
 
 def test_backend_reports_available_controls():
-    from omniagent.sandbox_broker import LocalBackend
-
     capabilities = LocalBackend.capabilities()
     assert capabilities.backend and capabilities.detail
     assert capabilities.cpu_limit and capabilities.memory_limit
+
+
+def test_backend_fails_closed_without_bubblewrap(tmp_path, monkeypatch):
+    monkeypatch.setattr("omniagent.sandbox_broker.broker.shutil.which", lambda _: None)
+    result = LocalBackend().execute(request(tmp_path))
+    assert result.termination == "backend_unavailable"
+    assert result.returncode == 127
