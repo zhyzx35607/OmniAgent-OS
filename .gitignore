@@ -1,1 +1,3 @@
 .cargo-target/
+__pycache__/
+/.trace-test-tmp/

@@ -275,6 +275,8 @@ def test_invalid_references_and_failure_provenance_are_rejected() -> None:
         failure=nested_failure,
     )
     nested_failure["detail"]["code"] = "changed"
+    with pytest.raises(TypeError):
+        failed.failure["detail"]["code"] = "also changed"
     output = failed.as_dict()
     output["failure"]["detail"]["code"] = "also changed"
     assert failed.failure["detail"]["code"] == "E"
