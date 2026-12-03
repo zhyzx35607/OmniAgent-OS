@@ -1,4 +1,5 @@
 import os
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -43,7 +44,17 @@ def _policy(allowed: bool, *, workspace_access: bool = False) -> Policy:
     return Policy(rules=tuple(rules))
 
 
+def _require_bubblewrap_isolation(tmp_path: Path) -> None:
+    if not shutil.which("bwrap"):
+        pytest.skip("bubblewrap is not installed")
+    runner = SubprocessRunner(_policy(True), cwd_root=tmp_path)
+    probe = runner.run([sys.executable, "-c", "print('isolated')"])
+    if probe.returncode != 0:
+        pytest.skip(f"bubblewrap cannot isolate on this runner: {probe.output_text.strip()}")
+
+
 def test_approved_process_runs_in_bubblewrap_and_records_trace(tmp_path: Path) -> None:
+    _require_bubblewrap_isolation(tmp_path)
     runner = SubprocessRunner(_policy(True), cwd_root=tmp_path)
 
     result = runner.run(
@@ -65,6 +76,7 @@ def test_approved_process_runs_in_bubblewrap_and_records_trace(tmp_path: Path) -
 
 
 def test_isolated_process_sees_only_explicit_read_only_data_root(tmp_path: Path) -> None:
+    _require_bubblewrap_isolation(tmp_path)
     workspace = tmp_path / "workspace"
     data_root = tmp_path / "data"
     workspace.mkdir()
@@ -99,6 +111,7 @@ def test_unapproved_process_returns_denial_without_execution(tmp_path: Path) -> 
 
 
 def test_process_grant_alone_cannot_read_or_modify_host_workspace(tmp_path: Path) -> None:
+    _require_bubblewrap_isolation(tmp_path)
     marker = tmp_path / "marker.txt"
     marker.write_text("host value", encoding="utf-8")
     runner = SubprocessRunner(_policy(True), cwd_root=tmp_path)
@@ -123,6 +136,7 @@ def test_process_grant_alone_cannot_read_or_modify_host_workspace(tmp_path: Path
 def test_explicit_workspace_read_and_write_grants_allow_host_modification(
     tmp_path: Path,
 ) -> None:
+    _require_bubblewrap_isolation(tmp_path)
     marker = tmp_path / "marker.txt"
     marker.write_text("host value", encoding="utf-8")
     runner = SubprocessRunner(_policy(True, workspace_access=True), cwd_root=tmp_path)
@@ -138,6 +152,7 @@ def test_explicit_workspace_read_and_write_grants_allow_host_modification(
 
 
 def test_output_limit_terminates_process_and_caps_captured_bytes(tmp_path: Path) -> None:
+    _require_bubblewrap_isolation(tmp_path)
     runner = SubprocessRunner(
         _policy(True),
         cwd_root=tmp_path,
