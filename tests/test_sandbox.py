@@ -4,6 +4,7 @@ import shutil
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
@@ -18,6 +19,21 @@ from omniagent.sandbox import (
     SandboxProfile,
     SubprocessExecutor,
 )
+
+
+def _process_is_running(pid):
+    """Ignore zombies, which still pass ``kill(pid, 0)`` but no longer run."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    if sys.platform == "linux":
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text()
+        except (FileNotFoundError, ProcessLookupError):
+            return False
+        return stat.rpartition(")")[2].split(maxsplit=1)[0] != "Z"
+    return True
 
 
 def _require_bubblewrap(tmp_path):
@@ -58,22 +74,21 @@ def test_namespace_denies_host_filesystem_and_limits_process(tmp_path):
         f"p=subprocess.Popen(['sleep','30']); open({str(pid_file)!r},'w').write(str(p.pid)); "
         "time.sleep(30)"
     )
-    slow_profile = SandboxProfile(str(tmp_path), timeout_seconds=3, output_bytes=32)
+    # Keep the child's PID host-visible; bubblewrap uses a separate PID namespace.
+    slow_profile = SandboxProfile(
+        str(tmp_path), timeout_seconds=3, output_bytes=32, require_isolation=False
+    )
     slow = executor.execute(
         [sys.executable, "-c", child_script],
         profile=slow_profile,
     )
     assert slow.status == ExecutionStatus.TIMEOUT
-    group = int(pid_file.read_text())
+    child_pid = int(pid_file.read_text())
     deadline = time.monotonic() + 1
-    while time.monotonic() < deadline:
-        try:
-            os.killpg(group, 0)
-        except ProcessLookupError:
-            break
+    while _process_is_running(child_pid):
+        if time.monotonic() >= deadline:
+            raise AssertionError("timed-out child process survived cleanup")
         time.sleep(0.02)
-    else:
-        raise AssertionError("timed-out process group survived cleanup")
 
 
 def test_local_backend_denies_path_and_environment_and_bounds_output(tmp_path):
@@ -206,14 +221,10 @@ def test_subprocess_deadline_kills_descendant_after_parent_exits(tmp_path):
     assert result.status == ExecutionStatus.TIMEOUT
     child_pid = int(pid_file.read_text())
     deadline = time.monotonic() + 1
-    while time.monotonic() < deadline:
-        try:
-            os.kill(child_pid, 0)
-        except ProcessLookupError:
-            break
+    while _process_is_running(child_pid):
+        if time.monotonic() >= deadline:
+            raise AssertionError("descendant holding output pipes survived deadline")
         time.sleep(0.02)
-    else:
-        raise AssertionError("descendant holding output pipes survived deadline")
 
 
 def test_local_backend_cannot_read_file_outside_filesystem_grants(tmp_path):
