@@ -132,6 +132,27 @@ def main() -> None:
     orchestration_run = orchestration_sub.add_parser("run")
     orchestration_run.add_argument("--plan", required=True)
     orchestration_run.add_argument("--store", required=True)
+    approval_inbox = sub.add_parser("approval-inbox", help="review proposed agent actions")
+    approval_inbox_sub = approval_inbox.add_subparsers(
+        dest="approval_inbox_action", required=True
+    )
+    approval_demo = approval_inbox_sub.add_parser(
+        "demo", help="run the synthetic approval and resume workflow"
+    )
+    approval_demo.add_argument("--store", default="approval-inbox.sqlite")
+    approval_smoke = approval_inbox_sub.add_parser(
+        "smoke", help="run and verify the complete approval inbox workflow"
+    )
+    approval_smoke.add_argument("--store", default="approval-inbox.sqlite")
+    for action in ("list", "show", "approve", "reject", "request-changes"):
+        command = approval_inbox_sub.add_parser(action)
+        command.add_argument("--store", default="approval-inbox.sqlite")
+        if action == "list":
+            command.add_argument("--all", action="store_true")
+        if action != "list":
+            command.add_argument("item_id")
+        if action in {"reject", "request-changes"}:
+            command.add_argument("--note", default="")
     checkpoint = sub.add_parser("checkpoint")
     checkpoint_sub = checkpoint.add_subparsers(dest="checkpoint_command", required=True)
     checkpoint_create = checkpoint_sub.add_parser("create")
@@ -800,6 +821,10 @@ def main() -> None:
 
         agents = {task.agent: synthetic for task in plan.tasks}
         print(json.dumps(Supervisor(plan, agents, args.store).run(), sort_keys=True))
+    elif args.command == "approval-inbox":
+        from .approval_inbox.cli import run
+
+        run(args)
     elif args.command == "checkpoint":
         from .checkpoints import Checkpoint, CheckpointStore, TaskCheckpoint, plan_recovery
         from .checkpoints.core import (

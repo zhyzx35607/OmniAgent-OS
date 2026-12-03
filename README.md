@@ -35,6 +35,11 @@ omniagent trace --store trace.sqlite
 omniagent replay cli-run --store trace.sqlite
 omniagent distributed demo --store distributed.sqlite
 omniagent sandbox demo
+omniagent approval-inbox demo --store approvals.json
+omniagent approval-inbox list --store approvals.json
+omniagent approval-inbox show ITEM_ID --store approvals.json
+omniagent approval-inbox approve ITEM_ID --store approvals.json
+omniagent approval-inbox smoke --store approval-smoke.json
 omniagent eval run --suite examples/suite.json --format markdown
 omniagent eval run --suite examples/suite.json --baseline examples/baseline.json --format json
 omniagent knowledge ingest incident-42 --trace-store trace.sqlite --store evidence.sqlite
@@ -58,6 +63,11 @@ evidence heuristic and should be calibrated for a specific corpus.
 coordinator reconstructs state from the SQLite event log, and another worker completes the task. Assignments,
 heartbeats, lease expiry, cancellation, and results use protocol version 1 messages. Committed results are
 transactionally keyed by task idempotency key, so replay and stale worker responses cannot add a second result.
+
+`omniagent approval-inbox demo` creates a pending launch-brief change and prints a current-versus-proposed diff.
+Use `list`, `show`, `approve`, `reject`, or `request-changes` to review it; decisions and resumed execution are
+recorded in the originating run ledger beside the JSON inbox. `smoke` runs the complete local proposal, approval,
+and selective-resume flow and checks that the downstream publish artifact uses the approved draft.
 
 ## Checks
 
