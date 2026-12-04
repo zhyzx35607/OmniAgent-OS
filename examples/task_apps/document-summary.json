@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "id": "document-summary",
+  "name": "Document summary",
+  "description": "Turn a document into a concise, useful summary.",
+  "request_template": "Summarize the document below for {{audience}}. Start with a one-sentence overview, then give 3–5 key points and any explicit decisions or action items. Do not add facts that are not in the document.\n\nDocument:\n{{document}}",
+  "fields": [
+    {
+      "name": "audience",
+      "label": "Summary for",
+      "default": "a general reader",
+      "required": true
+    },
+    {
+      "name": "document",
+      "label": "Document text",
+      "default": "",
+      "required": true
+    }
+  ],
+  "execution_settings": {},
+  "source_run_id": null
+}
