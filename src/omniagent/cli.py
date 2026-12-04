@@ -218,6 +218,8 @@ def main() -> None:
     run.add_argument("--trace", default="omniagent.sqlite")
     folder_tasks = sub.add_parser("folder-tasks", help="run or serve the folder-task workflow")
     folder_tasks.add_argument("args", nargs=argparse.REMAINDER)
+    file_tasks = sub.add_parser("file-tasks", help="run an agent task with attached files")
+    file_tasks.add_argument("args", nargs=argparse.REMAINDER)
     run.add_argument("--scheduler", default="scheduler.jsonl")
     run.add_argument("--artifacts", default="omniagent-artifacts")
     run.add_argument("--provider")
@@ -514,6 +516,10 @@ def main() -> None:
         from .folder_tasks.cli import main as folder_tasks_main
 
         raise SystemExit(folder_tasks_main(args.args))
+    elif args.command == "file-tasks":
+        from .file_tasks.cli import main as file_tasks_main
+
+        raise SystemExit(file_tasks_main(args.args))
     elif args.command == "task-app":
         _task_app_command(args)
     elif args.command == "tool-contracts":
