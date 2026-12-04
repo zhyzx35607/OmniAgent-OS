@@ -102,6 +102,49 @@ a { color: inherit; }
   color: #7b8798;
   font-size: 12px;
 }
+
+.comparison-section { margin: 24px 0; padding: 20px; }
+.comparison-picker-grid { display: grid; grid-template-columns: 1fr 1fr auto; align-items: end; gap: 12px; }
+.comparison-picker-grid .field-label { margin: 0; }
+.comparison-picker-grid .primary-button { min-height: 36px; }
+.comparison-history { display: grid; gap: 7px; margin-top: 16px; }
+.comparison-history-card { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 7px; background: #fbfcfe; color: #52627a; font-size: 12px; }
+.comparison-history-card .text-button { padding: 4px 8px; }
+.comparison-view { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
+.comparison-view-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.comparison-view-heading h2 { font-size: 19px; overflow-wrap: anywhere; }
+.comparison-run-pair, .comparison-artifact-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.comparison-run-card, .comparison-artifact-card { min-width: 0; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.comparison-run-card h3, .comparison-artifact-card h3 { margin: 0; font-size: 14px; overflow-wrap: anywhere; }
+.comparison-status { color: var(--muted); font-size: 11px; }
+.comparison-run-field { margin-top: 12px; }
+.comparison-run-field h4, .comparison-artifact-side h4 { margin: 0 0 6px; color: #43536a; font-size: 11px; }
+.comparison-run-field strong { display: block; margin: 8px 0 4px; color: #596a80; font-size: 11px; }
+.comparison-run-field pre, .comparison-artifact-side pre { max-height: 260px; overflow: auto; margin: 0; padding: 9px; border: 1px solid #edf0f4; border-radius: 5px; background: #f9fafc; color: #34445a; font: 11px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.comparison-preference { display: grid; gap: 8px; margin: 14px 0; padding: 13px; border: 1px solid var(--line); border-radius: 8px; background: #fbfcfe; }
+.comparison-preference > label { color: #43536a; font-size: 11px; font-weight: 650; }
+.comparison-preference .execution-select { max-width: 360px; }
+.comparison-notes { min-height: 64px; font-size: 12px; }
+.comparison-preferred { display: inline-block; margin: 8px 0; color: var(--green); font-size: 11px; font-weight: 700; }
+.comparison-artifacts > h2 { font-size: 17px; }
+.comparison-artifact-card { margin: 10px 0; }
+.comparison-artifact-heading { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.comparison-artifact-heading .comparison-status { flex: 0 0 auto; padding: 3px 8px; border-radius: 1rem; background: var(--blue-pale); }
+.comparison-artifact-pair { margin-top: 10px; }
+.comparison-artifact-side { min-width: 0; padding: 10px; border-radius: 6px; background: #f9fafc; }
+.comparison-artifact-side img { display: block; max-width: 100%; max-height: 360px; margin: 8px auto; object-fit: contain; }
+.comparison-artifact-side p { color: var(--muted); font-size: 11px; }
+.comparison-artifact-card > .comparison-run-field { margin-top: 12px; }
+.comparison-artifact-card > .comparison-run-field pre { max-height: 420px; white-space: pre; }
+.comparison-view .text-button { display: inline-flex; width: fit-content; margin-top: 7px; padding: 7px 10px; border: 1px solid #dce4f2; border-radius: 6px; color: var(--blue); font-size: 11px; text-decoration: none; }
+.comparison-view .text-button.primary { background: #f7f9ff; }
+.comparison-section .message.error { color: var(--red); }
+.comparison-section .message.success { color: var(--green); }
+@media (max-width: 720px) {
+  .comparison-picker-grid, .comparison-run-pair, .comparison-artifact-pair { grid-template-columns: 1fr; }
+  .comparison-picker-grid .primary-button { width: 100%; }
+  .comparison-view-heading { align-items: flex-start; flex-direction: column; }
+}
 .status-dot { width: 7px; height: 7px; border-radius: 50%; background: #55a176; }
 
 .page-shell { width: min(1160px, calc(100% - 48px)); margin: 0 auto; }
