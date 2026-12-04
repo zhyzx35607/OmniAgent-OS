@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -51,11 +52,7 @@ def _run(environment: dict[str, str], *arguments: str) -> dict[str, Any]:
 def main() -> int:
     environment = os.environ.copy()
     provider = environment.get("OMNIAGENT_PROVIDER", "openai-chat")
-    model = (
-        environment.get("OMNIAGENT_MODEL")
-        or environment.get("OPENAI_MODEL")
-        or "gpt-4o-mini"
-    )
+    model = environment.get("OMNIAGENT_MODEL") or environment.get("OPENAI_MODEL") or "gpt-4o-mini"
     if provider in {"mock", "offline"}:
         raise SystemExit(
             "task-app smoke requires a real configured model; mock/offline is disabled"
@@ -132,11 +129,17 @@ def main() -> int:
             "document=" + source_document,
             "--label",
             "document=Document text",
+            "--description",
+            "Export check api_key=task-app-smoke-secret-sentinel",
         )
         app = created.get("app", {})
         app_id = app.get("id") or created.get("id") or created.get("app_id")
         if not app_id:
             raise RuntimeError(f"task app creation did not return an app id: {created}")
+
+        library = json.loads(_cli("task-app", "list", "--store", apps, env=environment))
+        if not any(item.get("id") == app_id for item in library):
+            raise RuntimeError("task app is missing from the saved library")
 
         _run(
             environment,
@@ -162,6 +165,23 @@ def main() -> int:
         )
         if first_document not in preview:
             raise RuntimeError("task-app preview did not render the supplied document")
+
+        export_path = work / "task-app-definition.json"
+        _cli(
+            "task-app",
+            "export",
+            str(app_id),
+            str(export_path),
+            "--store",
+            apps,
+            env=environment,
+        )
+        exported_text = export_path.read_text(encoding="utf-8")
+        exported_definition = json.loads(exported_text)
+        if "task-app-smoke-secret-sentinel" in exported_text:
+            raise RuntimeError("task app export retained the secret sentinel")
+        if "history" in exported_definition:
+            raise RuntimeError("task app export included run history")
 
         completed: list[dict[str, Any]] = []
         for document in (first_document, second_document):
@@ -207,25 +227,7 @@ def main() -> int:
         if len(set(digests)) != 2:
             raise RuntimeError("different inputs did not produce distinct artifacts")
 
-        for result in completed:
-            opened = _cli(
-                "task-app",
-                "open",
-                str(app_id),
-                "--run-id",
-                str(result["run_id"]),
-                "--artifacts",
-                artifacts,
-                "--store",
-                apps,
-                env=environment,
-            )
-            if opened != result["output"].strip():
-                raise RuntimeError(f"opened artifact differs from run output {result['run_id']}")
-
-        history_output = _cli(
-            "task-app", "history", str(app_id), "--store", apps, env=environment
-        )
+        history_output = _cli("task-app", "history", str(app_id), "--store", apps, env=environment)
         try:
             history = json.loads(history_output)
         except json.JSONDecodeError as error:
@@ -236,6 +238,31 @@ def main() -> int:
         if not set(run_ids).issubset(history_ids):
             raise RuntimeError("task-app history is missing one or more completed runs")
 
+        published = scratch / f"task-app-smoke-{source_run_id}"
+        shutil.copytree(work, published)
+        output_dir = published / "outputs"
+        output_dir.mkdir()
+        output_links = []
+        for result in completed:
+            output_path = output_dir / f"{result['run_id']}.txt"
+            _cli(
+                "task-app",
+                "open",
+                str(app_id),
+                "--run-id",
+                str(result["run_id"]),
+                "--artifacts",
+                str(published / "artifacts"),
+                "--store",
+                str(published / "task-apps"),
+                "--output",
+                str(output_path),
+                env=environment,
+            )
+            if output_path.read_text(encoding="utf-8").strip() != result["output"].strip():
+                raise RuntimeError(f"opened artifact differs from run output {result['run_id']}")
+            output_links.append(str(output_path.resolve()))
+
         print(
             json.dumps(
                 {
@@ -245,9 +272,14 @@ def main() -> int:
                     "source_run_id": source_run_id,
                     "app_id": app_id,
                     "runs": [
-                        {"run_id": item["run_id"], "artifact": item["artifacts"][0]}
-                        for item in completed
+                        {
+                            "run_id": item["run_id"],
+                            "artifact": item["artifacts"][0],
+                            "output_link": output_links[index],
+                        }
+                        for index, item in enumerate(completed)
                     ],
+                    "workspace": str(published.resolve()),
                     "opened_outputs": len(completed),
                     "approval": "approved through existing capability policy",
                 },

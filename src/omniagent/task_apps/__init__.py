@@ -19,6 +19,18 @@ _PLACEHOLDER = re.compile(r"\{\{([A-Za-z][A-Za-z0-9_]*)\}\}")
 _CREDENTIAL_VALUE = re.compile(
     r"(?:https?://|\bBearer\s+|\b(?:api[_-]?key|token|secret)\s*[:=])", re.I
 )
+_SECRET_ASSIGNMENT = re.compile(
+    r"(\b(?:api[_-]?key|access[_-]?token|auth(?:orization)?|credential|password|private[_-]?key|refresh[_-]?token|secret|token)\s*[:=]\s*)"
+    r"(?:\"[^\"]*\"|'[^']*'|[^\s,;]+)",
+    re.I,
+)
+_BEARER_SECRET = re.compile(r"\bBearer\s+[^\s,;]+", re.I)
+_API_KEY_VALUE = re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{16,}\b", re.I)
+_URL_SECRET_PARAMETER = re.compile(
+    r"([?&](?:api[_-]?key|access[_-]?token|auth(?:orization)?|password|private[_-]?key|refresh[_-]?token|secret|token)=)[^&#\s]+",
+    re.I,
+)
+_URL_CREDENTIALS = re.compile(r"(https?://)[^/\s:@]+:[^/\s@]+@", re.I)
 _SENSITIVE_SETTING = re.compile(
     r"(?:api.?key|secret|token|password|authorization|credential|endpoint|base.?url)", re.I
 )
@@ -199,6 +211,10 @@ class TaskApp:
             "source_run_id": self.source_run_id,
         }
 
+    def to_export_dict(self) -> dict[str, Any]:
+        """Return a portable definition with secret-like text redacted."""
+        return _redact_export_value(self.to_dict())
+
     def render(self, values: Mapping[str, str] | None = None) -> str:
         return render_request(self, values or {})
 
@@ -242,7 +258,7 @@ class TaskAppStore:
 
     def export_definition(self, app_id: str, path: str | Path) -> Path:
         destination = Path(path)
-        _write_json(destination, self.get(app_id).to_dict())
+        _write_json(destination, self.get(app_id).to_export_dict())
         return destination
 
     def import_definition(self, path: str | Path) -> TaskApp:
@@ -327,6 +343,23 @@ def _safe_response_value(value: Any) -> Any:
     if isinstance(value, float) and math.isfinite(value):
         return value
     raise ValueError("response_format must contain finite JSON data")
+
+
+def _redact_export_value(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            _redact_export_value(key): _redact_export_value(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact_export_value(item) for item in value]
+    if not isinstance(value, str):
+        return value
+    value = _SECRET_ASSIGNMENT.sub(r"\1[redacted]", value)
+    value = _BEARER_SECRET.sub("Bearer [redacted]", value)
+    value = _API_KEY_VALUE.sub("[redacted]", value)
+    value = _URL_SECRET_PARAMETER.sub(r"\1[redacted]", value)
+    return _URL_CREDENTIALS.sub(r"\1[redacted]@", value)
 
 
 def _read_json(path: Path) -> dict[str, Any]:
