@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import io
 import json
+import re
 import threading
 import time
 import uuid
@@ -430,6 +431,26 @@ class FolderTaskManager:
         result_file = self._run_dir(run_id) / "results" / document["result_file"]
         filename = PurePosixPath(document["path"]).name + ".result.md"
         return result_file.read_text(encoding="utf-8"), filename
+
+    def reusable_source(self, run_id: str, document_id: str) -> dict[str, str]:
+        """Return the request inputs for a successful document run."""
+        if not re.fullmatch(r"[a-f0-9]{16}", run_id) or not re.fullmatch(
+            r"[a-f0-9]{16}", document_id
+        ):
+            raise KeyError("run or document not found")
+        with self._lock:
+            state = self._runs.get(run_id)
+            if state is None:
+                raise KeyError(run_id)
+            document = copy.deepcopy(self._document_record(state, document_id))
+        if document["status"] != "succeeded":
+            raise ValueError("only a successful document can become a reusable task")
+        run_dir = self._run_dir(run_id)
+        return {
+            "instruction": (run_dir / "instruction.txt").read_text(encoding="utf-8"),
+            "path": document["path"],
+            "content": (run_dir / "sources" / f"{document_id}.txt").read_text(encoding="utf-8"),
+        }
 
     def results_zip(self, run_id: str) -> bytes:
         state = self.get_run(run_id)

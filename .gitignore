@@ -5,3 +5,4 @@ __pycache__/
 .run-review-browser/
 .run-review-quickstart.py
 .smoke/
+.test-tmp/

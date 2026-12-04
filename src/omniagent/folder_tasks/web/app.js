@@ -14,6 +14,19 @@ const bundleLink = document.querySelector("#bundle-link");
 const sourceList = document.querySelector("#source-list");
 const sourceCount = document.querySelector("#source-count");
 const documentDetail = document.querySelector("#document-detail");
+const taskAppLibrary = document.querySelector("#task-app-library");
+const taskAppEmpty = document.querySelector("#task-app-empty");
+const taskAppEditor = document.querySelector("#task-app-editor");
+const taskAppName = document.querySelector("#task-app-name");
+const taskAppTemplate = document.querySelector("#task-app-template");
+const taskAppFields = document.querySelector("#task-app-fields");
+const taskAppPreview = document.querySelector("#task-app-preview");
+const taskAppExport = document.querySelector("#task-app-export");
+const taskAppSave = document.querySelector("#task-app-save");
+const taskAppRun = document.querySelector("#task-app-run");
+const taskAppMessage = document.querySelector("#task-app-message");
+const taskAppHistory = document.querySelector("#task-app-history");
+const taskAppHistoryEmpty = document.querySelector("#task-app-history-empty");
 
 const state = {
   files: [],
@@ -24,6 +37,12 @@ const state = {
   previewCache: new Map(),
   previewLoading: new Set(),
   pollTimer: null,
+  taskApps: [],
+  taskApp: null,
+  taskAppHistory: [],
+  taskAppPreviewTimer: null,
+  taskAppPreviewSequence: 0,
+  taskAppBusy: false,
 };
 
 const successStatuses = new Set(["success", "succeeded", "complete", "completed"]);
@@ -280,7 +299,12 @@ function renderDocumentDetail() {
     download.href = resultUrl(item);
     download.setAttribute("download", "");
     download.innerHTML = '<span aria-hidden="true">↓</span> Download result';
-    actions.append(download);
+    const reusable = document.createElement("button");
+    reusable.type = "button";
+    reusable.className = "text-button primary";
+    reusable.textContent = "Make reusable";
+    reusable.addEventListener("click", () => makeReusable(item));
+    actions.append(download, reusable);
   }
   if (status === "awaiting_approval") {
     const approve = document.createElement("button");
@@ -510,6 +534,276 @@ async function startRun() {
     state.submitting = false;
     updateSubmitButton();
   }
+}
+
+function showTaskAppMessage(message, kind = "error") {
+  taskAppMessage.textContent = message;
+  taskAppMessage.classList.toggle("success", kind === "success");
+  taskAppMessage.hidden = !message;
+}
+
+async function loadTaskApps(selectedId = null) {
+  try {
+    const payload = await apiRequest("/api/task-apps");
+    state.taskApps = Array.isArray(payload.apps) ? payload.apps : [];
+    renderTaskAppLibrary();
+    if (selectedId) await selectTaskApp(selectedId);
+  } catch (error) {
+    showTaskAppMessage(`Could not load the task app library. ${error.message}`);
+  }
+}
+
+function renderTaskAppLibrary() {
+  const items = document.createDocumentFragment();
+  taskAppEmpty.hidden = state.taskApps.length > 0;
+  for (const app of state.taskApps) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "task-app-choice";
+    button.setAttribute("aria-current", String(app.id === state.taskApp?.id));
+    const name = document.createElement("strong");
+    name.textContent = app.name;
+    const detail = document.createElement("span");
+    const count = Number(app.run_count || 0);
+    detail.textContent = `${count} ${count === 1 ? "run" : "runs"}`;
+    button.append(name, detail);
+    button.addEventListener("click", () => selectTaskApp(app.id));
+    items.append(button);
+  }
+  taskAppLibrary.replaceChildren(items);
+}
+
+async function selectTaskApp(appId) {
+  try {
+    const payload = await apiRequest(`/api/task-apps/${encodeURIComponent(appId)}`);
+    state.taskApp = payload.app;
+    state.taskAppHistory = Array.isArray(payload.history) ? payload.history : [];
+    taskAppName.value = state.taskApp.name;
+    taskAppTemplate.value = state.taskApp.request_template;
+    taskAppEditor.hidden = false;
+    taskAppExport.href = `/api/task-apps/${encodeURIComponent(appId)}/export`;
+    renderTaskAppFields();
+    renderTaskAppHistory();
+    renderTaskAppLibrary();
+    showTaskAppMessage("");
+    updateTaskAppPreview();
+  } catch (error) {
+    showTaskAppMessage(`Could not open this task app. ${error.message}`);
+  }
+}
+
+async function makeReusable(item) {
+  const button = Array.from(documentDetail.querySelectorAll("button")).find((candidate) =>
+    candidate.textContent === "Make reusable");
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Creating…";
+  }
+  try {
+    const basename = item.path.split("/").pop().replace(/\.[^.]+$/, "");
+    const payload = await apiRequest("/api/task-apps/from-run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        run_id: state.run.run_id,
+        document_id: item.id,
+        name: `${basename || "Document"} task`,
+      }),
+    });
+    state.taskApp = payload.app;
+    state.taskAppHistory = [];
+    taskAppEditor.hidden = false;
+    taskAppName.value = payload.app.name;
+    taskAppTemplate.value = payload.app.request_template;
+    taskAppExport.href = `/api/task-apps/${encodeURIComponent(payload.app.id)}/export`;
+    renderTaskAppFields();
+    renderTaskAppHistory();
+    showTaskAppMessage("Task app created from this successful run. Edit its labels, defaults, or request before running it.", "success");
+    await loadTaskApps(payload.app.id);
+    taskAppEditor.scrollIntoView({ behavior: "smooth", block: "start" });
+  } catch (error) {
+    showTaskAppMessage(`Could not make this run reusable. ${error.message}`);
+    if (button) {
+      button.disabled = false;
+      button.textContent = "Make reusable";
+    }
+  }
+}
+
+function renderTaskAppFields() {
+  const fragment = document.createDocumentFragment();
+  for (const field of state.taskApp.fields) {
+    const group = document.createElement("fieldset");
+    group.className = "task-app-field";
+    const legend = document.createElement("legend");
+    legend.textContent = field.label;
+    legend.title = field.name;
+    const labelControl = taskAppFieldControl(field.name, "label", "Field label", field.label);
+    const defaultControl = taskAppFieldControl(field.name, "default", "Default value", field.default);
+    defaultControl.querySelector("textarea").dataset.previousDefault = field.default;
+    const valueControl = taskAppFieldControl(field.name, "value", field.label, field.default);
+    valueControl.classList.add("task-app-value");
+    group.append(legend, labelControl, defaultControl, valueControl);
+    fragment.append(group);
+  }
+  taskAppFields.replaceChildren(fragment);
+}
+
+function taskAppFieldControl(name, kind, labelText, value) {
+  const label = document.createElement("label");
+  label.textContent = labelText;
+  const control = document.createElement("textarea");
+  control.rows = kind === "value" ? 4 : 2;
+  control.value = value || "";
+  control.dataset.fieldName = name;
+  control.dataset.fieldKind = kind;
+  control.addEventListener("input", () => {
+    if (kind === "default") {
+      const runValue = taskAppFieldInput(name, "value");
+      if (runValue.value === control.dataset.previousDefault) runValue.value = control.value;
+      control.dataset.previousDefault = control.value;
+    }
+    if (kind === "label") {
+      const group = control.closest("fieldset");
+      group.querySelector("legend").textContent = control.value || name;
+      taskAppFieldInput(name, "value").closest("label").firstChild.textContent = control.value || name;
+    }
+    updateTaskAppPreview();
+  });
+  label.append(control);
+  return label;
+}
+
+function currentTaskAppDefinition() {
+  const definition = JSON.parse(JSON.stringify(state.taskApp));
+  definition.name = taskAppName.value;
+  definition.request_template = taskAppTemplate.value;
+  for (const field of definition.fields) {
+    field.label = taskAppFieldInput(field.name, "label").value;
+    field.default = taskAppFieldInput(field.name, "default").value;
+  }
+  return definition;
+}
+
+function currentTaskAppValues() {
+  return Object.fromEntries(state.taskApp.fields.map((field) => [
+    field.name,
+    taskAppFieldInput(field.name, "value").value,
+  ]));
+}
+
+function taskAppFieldInput(name, kind) {
+  return taskAppFields.querySelector(
+    `[data-field-name="${CSS.escape(name)}"][data-field-kind="${kind}"]`,
+  );
+}
+
+function updateTaskAppPreview() {
+  if (!state.taskApp) return;
+  clearTimeout(state.taskAppPreviewTimer);
+  const definition = currentTaskAppDefinition();
+  const values = currentTaskAppValues();
+  const sequence = ++state.taskAppPreviewSequence;
+  state.taskAppPreviewTimer = setTimeout(async () => {
+    try {
+      const payload = await apiRequest("/api/task-apps/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ definition, values }),
+      });
+      if (sequence === state.taskAppPreviewSequence) taskAppPreview.textContent = payload.request;
+    } catch (error) {
+      if (sequence === state.taskAppPreviewSequence) taskAppPreview.textContent = error.message;
+    }
+  }, 180);
+}
+
+async function saveTaskApp() {
+  if (!state.taskApp || state.taskAppBusy) return;
+  state.taskAppBusy = true;
+  taskAppSave.disabled = true;
+  try {
+    const definition = currentTaskAppDefinition();
+    const payload = await apiRequest(`/api/task-apps/${encodeURIComponent(state.taskApp.id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(definition),
+    });
+    state.taskApp = payload.app;
+    state.taskAppHistory = payload.history || state.taskAppHistory;
+    showTaskAppMessage("Changes saved.", "success");
+    renderTaskAppHistory();
+    await loadTaskApps();
+    updateTaskAppPreview();
+  } catch (error) {
+    showTaskAppMessage(`Could not save this task app. ${error.message}`);
+  } finally {
+    state.taskAppBusy = false;
+    taskAppSave.disabled = false;
+  }
+}
+
+async function runTaskApp() {
+  if (!state.taskApp || state.taskAppBusy) return;
+  state.taskAppBusy = true;
+  taskAppRun.disabled = true;
+  taskAppRun.textContent = "Submitting…";
+  showTaskAppMessage("");
+  try {
+    const definition = currentTaskAppDefinition();
+    const saved = await apiRequest(`/api/task-apps/${encodeURIComponent(state.taskApp.id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(definition),
+    });
+    state.taskApp = saved.app;
+    const result = await apiRequest(`/api/task-apps/${encodeURIComponent(state.taskApp.id)}/runs`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ values: currentTaskAppValues(), approved: true }),
+    });
+    if (result.status !== "completed" || !result.artifact_url) {
+      throw new Error(result.status === "approval_required" ? "The policy requires approval before this run can be submitted." : "The task did not complete.");
+    }
+    state.taskAppHistory = await refreshTaskAppHistory(state.taskApp.id);
+    renderTaskAppHistory();
+    showTaskAppMessage(`Run ${result.run_id} completed. Open its output from run history.`, "success");
+    await loadTaskApps();
+  } catch (error) {
+    showTaskAppMessage(`Task app run failed. ${error.message}`);
+  } finally {
+    state.taskAppBusy = false;
+    taskAppRun.disabled = false;
+    taskAppRun.textContent = "Approve and run";
+  }
+}
+
+async function refreshTaskAppHistory(appId) {
+  const payload = await apiRequest(`/api/task-apps/${encodeURIComponent(appId)}`);
+  state.taskApp = payload.app;
+  return Array.isArray(payload.history) ? payload.history : [];
+}
+
+function renderTaskAppHistory() {
+  const fragment = document.createDocumentFragment();
+  const records = [...state.taskAppHistory].reverse();
+  taskAppHistoryEmpty.hidden = records.length > 0;
+  for (const record of records) {
+    const row = document.createElement("div");
+    row.className = "task-app-history-row";
+    const description = document.createElement("span");
+    description.textContent = `${record.run_id} · ${record.status}`;
+    row.append(description);
+    if (record.artifact_url) {
+      const link = document.createElement("a");
+      link.href = record.artifact_url;
+      link.textContent = "Open output";
+      link.setAttribute("download", "");
+      row.append(link);
+    }
+    fragment.append(row);
+  }
+  taskAppHistory.replaceChildren(fragment);
 }
 
 folderInput.addEventListener("change", async () => {

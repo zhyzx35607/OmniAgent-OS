@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import os
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 
+from ..artifact_store import ArtifactStoreError
 from ..policy import Policy
+from ..submission import open_artifact, submit_request
+from ..task_apps import TaskApp, TaskAppStore
 from .manager import FolderTaskManager
+from .runner import FolderDocument, _prompt
 
 WEB_ROOT = Path(__file__).with_name("web")
 MAX_REQUEST_BYTES = 25 * 1024 * 1024
@@ -38,6 +44,63 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         if content_length < 0 or content_length > MAX_REQUEST_BYTES:
             raise ValueError("request body exceeds 25 MiB")
         return json.loads(self.rfile.read(content_length))
+
+    def _task_app_store(self) -> TaskAppStore:
+        return TaskAppStore(self.manager.root / "task-apps")
+
+    def _task_app_history(self, app_id: str) -> list[dict[str, object]]:
+        history = self._task_app_store().run_history(app_id)
+        for record in history:
+            record["artifact_url"] = (
+                f"/api/task-apps/{app_id}/runs/{record['run_id']}/artifact"
+                if record.get("status") == "completed" and record.get("artifacts")
+                else None
+            )
+        return history
+
+    def _artifact_response(self, app_id: str, run_id: str) -> None:
+        try:
+            matches = [
+                record
+                for record in self._task_app_store().run_history(app_id)
+                if record.get("run_id") == run_id and record.get("status") == "completed"
+            ]
+        except (KeyError, OSError, json.JSONDecodeError, ValueError):
+            self._error("task app run not found", 404)
+            return
+        if not matches:
+            self._error("completed task app run not found", 404)
+            return
+        artifacts = matches[-1].get("artifacts", [])
+        if not isinstance(artifacts, list):
+            self._error("task app run has no output artifact", 404)
+            return
+        reference = next(
+            (item.get("reference", item) for item in artifacts if isinstance(item, dict)),
+            None,
+        )
+        if not isinstance(reference, dict) or "digest" not in reference:
+            self._error("task app run has no output artifact", 404)
+            return
+        try:
+            content = open_artifact(
+                reference,
+                self.manager.root / "task-app-artifacts",
+                authorized_runs=[run_id],
+            )
+        except (ArtifactStoreError, KeyError, ValueError):
+            self._error("task app output artifact could not be opened", 404)
+            return
+        body = content
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header(
+            "Content-Disposition",
+            f"attachment; filename*=UTF-8''{quote('task-app-' + run_id + '.txt', safe='')}",
+        )
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def _static(self, path: str) -> None:
         if path in {"/", "/home"}:
@@ -189,6 +252,31 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             self._json(run, 202)
             return
         self._error("not found", 404)
+
+    def do_PATCH(self) -> None:
+        path = urlsplit(self.path).path
+        app_match = re.fullmatch(r"/api/task-apps/([A-Za-z0-9_-]+)", path)
+        if not app_match:
+            self._error("not found", 404)
+            return
+        app_id = app_match.group(1)
+        try:
+            definition = self._body()
+            if not isinstance(definition, dict):
+                raise ValueError("task app definition must be an object")
+            app = TaskApp.from_dict(definition)
+            if app.id != app_id:
+                raise ValueError("task app id cannot be changed")
+            store = self._task_app_store()
+            store.get(app_id)
+            store.save(app)
+        except (FileNotFoundError, KeyError):
+            self._error("task app not found", 404)
+            return
+        except (ValueError, json.JSONDecodeError) as error:
+            self._error(str(error), 400)
+            return
+        self._json({"app": app.to_dict(), "history": self._task_app_history(app_id)})
 
     def log_message(self, format: str, *args: object) -> None:
         super().log_message(format, *args)

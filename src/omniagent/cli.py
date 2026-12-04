@@ -210,6 +210,9 @@ def _task_app_command(args: argparse.Namespace) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(prog="omniagent")
     sub = parser.add_subparsers(dest="command", required=True)
+    from .run_replay.cli import add_run_replay_parser
+
+    add_run_replay_parser(sub)
     run = sub.add_parser("run")
     run.add_argument("prompt")
     run.add_argument("--trace", default="omniagent.sqlite")
@@ -835,6 +838,10 @@ def main() -> None:
             offline=args.offline,
         )
         print(json.dumps(result, sort_keys=True))
+    elif args.command == "run-replay":
+        from .run_replay.cli import run_command
+
+        run_command(args)
     elif args.command == "trace":
         if args.trace_action in {"validate", "summarize"}:
             from .tracing import load_jsonl, summarize, validate_records

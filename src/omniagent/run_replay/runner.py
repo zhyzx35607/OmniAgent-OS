@@ -1,0 +1,544 @@
+"""Persist, replay, and compare task-graph runs using the standard execution engine."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import tempfile
+import uuid
+from pathlib import Path
+from typing import Any
+
+from ..artifact_store import ArtifactRef, FileArtifactStore
+from ..execution_engine import ExecutionEngine, TaskGraph, TaskSpec
+
+SCHEMA_VERSION = 1
+_RUN_ID = re.compile(r"^[0-9a-f]{32}$")
+_OPERATIONS = {"copy", "prefix", "append"}
+
+
+def canonical_json(value: Any) -> bytes:
+    try:
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+                          allow_nan=False).encode("utf-8")
+    except (TypeError, ValueError) as error:
+        raise ValueError("run replay data must be finite JSON") from error
+
+
+def _read_workflow(path: str | Path) -> tuple[dict[str, Any], TaskGraph, int]:
+    try:
+        document = json.loads(Path(path).read_text(encoding="utf-8"))
+    except json.JSONDecodeError as error:
+        raise ValueError(f"invalid workflow JSON: {error}") from error
+    if not isinstance(document, dict) or document.get("schema_version") != 1:
+        raise ValueError("workflow must be a schema_version 1 object")
+    if not isinstance(document.get("tasks"), list):
+        raise ValueError("workflow tasks must be a list")
+    graph = TaskGraph.from_dict({
+        "schema_version": document["schema_version"],
+        "id": document.get("id"),
+        "tasks": document["tasks"],
+    })
+    if not graph.tasks:
+        raise ValueError("workflow must contain at least one task")
+    concurrency = document.get("max_concurrency", 1)
+    if isinstance(concurrency, bool) or not isinstance(concurrency, int) or concurrency < 1:
+        raise ValueError("max_concurrency must be a positive integer")
+    _validate_operations(graph.tasks)
+    return document, graph, concurrency
+
+
+def _validate_operations(tasks: tuple[TaskSpec, ...]) -> None:
+    for task in tasks:
+        operation = task.payload.get("operation")
+        if not isinstance(operation, str) or operation not in _OPERATIONS:
+            raise ValueError(
+                f"task {task.task_id}: operation must be one of {', '.join(sorted(_OPERATIONS))}"
+            )
+        if operation == "copy" and "input" not in task.payload:
+            raise ValueError(f"task {task.task_id}: copy requires an input")
+        if operation == "prefix" and not isinstance(task.payload.get("prefix", ""), str):
+            raise ValueError(f"task {task.task_id}: prefix must be text")
+        if operation == "append" and not isinstance(task.payload.get("suffix", ""), str):
+            raise ValueError(f"task {task.task_id}: suffix must be text")
+
+
+def _run_graph(
+    graph: TaskGraph,
+    concurrency: int,
+    *,
+    cached: dict[str, Any] | None = None,
+    execute_steps: set[str] | None = None,
+) -> dict[str, Any]:
+    prior = cached or {}
+    selected = execute_steps or {task.task_id for task in graph.tasks}
+    engine_holder: dict[str, ExecutionEngine] = {}
+
+    def run_task(task: TaskSpec) -> Any:
+        if task.task_id not in selected:
+            return prior[task.task_id]
+        dependencies = {
+            dependency: engine_holder["engine"].outcomes[dependency].result
+            for dependency in task.depends_on
+        }
+        payload = dict(task.payload)
+        operation = payload["operation"]
+        if operation == "copy":
+            return payload["input"]
+        if operation == "prefix":
+            value = payload.get("input")
+            if value is None and "input" not in payload:
+                value = _dependency_text(dependencies)
+            return payload.get("prefix", "") + _display_value(value)
+        if operation == "append":
+            value = payload.get("input")
+            if value is None and "input" not in payload:
+                value = _dependency_text(dependencies)
+            return _display_value(value) + payload.get("suffix", "")
+        raise ValueError(f"task {task.task_id}: unsupported operation {operation!r}")
+
+    engine = ExecutionEngine(graph, run_task, max_concurrency=concurrency)
+    engine_holder["engine"] = engine
+    return asyncio.run(engine.run())
+
+
+def _dependency_text(dependencies: dict[str, Any]) -> str:
+    return " ".join(_display_value(value) for value in dependencies.values())
+
+
+def _display_value(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _runs_dir(path: str | Path) -> Path:
+    directory = Path(path)
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+def _write_record(path: Path, record: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = json.dumps(record, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False)
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(payload)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
+def _read_record(runs: str | Path, run_id: str) -> dict[str, Any]:
+    if not isinstance(run_id, str) or not _RUN_ID.fullmatch(run_id):
+        raise ValueError("run id must be a 32-character lowercase hexadecimal id")
+    try:
+        record = json.loads((_runs_dir(runs) / f"{run_id}.json").read_text(encoding="utf-8"))
+    except FileNotFoundError as error:
+        raise ValueError(f"saved run {run_id} was not found") from error
+    if (not isinstance(record, dict) or record.get("schema_version") != SCHEMA_VERSION
+            or record.get("run_id") != run_id):
+        raise ValueError(f"saved run {run_id} has an invalid run record")
+    return record
+
+
+def _publish_json(
+    store: FileArtifactStore,
+    value: Any,
+    *,
+    run_id: str,
+    task_id: str,
+    kind: str,
+    parents: tuple[str, ...] = (),
+    provenance: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    reference = store.publish(
+        [canonical_json(value)],
+        media_type="application/json",
+        producer_run=run_id,
+        run_scope=run_id,
+        task_id=task_id,
+        parent_digests=parents,
+        provenance={"kind": kind, **(provenance or {})},
+    )
+    return reference.to_dict()
+
+
+def _read_json_artifact(
+    store: FileArtifactStore, reference_data: dict[str, Any], allowed_scopes: list[str]
+) -> Any:
+    reference = ArtifactRef.from_dict(reference_data)
+    if reference.run_scope not in allowed_scopes:
+        raise ValueError("run artifact refers to an unlisted artifact scope")
+    raw = b"".join(store.open(reference, authorized_runs=[reference.run_scope]))
+    try:
+        return json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError("run artifact is not valid JSON") from error
+
+
+def _save_step_artifacts(
+    store: FileArtifactStore,
+    graph: TaskGraph,
+    run_id: str,
+    outcomes: dict[str, Any],
+    *,
+    source_run_id: str | None,
+    boundary_step: str | None,
+    reused_steps: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, dict[str, Any]]:
+    task_by_id = {task.task_id: task for task in graph.tasks}
+    outcome_by_id = {row["task_id"]: row for row in outcomes["outcomes"]}
+    prior_steps = reused_steps or {}
+    saved: dict[str, dict[str, Any]] = {}
+    for step_id in graph.topological_order():
+        outcome = outcome_by_id[step_id]
+        if step_id in prior_steps:
+            saved[step_id] = prior_steps[step_id]
+            continue
+        task = task_by_id[step_id]
+        dependency_values = {
+            dependency: outcome_by_id[dependency].get("result")
+            for dependency in task.depends_on
+            if outcome_by_id[dependency]["state"] == "succeeded"
+        }
+        dependency_refs = [
+            saved[dependency].get("output_ref")
+            for dependency in task.depends_on
+            if saved.get(dependency, {}).get("output_ref")
+        ]
+        input_value = {
+            "payload": task.payload,
+            "dependencies": dependency_values,
+        }
+        input_ref = _publish_json(
+            store,
+            input_value,
+            run_id=run_id,
+            task_id=f"{step_id}.input",
+            kind="run-replay-input",
+            parents=tuple(ArtifactRef.from_dict(ref).digest for ref in dependency_refs),
+            provenance={"source_run_id": source_run_id, "boundary_step": boundary_step,
+                        "step_id": step_id},
+        )
+        output_ref = None
+        if outcome["state"] == "succeeded":
+            output_ref = _publish_json(
+                store,
+                outcome.get("result"),
+                run_id=run_id,
+                task_id=f"{step_id}.output",
+                kind="run-replay-output",
+                parents=(ArtifactRef.from_dict(input_ref).digest,),
+                provenance={"source_run_id": source_run_id, "boundary_step": boundary_step,
+                            "step_id": step_id},
+            )
+        saved[step_id] = {
+            "status": outcome["state"],
+            "input_ref": input_ref,
+            "output_ref": output_ref,
+        }
+    return saved
+
+
+def _record_outcomes(outcomes: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **{key: value for key, value in outcomes.items() if key != "outcomes"},
+        "outcomes": [
+            {key: value for key, value in row.items() if key != "result"}
+            for row in outcomes["outcomes"]
+        ],
+    }
+
+
+def create_run(
+    workflow_path: str | Path,
+    *,
+    runs: str | Path,
+    artifacts: str | Path,
+) -> dict[str, Any]:
+    workflow, graph, concurrency = _read_workflow(workflow_path)
+    run_id = uuid.uuid4().hex
+    outcomes = _run_graph(graph, concurrency)
+    saved_steps = _save_step_artifacts(
+        FileArtifactStore(artifacts), graph, run_id, outcomes,
+        source_run_id=None, boundary_step=None,
+    )
+    record = {
+        "schema_version": SCHEMA_VERSION,
+        "run_id": run_id,
+        "kind": "original",
+        "source_run_id": None,
+        "boundary_step": None,
+        "status": outcomes["status"],
+        "workflow": workflow,
+        "outcomes": _record_outcomes(outcomes),
+        "steps": saved_steps,
+        "reused_steps": [],
+        "executed_steps": list(graph.topological_order()),
+        "artifact_scopes": [run_id],
+    }
+    _write_record(_runs_dir(runs) / f"{run_id}.json", record)
+    return _summary(record)
+
+
+def list_steps(
+    run_id: str,
+    *,
+    runs: str | Path,
+) -> dict[str, Any]:
+    record = _read_record(runs, run_id)
+    graph = _graph_from_record(record)
+    step_records = record.get("steps", {})
+    return {
+        "run_id": run_id,
+        "kind": record.get("kind"),
+        "status": record.get("status"),
+        "steps": [
+            {
+                "step_id": task_id,
+                "status": step_records.get(task_id, {}).get("status", "missing"),
+                "replayable": (record.get("status") == "succeeded"
+                               and bool(step_records.get(task_id, {}).get("output_ref"))),
+            }
+            for task_id in graph.topological_order()
+        ],
+    }
+
+
+def _graph_from_record(record: dict[str, Any]) -> TaskGraph:
+    workflow = record.get("workflow")
+    if not isinstance(workflow, dict):
+        raise ValueError("saved run has no workflow definition")
+    _, graph, _ = _read_workflow_document(workflow)
+    return graph
+
+
+def _read_workflow_document(document: dict[str, Any]) -> tuple[dict[str, Any], TaskGraph, int]:
+    graph = TaskGraph.from_dict({
+        "schema_version": document.get("schema_version"),
+        "id": document.get("id"),
+        "tasks": document.get("tasks"),
+    })
+    if not graph.tasks:
+        raise ValueError("saved workflow has no tasks")
+    concurrency = document.get("max_concurrency", 1)
+    if isinstance(concurrency, bool) or not isinstance(concurrency, int) or concurrency < 1:
+        raise ValueError("saved workflow has an invalid max_concurrency")
+    _validate_operations(graph.tasks)
+    return document, graph, concurrency
+
+
+def show_run(
+    run_id: str,
+    *,
+    runs: str | Path,
+    artifacts: str | Path,
+) -> dict[str, Any]:
+    record = _read_record(runs, run_id)
+    graph = _graph_from_record(record)
+    artifact_store = FileArtifactStore(artifacts)
+    allowed_scopes = record.get("artifact_scopes", [])
+    details = []
+    for task_id in graph.topological_order():
+        step = record.get("steps", {}).get(task_id, {})
+        input_document = (
+            _read_json_artifact(artifact_store, step["input_ref"], allowed_scopes)
+            if step.get("input_ref") else None
+        )
+        output = (
+            _read_json_artifact(artifact_store, step["output_ref"], allowed_scopes)
+            if step.get("output_ref") else None
+        )
+        details.append({
+            "step_id": task_id,
+            "status": step.get("status", "missing"),
+            "input": input_document,
+            "output": output,
+            "input_artifact": step.get("input_ref"),
+            "output_artifact": step.get("output_ref"),
+        })
+    return {
+        **_summary(record),
+        "steps": details,
+    }
+
+
+def replay_run(
+    run_id: str,
+    *,
+    step_id: str,
+    edited_input: Any,
+    runs: str | Path,
+    artifacts: str | Path,
+) -> dict[str, Any]:
+    (source, graph, artifact_store, previous_outputs, affected, source_steps,
+     original_input) = _replay_plan_data(
+        run_id, step_id=step_id, runs=runs, artifacts=artifacts
+    )
+    task_by_id = {task.task_id: task for task in graph.tasks}
+    replay_tasks = tuple(
+        TaskSpec(task.task_id, task.depends_on, task.required_capabilities,
+                 task.deadline_seconds, task.max_attempts,
+                 {**task.payload, "input": edited_input} if task.task_id == step_id
+                 else task.payload)
+        for task in graph.tasks
+    )
+    replay_graph = TaskGraph(graph.graph_id, replay_tasks, graph.schema_version, graph.max_tasks)
+    outcomes = _run_graph(
+        replay_graph,
+        source["workflow"].get("max_concurrency", 1),
+        cached=previous_outputs,
+        execute_steps=affected,
+    )
+    replay_id = uuid.uuid4().hex
+    reused = {task_id: source_steps[task_id] for task_id in task_by_id if task_id not in affected}
+    replay_steps = _save_step_artifacts(
+        artifact_store,
+        replay_graph,
+        replay_id,
+        outcomes,
+        source_run_id=run_id,
+        boundary_step=step_id,
+        reused_steps=reused,
+    )
+    record = {
+        "schema_version": SCHEMA_VERSION,
+        "run_id": replay_id,
+        "kind": "replay",
+        "source_run_id": run_id,
+        "boundary_step": step_id,
+        "edited_input": edited_input,
+        "status": outcomes["status"],
+        "workflow": {
+            **source["workflow"],
+            "tasks": [task.to_dict() for task in replay_graph.tasks],
+        },
+        "outcomes": _record_outcomes(outcomes),
+        "steps": replay_steps,
+        "reused_steps": sorted(reused),
+        "executed_steps": [task for task in graph.topological_order() if task in affected],
+        "artifact_scopes": sorted(set(source.get("artifact_scopes", [])) | {replay_id}),
+    }
+    _write_record(_runs_dir(runs) / f"{replay_id}.json", record)
+    original_result = previous_outputs[step_id]
+    replay_by_id = {item["task_id"]: item for item in outcomes["outcomes"]}
+    comparison = []
+    for affected_step in record["executed_steps"]:
+        comparison.append({
+            "step_id": affected_step,
+            "role": "starting_step" if affected_step == step_id else "downstream",
+            "original_output": previous_outputs[affected_step],
+            "replay_output": replay_by_id[affected_step].get("result"),
+            "original_artifact": source_steps[affected_step].get("output_ref"),
+            "replay_artifact": replay_steps[affected_step].get("output_ref"),
+            "status": replay_by_id[affected_step]["state"],
+        })
+    return {
+        **_summary(record),
+        "original_run_id": run_id,
+        "replay_run_id": replay_id,
+        "boundary": {
+            "step_id": step_id,
+            "original_input": original_input,
+            "edited_input": edited_input,
+            "original_output": original_result,
+            "replay_output": replay_by_id[step_id].get("result"),
+            "original_artifact": source_steps[step_id].get("output_ref"),
+            "replay_artifact": replay_steps[step_id].get("output_ref"),
+        },
+        "comparison": comparison,
+    }
+
+
+def plan_replay(
+    run_id: str,
+    *,
+    step_id: str,
+    edited_input: Any,
+    runs: str | Path,
+    artifacts: str | Path,
+) -> dict[str, Any]:
+    source, graph, _, previous_outputs, affected, _, original_input = _replay_plan_data(
+        run_id, step_id=step_id, runs=runs, artifacts=artifacts
+    )
+    return {
+        "source_run_id": run_id,
+        "source_status": source["status"],
+        "boundary_step": step_id,
+        "original_input": original_input,
+        "edited_input": edited_input,
+        "original_output": previous_outputs[step_id],
+        "execute_steps": [
+            task_id for task_id in graph.topological_order() if task_id in affected
+        ],
+        "reuse_steps": sorted(set(source["steps"]) - affected),
+    }
+
+
+def _replay_plan_data(
+    run_id: str,
+    *,
+    step_id: str,
+    runs: str | Path,
+    artifacts: str | Path,
+) -> tuple[
+    dict[str, Any], TaskGraph, FileArtifactStore, dict[str, Any], set[str],
+    dict[str, Any], Any,
+]:
+    source = _read_record(runs, run_id)
+    if source.get("status") != "succeeded":
+        raise ValueError("only a fully succeeded saved run can be replayed")
+    graph = _graph_from_record(source)
+    task_by_id = {task.task_id: task for task in graph.tasks}
+    if step_id not in task_by_id:
+        raise ValueError(f"step {step_id!r} is not in saved run {run_id}")
+    source_steps = source.get("steps", {})
+    if any(not source_steps.get(task.task_id, {}).get("output_ref") for task in graph.tasks):
+        raise ValueError("saved run is missing a completed step artifact")
+    allowed_scopes = source.get("artifact_scopes", [])
+    artifact_store = FileArtifactStore(artifacts)
+    previous_outputs = {
+        task_id: _read_json_artifact(artifact_store, step["output_ref"], allowed_scopes)
+        for task_id, step in source_steps.items()
+    }
+    original_input_document = _read_json_artifact(
+        artifact_store, source_steps[step_id]["input_ref"], allowed_scopes
+    )
+    payload = original_input_document.get("payload", {})
+    original_input = (
+        payload["input"] if "input" in payload else original_input_document.get("dependencies", {})
+    )
+    return (
+        source, graph, artifact_store, previous_outputs,
+        _descendants(graph, step_id), source_steps,
+        original_input,
+    )
+
+
+def _descendants(graph: TaskGraph, step_id: str) -> set[str]:
+    affected = {step_id}
+    tasks = {task.task_id: task for task in graph.tasks}
+    for task_id in graph.topological_order():
+        task = tasks[task_id]
+        if set(task.depends_on) & affected:
+            affected.add(task_id)
+    return affected
+
+
+def _summary(record: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "run_id": record["run_id"],
+        "kind": record["kind"],
+        "source_run_id": record.get("source_run_id"),
+        "boundary_step": record.get("boundary_step"),
+        "status": record["status"],
+        "executed_steps": record.get("executed_steps", []),
+        "reused_steps": record.get("reused_steps", []),
+    }

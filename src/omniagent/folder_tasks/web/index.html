@@ -123,6 +123,54 @@
           </section>
         </div>
       </section>
+
+      <section class="task-apps-section" aria-labelledby="task-apps-title">
+        <div class="task-apps-heading">
+          <div>
+            <p class="eyebrow">REUSABLE TASKS</p>
+            <h2 id="task-apps-title">Task app library</h2>
+          </div>
+          <p class="field-hint">Saved forms keep their fields and history in this workspace.</p>
+        </div>
+        <div class="task-apps-layout">
+          <aside class="task-app-library card" aria-label="Saved task apps">
+            <div id="task-app-library" class="task-app-list"></div>
+            <p id="task-app-empty" class="task-app-empty">Make a successful document run reusable to start a library.</p>
+          </aside>
+          <section id="task-app-editor" class="task-app-editor card" aria-label="Task app editor" hidden>
+            <div class="task-app-editor-heading">
+              <div>
+                <p class="eyebrow">TASK FORM</p>
+                <h2 id="task-app-editor-title">Reusable task</h2>
+              </div>
+              <a id="task-app-export" class="text-button" href="#" download>Export definition</a>
+            </div>
+            <label class="field-label" for="task-app-name">App name</label>
+            <input id="task-app-name" class="task-app-text-input" type="text" maxlength="120" />
+            <label class="field-label" for="task-app-template">Request template</label>
+            <textarea id="task-app-template" rows="7" spellcheck="false"></textarea>
+            <div id="task-app-fields" class="task-app-fields"></div>
+            <div class="task-app-preview-block">
+              <div class="task-app-preview-heading">
+                <span class="field-label">Request preview</span>
+                <span class="quiet-label">Updates from the form values</span>
+              </div>
+              <pre id="task-app-preview" class="preview-content" aria-live="polite"></pre>
+            </div>
+            <p class="task-app-approval-note">Running a reusable task uses the local approval policy and shared scheduler.</p>
+            <div class="task-app-actions">
+              <button id="task-app-save" class="text-button" type="button">Save changes</button>
+              <button id="task-app-run" class="primary-button" type="button">Approve and run</button>
+            </div>
+            <p id="task-app-message" class="message" role="status" aria-live="polite" hidden></p>
+            <div class="task-app-history-block">
+              <h3>Run history</h3>
+              <div id="task-app-history" class="task-app-history"></div>
+              <p id="task-app-history-empty" class="field-hint">No runs yet.</p>
+            </div>
+          </section>
+        </div>
+      </section>
     </main>
 
     <footer class="page-footer">

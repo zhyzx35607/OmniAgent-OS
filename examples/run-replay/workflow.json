@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "id": "launch-brief",
+  "max_concurrency": 1,
+  "tasks": [
+    {
+      "id": "research",
+      "payload": {
+        "operation": "copy",
+        "input": "The launch is scheduled for 18 June."
+      }
+    },
+    {
+      "id": "draft",
+      "depends_on": ["research"],
+      "payload": {
+        "operation": "prefix",
+        "prefix": "Launch update: "
+      }
+    },
+    {
+      "id": "publish",
+      "depends_on": ["draft"],
+      "payload": {
+        "operation": "append",
+        "suffix": " [ready]"
+      }
+    }
+  ]
+}
