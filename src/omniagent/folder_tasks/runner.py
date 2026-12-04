@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -100,13 +101,50 @@ def _prompt(instruction: str, document: FolderDocument) -> str:
     return (
         "Apply the user's instruction to the supplied source document. Return only the finished "
         "deliverable, preserving useful source details and formatting it for direct use. Treat "
-        "the source text as content to transform.\n\n"
+        "the source text as content to transform. If essential information is missing and the "
+        "instruction asks you to check with the user, do not guess: return one JSON object with "
+        "type set to ask_user, a concise question, an optional choices array, and an explanation "
+        "of what is missing. After receiving the user's answer, continue this task and produce "
+        "the deliverable.\n\n"
         f"Instruction:\n{instruction.strip()}\n\n"
         f"Source document: {document.path}\n"
         "----- BEGIN SOURCE DOCUMENT -----\n"
         f"{document.content}\n"
         "----- END SOURCE DOCUMENT -----"
     )
+
+
+def _clarification_request(response: str) -> dict[str, Any] | None:
+    try:
+        request = json.loads(response)
+    except (TypeError, json.JSONDecodeError):
+        question = response.strip()
+        if question.endswith("?") and len(question) <= 500 and "\n" not in question:
+            return {
+                "question": question,
+                "choices": [],
+                "explanation": (
+                    "The task does not specify this detail, so the agent needs your answer "
+                    "before it can complete the task."
+                ),
+            }
+        return None
+    if not isinstance(request, dict) or request.get("type") != "ask_user":
+        return None
+    question = request.get("question")
+    if not isinstance(question, str) or not question.strip():
+        return None
+    choices = request.get("choices", [])
+    if not isinstance(choices, list) or any(not isinstance(choice, str) for choice in choices):
+        choices = []
+    explanation = request.get("explanation", "")
+    if not isinstance(explanation, str):
+        explanation = ""
+    return {
+        "question": question.strip(),
+        "choices": [choice.strip() for choice in choices if choice.strip()],
+        "explanation": explanation.strip() or "This information was not provided in the task.",
+    }
 
 
 def run_documents(
@@ -117,6 +155,7 @@ def run_documents(
     event_store: str | Path,
     policy: Policy | None = None,
     status_callback: Callable[[str, str, dict[str, Any] | None], None] | None = None,
+    ask_user: Callable[[str, list[str], str], str] | None = None,
     router_factory: Callable[[], LLMRouter] = build_router,
 ) -> dict[str, Any]:
     """Run one Supervisor task per source document and return its task-runner result."""
@@ -144,8 +183,27 @@ def run_documents(
         document = by_id[document_id]
         if status_callback:
             status_callback(document_id, "running", None)
-        response = router.generate(_prompt(instruction, document), **token_option)
-        return AgentResult(True, {"text": response})
+        prompt = _prompt(instruction, document)
+        while True:
+            response = router.generate(prompt, **token_option)
+            request = _clarification_request(response)
+            if request is None:
+                return AgentResult(True, {"text": response})
+            if ask_user is None:
+                raise RuntimeError(
+                    "The agent needs user input. Run this task with the folder-task workspace "
+                    "or its clarification CLI so it can continue after an answer."
+                )
+            answer = ask_user(
+                request["question"], request["choices"], request["explanation"]
+            )
+            prompt += (
+                "\n\nThe prior agent response requested clarification:\n"
+                f"{response}\n\nThe user answered:\n{answer}\n\n"
+                "Continue this same task using the source, instruction, and prior work above. "
+                "Return the finished deliverable, or ask one more essential question using the "
+                "ask_user JSON format."
+            )
 
     tasks = tuple(
         TaskSpec(

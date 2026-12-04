@@ -6,6 +6,8 @@
     <meta name="color-scheme" content="light" />
     <title>Workspace · OmniAgent</title>
     <link rel="stylesheet" href="/folder-tasks/assets/styles.css" />
+    <script src="/folder-tasks/assets/clarifications.js" defer></script>
+    <script src="/folder-tasks/assets/inbox.js" defer></script>
   </head>
   <body>
     <header class="topbar">
@@ -15,6 +17,7 @@
       </a>
       <nav aria-label="Main navigation">
         <a class="nav-link active" href="/" aria-current="page">Home</a>
+        <a class="nav-link" href="#needs-answer">Needs your answer</a>
         <a class="nav-link" href="/folder-tasks">Folder tasks</a>
       </nav>
       <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> Local workspace</span>
@@ -28,6 +31,19 @@
           <p class="heading-copy">Choose a task to work with your documents.</p>
         </div>
       </div>
+
+      <section id="needs-answer" class="workspace-inbox card" aria-labelledby="workspace-inbox-title">
+        <div class="inbox-strip-heading">
+          <div>
+            <p class="eyebrow">WORKSPACE INBOX</p>
+            <h2 id="workspace-inbox-title">Needs your answer <span id="workspace-question-count" class="count-pill">0</span></h2>
+          </div>
+          <span id="workspace-inbox-status" class="inbox-status">Checking for questions…</span>
+        </div>
+        <div id="workspace-question-list" class="clarification-list" aria-live="polite">
+          <p class="inbox-empty">Your tasks will appear here when an agent needs information.</p>
+        </div>
+      </section>
 
       <a class="workspace-card card" href="/folder-tasks">
         <span class="workspace-icon" aria-hidden="true">▤</span>

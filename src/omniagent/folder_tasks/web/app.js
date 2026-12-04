@@ -30,12 +30,21 @@ const successStatuses = new Set(["success", "succeeded", "complete", "completed"
 const failedStatuses = new Set(["failed", "error", "unsuccessful", "cancelled", "canceled", "blocked"]);
 const activeStatuses = new Set(["pending", "queued", "running", "processing", "retrying"]);
 const approvalStatuses = new Set(["awaiting_approval"]);
+const answerStatuses = new Set([
+  "awaiting_answer",
+  "awaiting_user_answer",
+  "waiting_for_answer",
+  "needs_answer",
+  "needs_your_answer",
+  "clarification_needed",
+]);
 
 function statusOf(document) {
   const status = String(document.status || "pending").toLowerCase();
   if (successStatuses.has(status)) return "succeeded";
   if (failedStatuses.has(status)) return "failed";
   if (activeStatuses.has(status)) return status === "queued" ? "pending" : status;
+  if (answerStatuses.has(status)) return "awaiting_answer";
   return status;
 }
 
@@ -99,7 +108,7 @@ function setMessage(message, kind = "error") {
 
 function updateSubmitButton() {
   const runBusy = state.run && state.run.documents.some((document) =>
-    activeStatuses.has(document.status) || approvalStatuses.has(document.status));
+    activeStatuses.has(document.status) || approvalStatuses.has(document.status) || answerStatuses.has(document.status));
   runButton.disabled = state.submitting || runBusy || state.files.length === 0 || !instructionInput.value.trim();
   runButton.querySelector("span:first-child").textContent = state.submitting ? "Starting…" : "Run on folder";
 }
@@ -131,6 +140,7 @@ function renderRun() {
   const successes = documents.filter((document) => document.status === "succeeded").length;
   const failures = documents.filter((document) => document.status === "failed").length;
   const approvals = documents.filter((document) => approvalStatuses.has(document.status)).length;
+  const answers = documents.filter((document) => answerStatuses.has(document.status)).length;
   const finished = successes + failures;
   const total = documents.length;
   const active = finished < total;
@@ -145,13 +155,13 @@ function renderRun() {
   runState.classList.toggle("complete", !active && failures === 0);
   runState.classList.toggle("failed", !active && failures > 0 && successes === 0);
   runState.querySelector("span:last-child").textContent = active
-    ? approvals && !working ? "Awaiting approval" : "In progress"
+    ? answers ? "Needs your answer" : approvals && !working ? "Awaiting approval" : "In progress"
     : failures
       ? "Review needed"
       : "Complete";
 
   if (active) {
-    runSummary.textContent = `${successes} complete · ${working} processing · ${approvals} awaiting approval · ${failures} need attention`;
+    runSummary.textContent = `${successes} complete · ${working} processing · ${answers} need${answers === 1 ? "s" : ""} your answer · ${approvals} awaiting approval · ${failures} need attention`;
   } else if (failures) {
     runSummary.textContent = `${successes} results ready · ${failures} unsuccessful ${failures === 1 ? "document" : "documents"} can be retried individually.`;
   } else {
@@ -201,7 +211,8 @@ function renderSourceList() {
     const statusLabel = document.createElement("span");
     statusLabel.textContent = status === "succeeded"
       ? "Result ready"
-      : status === "awaiting_approval" ? "Needs approval" : status;
+      : status === "awaiting_approval" ? "Needs approval"
+        : answerStatuses.has(status) ? "Needs your answer" : status;
     statusLine.append(statusDot, statusLabel);
     copy.append(name, statusLine);
 
@@ -257,7 +268,8 @@ function renderDocumentDetail() {
   heading.append(title, path);
   const badge = document.createElement("span");
   badge.className = `detail-state ${status}`;
-  badge.textContent = status === "succeeded" ? "Result ready" : status;
+  badge.textContent = status === "succeeded" ? "Result ready"
+    : answerStatuses.has(status) ? "Needs your answer" : status;
   header.append(heading, badge);
 
   const actions = document.createElement("div");
@@ -331,11 +343,34 @@ function renderDocumentDetail() {
     message.className = "preview-placeholder";
     message.textContent = item.approval_reason || "Policy requires approval before the source is sent to the configured provider.";
     content.append(message);
+  } else if (answerStatuses.has(status)) {
+    const message = document.createElement("p");
+    message.className = "preview-placeholder";
+    message.textContent = "This task is paused until you answer the question below. Your existing work is saved.";
+    content.append(message);
   } else {
     const message = document.createElement("p");
     message.className = "preview-placeholder";
     message.textContent = status === "running" ? "This document is being processed." : "Waiting for this document to start.";
     content.append(message);
+  }
+
+  const clarificationItems = Array.isArray(item.clarifications) ? item.clarifications : [];
+  for (const question of clarificationItems) {
+    const context = {
+      ...question,
+      run_id: question.run_id ?? state.run.run_id,
+      document_id: question.document_id ?? item.id,
+      document_path: question.document_path ?? item.path,
+    };
+    content.append(window.OmniClarifications.createCard(context, {
+      showTaskLink: false,
+      onAnswered: (result) => {
+        if (result.run) state.run = normalizeRun(result.run);
+        renderRun();
+        schedulePoll(350);
+      },
+    }));
   }
 
   const original = state.files.find((file) => file.path === item.path);
@@ -374,7 +409,7 @@ async function loadPreview(item) {
 
 function isRunActive() {
   return state.run?.documents.some((document) =>
-    activeStatuses.has(document.status) || approvalStatuses.has(document.status)) ?? false;
+    activeStatuses.has(document.status) || approvalStatuses.has(document.status) || answerStatuses.has(document.status)) ?? false;
 }
 
 function schedulePoll(delay = 1200) {
@@ -500,3 +535,24 @@ instructionInput.addEventListener("input", () => {
   updateSubmitButton();
 });
 runButton.addEventListener("click", startRun);
+
+async function restoreRunFromQuery() {
+  const query = new URLSearchParams(window.location.search);
+  const runId = query.get("run_id");
+  if (!runId) return;
+  try {
+    const updated = normalizeRun(await apiRequest(`/api/runs/${encodeURIComponent(runId)}`));
+    if (!updated.run_id || !updated.documents.length) return;
+    state.run = updated;
+    state.selectedDocumentId = query.get("document_id") || updated.documents[0].id;
+    if (!updated.documents.some((document) => document.id === state.selectedDocumentId)) {
+      state.selectedDocumentId = updated.documents[0].id;
+    }
+    renderRun();
+    schedulePoll(350);
+  } catch (error) {
+    setMessage(`Could not open this task. ${error.message}`);
+  }
+}
+
+void restoreRunFromQuery();

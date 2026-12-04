@@ -102,6 +102,25 @@ Use `list`, `show`, `approve`, `reject`, or `request-changes` to review it; deci
 recorded in the originating run ledger beside the JSON inbox. `smoke` runs the complete local proposal, approval,
 and selective-resume flow and checks that the downstream publish artifact uses the approved draft.
 
+## Answering task questions
+
+When an agent needs a missing choice, it can pause its current folder task and add a question to
+the task workspace. The run keeps its source and earlier work; submitting an answer continues the
+same task. Start the workspace with `omniagent folder-tasks web --data-dir .folder_tasks` and open
+`http://127.0.0.1:8765/folder-tasks` to see pending questions and their answer transcript.
+
+The CLI can list or answer questions from the same data directory:
+
+```sh
+omniagent folder-tasks questions --data-dir .folder_tasks
+omniagent folder-tasks answer QUESTION_ID "Spanish" --data-dir .folder_tasks
+```
+
+For a task started with `omniagent folder-tasks run`, the command prints its `.runtime` data
+directory together with the answer command. Give the agent an instruction such as “Ask me which
+output language to use before producing the result; do not choose one yourself” to request that
+missing choice.
+
 ## Checks
 
 ```sh

@@ -5,12 +5,12 @@ from __future__ import annotations
 import argparse
 import json
 import time
-import uuid
 import zipfile
 from pathlib import Path, PurePosixPath
 
+from ..clarifications import ClarificationStore
 from .manager import FolderTaskManager
-from .runner import load_policy, run_documents, scan_documents
+from .runner import load_policy, scan_documents
 from .webapp import serve
 
 
@@ -24,42 +24,7 @@ def run_folder(input_dir: str, instruction_file: str, out_dir: str,
     output = Path(out_dir)
     output.mkdir(parents=True, exist_ok=True)
     policy = load_policy(policy_file)
-    if policy:
-        return _run_folder_with_manager(documents, instruction, instruction_path, output, policy)
-    run_id = uuid.uuid4().hex[:16]
-    outcomes = run_documents(
-        documents,
-        instruction,
-        run_id=run_id,
-        event_store=output / ".folder-task-events.sqlite",
-        policy=None,
-    )
-    results = outcomes["documents"]
-    manifest = []
-    with zipfile.ZipFile(output / "results.zip", "w", compression=zipfile.ZIP_DEFLATED) as bundle:
-        for document in documents:
-            result = results[document.document_id]
-            record = {"source": document.path, "status": result["status"]}
-            if result["status"] == "succeeded":
-                target = output / (document.path + ".result.md")
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(result["text"], encoding="utf-8")
-                bundle_path = PurePosixPath("results", document.path + ".result.md").as_posix()
-                bundle.write(target, bundle_path)
-                record["result"] = target.relative_to(output).as_posix()
-            else:
-                record["error"] = result["error"]
-            manifest.append(record)
-        bundle.writestr("manifest.json", json.dumps(manifest, indent=2, sort_keys=True))
-    (output / "manifest.json").write_text(json.dumps({
-        "run_id": run_id,
-        "instruction_file": instruction_path.name,
-        "documents": manifest,
-    }, indent=2, sort_keys=True), encoding="utf-8")
-    completed = sum(result["status"] == "succeeded" for result in results.values())
-    print(json.dumps({"run_id": run_id, "out_dir": str(output), "completed": completed,
-                      "failed": len(documents) - completed}, indent=2, sort_keys=True))
-    return 0 if completed == len(documents) else 1
+    return _run_folder_with_manager(documents, instruction, instruction_path, output, policy)
 
 
 def _run_folder_with_manager(documents, instruction, instruction_path, output, policy) -> int:
@@ -72,8 +37,9 @@ def _run_folder_with_manager(documents, instruction, instruction_path, output, p
     run_id = run["run_id"]
     inbox_path = runtime_dir / "approvals.json"
     reported_approvals = set()
+    reported_questions = set()
     while True:
-        manager.wait(run_id)
+        manager.wait(run_id, timeout=0.5)
         run = manager.get_run(run_id)
         pending = [
             document for document in run["documents"]
@@ -88,8 +54,28 @@ def _run_folder_with_manager(documents, instruction, instruction_path, output, p
                     flush=True,
                 )
                 reported_approvals.add(document["approval_id"])
-        active = any(document["status"] in {"queued", "running"} for document in run["documents"])
-        if not pending and not active:
+        pending_questions = manager.list_clarifications("pending")
+        for question in pending_questions:
+            if question["run_id"] == run_id and question["id"] not in reported_questions:
+                print(
+                    f"Needs your answer for {question['document_path']}: "
+                    f"{question['question']}\n"
+                    f"Answer with `omniagent folder-tasks answer {question['id']} "
+                    f"\"YOUR ANSWER\" --data-dir {runtime_dir}`.",
+                    flush=True,
+                )
+                if question["choices"]:
+                    print("Choices: " + ", ".join(question["choices"]), flush=True)
+                if question["explanation"]:
+                    print(question["explanation"], flush=True)
+                reported_questions.add(question["id"])
+        active = any(
+            document["status"] in {"queued", "running", "awaiting_answer"}
+            for document in run["documents"]
+        )
+        if not pending and not active and not any(
+            question["run_id"] == run_id for question in pending_questions
+        ):
             break
         time.sleep(0.5)
 
@@ -141,8 +127,26 @@ def main(argv: list[str] | None = None) -> int:
     web.add_argument("--port", default=8765, type=int)
     web.add_argument("--data-dir", default=".folder_tasks")
     web.add_argument("--policy", help="existing OmniAgent policy JSON")
+    questions = commands.add_parser("questions", help="list pending user questions")
+    questions.add_argument("--data-dir", default=".folder_tasks")
+    answer = commands.add_parser("answer", help="answer a pending question and resume its task")
+    answer.add_argument("question_id")
+    answer.add_argument("answer")
+    answer.add_argument("--data-dir", default=".folder_tasks")
     args = parser.parse_args(argv)
     if args.command == "run":
         return run_folder(args.input, args.instruction_file, args.out, args.policy)
+    if args.command == "questions":
+        store = ClarificationStore(Path(args.data_dir) / "clarifications")
+        print(json.dumps(store.list("pending"), ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "answer":
+        store = ClarificationStore(Path(args.data_dir) / "clarifications")
+        try:
+            record = store.answer(args.question_id, args.answer)
+        except (KeyError, ValueError) as error:
+            raise SystemExit(str(error)) from error
+        print(json.dumps(record, ensure_ascii=False, indent=2))
+        return 0
     serve(args.host, args.port, args.data_dir, policy=load_policy(args.policy))
     return 0

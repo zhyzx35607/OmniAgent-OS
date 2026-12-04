@@ -6,6 +6,7 @@ import copy
 import io
 import json
 import threading
+import time
 import uuid
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +15,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from ..approval_inbox import ApprovalItem, ArtifactChange, Inbox, record_run_review
+from ..clarifications import ClarificationStore
 from ..policy import Decision, Policy, evaluate
 from ..trace import EventLedger
 from .runner import FolderDocument, normalize_documents, run_documents
@@ -25,6 +27,7 @@ class FolderTaskManager:
         self.root.mkdir(parents=True, exist_ok=True)
         self.policy = policy
         self.inbox = Inbox(self.root / "approvals.json")
+        self.clarifications = ClarificationStore(self.root / "clarifications")
         self._lock = threading.RLock()
         self._runs: dict[str, dict[str, Any]] = {}
         self._threads: dict[str, list[threading.Thread]] = {}
@@ -76,6 +79,7 @@ class FolderTaskManager:
                     "status": "queued",
                     "attempts": 0,
                     "error": None,
+                    "clarification_ids": [],
                 }
                 for document in normalized
             ],
@@ -203,11 +207,54 @@ class FolderTaskManager:
             self._refresh_run_status(state)
             self._save(state)
 
+    def ask_user(
+        self,
+        run_id: str,
+        document_id: str,
+        question: str,
+        choices: list[str] | None = None,
+        explanation: str = "",
+    ) -> str:
+        with self._lock:
+            state = self._runs[run_id]
+            document = self._document_record(state, document_id)
+            document_path = document["path"]
+        clarification = self.clarifications.create(
+            run_id=run_id,
+            document_id=document_id,
+            document_path=document_path,
+            question=question,
+            choices=choices,
+            explanation=explanation,
+        )
+        with self._lock:
+            document = self._document_record(self._runs[run_id], document_id)
+            document.setdefault("clarification_ids", []).append(clarification["id"])
+            self._save(self._runs[run_id])
+        self._set_document(run_id, document_id, "awaiting_answer")
+        while True:
+            current = self.clarifications.get(clarification["id"])
+            if current["status"] == "answered":
+                self._set_document(run_id, document_id, "running")
+                return current["answer"]
+            time.sleep(0.2)
+
+    def list_clarifications(self, status: str | None = None) -> list[dict[str, Any]]:
+        return self.clarifications.list(status)
+
+    def get_clarification(self, question_id: str) -> dict[str, Any]:
+        return self.clarifications.get(question_id)
+
+    def answer_clarification(self, question_id: str, answer: str) -> dict[str, Any]:
+        return self.clarifications.answer(question_id, answer)
+
     @staticmethod
     def _refresh_run_status(state: dict[str, Any]) -> None:
         statuses = [document["status"] for document in state["documents"]]
         if any(status in {"queued", "running"} for status in statuses):
             state["status"] = "running"
+        elif "awaiting_answer" in statuses:
+            state["status"] = "awaiting_answer"
         elif "awaiting_approval" in statuses:
             state["status"] = "awaiting_approval"
         elif any(status == "failed" for status in statuses):
@@ -244,6 +291,9 @@ class FolderTaskManager:
                         [approved_rule_indexes[document_id]]
                         if document_id in approved_rule_indexes
                         else []
+                    ),
+                    ask_user=lambda question, choices, explanation: self.ask_user(
+                        run_id, document_id, question, choices, explanation
                     ),
                     status_callback=lambda doc_id, status, error: (
                         self._set_document(run_id, doc_id, status, error)
@@ -353,6 +403,10 @@ class FolderTaskManager:
             result = copy.deepcopy(state)
         for document in result["documents"]:
             document["document_id"] = document["id"]
+            document["clarifications"] = [
+                self.clarifications.get(question_id)
+                for question_id in document.get("clarification_ids", [])
+            ]
             document["retryable"] = document["status"] == "failed" and document.get(
                 "error", {}
             ).get("type") not in {

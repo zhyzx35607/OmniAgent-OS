@@ -46,7 +46,7 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             file_path = WEB_ROOT / "index.html"
         elif path.startswith("/folder-tasks/assets/"):
             name = path.removeprefix("/folder-tasks/assets/")
-            if name not in {"app.js", "styles.css"}:
+            if name not in {"app.js", "clarifications.js", "inbox.js", "styles.css"}:
                 self._error("not found", 404)
                 return
             file_path = WEB_ROOT / name
@@ -69,6 +69,9 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/clarifications":
+            self._json({"questions": self.manager.list_clarifications("pending")})
+            return
         if path.startswith("/api/runs/"):
             result_match = re.fullmatch(
                 r"/api/runs/([a-f0-9]+)/documents/([a-f0-9]+)/result", path
@@ -121,6 +124,24 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        answer_match = re.fullmatch(r"/api/clarifications/([A-Za-z0-9_-]+)/answer", path)
+        if answer_match:
+            try:
+                request = self._body()
+                if not isinstance(request, dict):
+                    raise ValueError("request must be a JSON object")
+                question = self.manager.answer_clarification(
+                    answer_match.group(1), request.get("answer")
+                )
+                run = self.manager.get_run(question["run_id"])
+            except KeyError:
+                self._error("clarification question or task not found", 404)
+                return
+            except (ValueError, json.JSONDecodeError) as error:
+                self._error(str(error), 409)
+                return
+            self._json({"question": question, "run": run}, 202)
+            return
         if path == "/api/runs":
             try:
                 request = self._body()
