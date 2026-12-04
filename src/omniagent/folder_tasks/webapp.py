@@ -4,19 +4,18 @@ from __future__ import annotations
 
 import json
 import mimetypes
-import os
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 
 from ..artifact_store import ArtifactStoreError
 from ..policy import Policy
-from ..submission import open_artifact, submit_request
+from ..submission import open_artifact
 from ..task_apps import TaskApp, TaskAppStore
+from ..task_recipes import RecipeField, TaskRecipe, TaskRecipeStore, submit_recipe
+from ..trace import EventLedger
 from .manager import FolderTaskManager
-from .runner import FolderDocument, _prompt
 
 WEB_ROOT = Path(__file__).with_name("web")
 MAX_REQUEST_BYTES = 25 * 1024 * 1024
@@ -47,6 +46,59 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def _task_app_store(self) -> TaskAppStore:
         return TaskAppStore(self.manager.root / "task-apps")
+
+    def _task_recipe_store(self) -> TaskRecipeStore:
+        return TaskRecipeStore(self.manager.root / "task-recipes")
+
+    def _task_recipe_history(self, recipe_id: str) -> list[dict[str, object]]:
+        history = self._task_recipe_store().run_history(recipe_id)
+        for record in history:
+            record["artifact_url"] = (
+                f"/api/task-recipes/{recipe_id}/runs/{record['run_id']}/artifact"
+                if record.get("status") == "completed"
+                else None
+            )
+        return history
+
+    def _recipe_artifact_response(self, recipe_id: str, run_id: str) -> None:
+        try:
+            records = [
+                record
+                for record in self._task_recipe_store().run_history(recipe_id)
+                if record.get("run_id") == run_id and record.get("status") == "completed"
+            ]
+            if not records:
+                self._error("completed recipe run not found", 404)
+                return
+            events = EventLedger(self.manager.root / "task-recipe-traces.sqlite").events(run_id)
+            completion = next(
+                (event for event in reversed(events) if event.kind == "run.completed"), None
+            )
+            artifacts = completion.payload.get("artifacts", []) if completion else []
+            reference = next(
+                (item.get("reference", item) for item in artifacts if isinstance(item, dict)),
+                None,
+            )
+            if not isinstance(reference, dict) or "digest" not in reference:
+                self._error("recipe run has no output artifact", 404)
+                return
+            content = open_artifact(
+                reference,
+                self.manager.root / "task-recipe-artifacts",
+                authorized_runs=[run_id],
+            )
+        except (ArtifactStoreError, KeyError, OSError, ValueError, json.JSONDecodeError):
+            self._error("recipe run artifact could not be opened", 404)
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header(
+            "Content-Disposition",
+            f"attachment; filename*=UTF-8''{quote('recipe-' + run_id + '.txt', safe='')}",
+        )
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
 
     def _task_app_history(self, app_id: str) -> list[dict[str, object]]:
         history = self._task_app_store().run_history(app_id)
@@ -132,6 +184,40 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/task-recipes":
+            store = self._task_recipe_store()
+            self._json({
+                "recipes": [
+                    {
+                        **recipe.to_dict(),
+                        "run_count": len(store.run_history(recipe.id)),
+                    }
+                    for recipe in store.list()
+                ]
+            })
+            return
+        recipe_artifact_match = re.fullmatch(
+            r"/api/task-recipes/([A-Za-z0-9_-]+)/runs/([a-f0-9]+)/artifact", path
+        )
+        if recipe_artifact_match:
+            self._recipe_artifact_response(*recipe_artifact_match.groups())
+            return
+        recipe_match = re.fullmatch(r"/api/task-recipes/([A-Za-z0-9_-]+)", path)
+        if recipe_match:
+            recipe_id = recipe_match.group(1)
+            try:
+                recipe = self._task_recipe_store().get(recipe_id)
+                self._json(
+                    {
+                        "recipe": recipe.to_dict(),
+                        "history": self._task_recipe_history(recipe_id),
+                    }
+                )
+            except (FileNotFoundError, KeyError):
+                self._error("task recipe not found", 404)
+            except (ValueError, json.JSONDecodeError):
+                self._error("task recipe is invalid", 409)
+            return
         if path == "/api/clarifications":
             self._json({"questions": self.manager.list_clarifications("pending")})
             return
@@ -187,6 +273,110 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/task-recipes/preview":
+            try:
+                request = self._body()
+                if not isinstance(request, dict) or not isinstance(request.get("definition"), dict):
+                    raise ValueError("definition must be a recipe object")
+                values = request.get("values", {})
+                if not isinstance(values, dict):
+                    raise ValueError("values must be an object")
+                recipe = TaskRecipe.from_dict(request["definition"])
+                self._json({"request": recipe.render(values)})
+            except (ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+            return
+        if path == "/api/task-recipes/from-run":
+            try:
+                request = self._body()
+                if not isinstance(request, dict):
+                    raise ValueError("request must be a JSON object")
+                if request.get("use_instructions") is not True:
+                    raise ValueError("select the successful task instructions to save a recipe")
+                name = request.get("name")
+                if not isinstance(name, str) or not name.strip():
+                    raise ValueError("recipe name is required")
+                run_id = request.get("run_id")
+                document_id = request.get("document_id")
+                if not isinstance(run_id, str) or not isinstance(document_id, str):
+                    raise ValueError("a successful task document must be selected")
+                source = self.manager.reusable_source(run_id, document_id)
+                selected_fields = request.get("attachment_fields", [])
+                if not isinstance(selected_fields, list):
+                    raise ValueError("attachment_fields must be an array")
+                fields = []
+                attachment_instructions = []
+                for row in selected_fields:
+                    if not isinstance(row, dict):
+                        raise ValueError("each attachment field must be an object")
+                    field = RecipeField(
+                        name=row.get("name"),
+                        label=row.get("label"),
+                        default="",
+                        required=row.get("required", True),
+                        kind="attachment",
+                    )
+                    fields.append(field)
+                    attachment_instructions.append(f"{field.label}:\n{{{{{field.name}}}}}")
+                instructions = source["instruction"].strip()
+                if attachment_instructions:
+                    instructions += "\n\n" + "\n\n".join(attachment_instructions)
+                recipe = TaskRecipe.create(
+                    name=name.strip(),
+                    instruction_template=instructions,
+                    fields=fields,
+                )
+                self._task_recipe_store().save(recipe)
+            except KeyError:
+                self._error("successful task document not found", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json({"recipe": recipe.to_dict(), "history": []}, 201)
+            return
+        recipe_run_match = re.fullmatch(r"/api/task-recipes/([A-Za-z0-9_-]+)/runs", path)
+        if recipe_run_match:
+            recipe_id = recipe_run_match.group(1)
+            try:
+                request = self._body()
+                if not isinstance(request, dict):
+                    raise ValueError("request must be a JSON object")
+                values = request.get("values", {})
+                approved = request.get("approved", False)
+                if not isinstance(values, dict):
+                    raise ValueError("values must be an object")
+                if not isinstance(approved, bool):
+                    raise ValueError("approved must be a boolean")
+                store = self._task_recipe_store()
+                recipe = store.get(recipe_id)
+                result = submit_recipe(
+                    recipe,
+                    values,
+                    trace_path=self.manager.root / "task-recipe-traces.sqlite",
+                    scheduler_path=self.manager.root / "task-recipe-scheduler.sqlite",
+                    artifacts_path=self.manager.root / "task-recipe-artifacts",
+                    approved=approved,
+                )
+                if result.get("status") == "completed":
+                    store.record_run(recipe.id, result)
+                    result["artifact_url"] = (
+                        f"/api/task-recipes/{recipe.id}/runs/{result['run_id']}/artifact"
+                    )
+            except FileNotFoundError:
+                self._error("task recipe not found", 404)
+                return
+            except KeyError:
+                self._error("task recipe not found", 404)
+                return
+            except PermissionError as error:
+                self._error(str(error), 403)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json(result, 201 if result.get("status") == "completed" else 202)
+            return
         answer_match = re.fullmatch(r"/api/clarifications/([A-Za-z0-9_-]+)/answer", path)
         if answer_match:
             try:
@@ -255,6 +445,32 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_PATCH(self) -> None:
         path = urlsplit(self.path).path
+        recipe_match = re.fullmatch(r"/api/task-recipes/([A-Za-z0-9_-]+)", path)
+        if recipe_match:
+            recipe_id = recipe_match.group(1)
+            try:
+                definition = self._body()
+                if not isinstance(definition, dict):
+                    raise ValueError("task recipe definition must be an object")
+                recipe = TaskRecipe.from_dict(definition)
+                if recipe.id != recipe_id:
+                    raise ValueError("task recipe id cannot be changed")
+                store = self._task_recipe_store()
+                store.get(recipe_id)
+                store.save(recipe)
+            except (FileNotFoundError, KeyError):
+                self._error("task recipe not found", 404)
+                return
+            except (ValueError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json(
+                {
+                    "recipe": recipe.to_dict(),
+                    "history": self._task_recipe_history(recipe_id),
+                }
+            )
+            return
         app_match = re.fullmatch(r"/api/task-apps/([A-Za-z0-9_-]+)", path)
         if not app_match:
             self._error("not found", 404)

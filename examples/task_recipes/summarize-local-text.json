@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "id": "summarize-local-text",
+  "name": "Summarize a local text file",
+  "description": "Summarize an explicitly selected UTF-8 text file.",
+  "instruction_template": "Summarize the supplied text file in plain language. State its central point and include up to three key details.\n\nText file content:\n{{document}}",
+  "fields": [
+    {
+      "name": "document",
+      "label": "Text file",
+      "default": "",
+      "required": true,
+      "kind": "attachment"
+    }
+  ]
+}

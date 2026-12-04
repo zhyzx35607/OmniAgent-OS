@@ -18,6 +18,7 @@
       <nav aria-label="Main navigation">
         <a class="nav-link" href="/">Home</a>
         <a class="nav-link active" href="/folder-tasks" aria-current="page">Folder tasks</a>
+        <a class="nav-link" href="#task-recipes">Recipes</a>
       </nav>
       <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> Local workspace</span>
     </header>
@@ -124,53 +125,90 @@
         </div>
       </section>
 
-      <section class="task-apps-section" aria-labelledby="task-apps-title">
-        <div class="task-apps-heading">
+      <section id="task-recipes" class="recipes-section" aria-labelledby="recipes-title">
+        <div class="recipes-heading">
           <div>
             <p class="eyebrow">REUSABLE TASKS</p>
-            <h2 id="task-apps-title">Task app library</h2>
+            <h2 id="recipes-title">Recipe gallery</h2>
           </div>
-          <p class="field-hint">Saved forms keep their fields and history in this workspace.</p>
+          <p class="field-hint">Choose a recipe, add its inputs, and review the instructions before launch.</p>
         </div>
-        <div class="task-apps-layout">
-          <aside class="task-app-library card" aria-label="Saved task apps">
-            <div id="task-app-library" class="task-app-list"></div>
-            <p id="task-app-empty" class="task-app-empty">Make a successful document run reusable to start a library.</p>
+        <div class="recipes-layout">
+          <aside class="recipe-library card" aria-label="Saved task recipes">
+            <div id="recipe-library" class="recipe-list"></div>
+            <p id="recipe-empty" class="recipe-empty">Save a successful task as a recipe to start a library.</p>
           </aside>
-          <section id="task-app-editor" class="task-app-editor card" aria-label="Task app editor" hidden>
-            <div class="task-app-editor-heading">
+          <section id="recipe-editor" class="recipe-editor card" aria-label="Task recipe editor" hidden>
+            <div class="recipe-editor-heading">
               <div>
-                <p class="eyebrow">TASK FORM</p>
-                <h2 id="task-app-editor-title">Reusable task</h2>
+                <p class="eyebrow">RECIPE INPUTS</p>
+                <h2 id="recipe-editor-title">Reusable task</h2>
               </div>
-              <a id="task-app-export" class="text-button" href="#" download>Export definition</a>
+              <span id="recipe-source" class="quiet-label"></span>
             </div>
-            <label class="field-label" for="task-app-name">App name</label>
-            <input id="task-app-name" class="task-app-text-input" type="text" maxlength="120" />
-            <label class="field-label" for="task-app-template">Request template</label>
-            <textarea id="task-app-template" rows="7" spellcheck="false"></textarea>
-            <div id="task-app-fields" class="task-app-fields"></div>
-            <div class="task-app-preview-block">
-              <div class="task-app-preview-heading">
-                <span class="field-label">Request preview</span>
-                <span class="quiet-label">Updates from the form values</span>
+            <label class="field-label" for="recipe-name">Recipe name</label>
+            <input id="recipe-name" class="recipe-text-input" type="text" maxlength="120" />
+            <label class="field-label" for="recipe-template">Instructions</label>
+            <textarea id="recipe-template" rows="7" spellcheck="false"></textarea>
+            <div class="recipe-fields-heading">
+              <span class="field-label">Fill-in fields</span>
+              <button id="recipe-add-field" class="text-button" type="button">Add field</button>
+            </div>
+            <div id="recipe-fields" class="recipe-fields"></div>
+            <div class="recipe-preview-block">
+              <div class="recipe-preview-heading">
+                <span class="field-label">Full instruction preview</span>
+                <span class="quiet-label">Updates with your values</span>
               </div>
-              <pre id="task-app-preview" class="preview-content" aria-live="polite"></pre>
+              <pre id="recipe-preview" class="preview-content" aria-live="polite"></pre>
             </div>
-            <p class="task-app-approval-note">Running a reusable task uses the local approval policy and shared scheduler.</p>
-            <div class="task-app-actions">
-              <button id="task-app-save" class="text-button" type="button">Save changes</button>
-              <button id="task-app-run" class="primary-button" type="button">Approve and run</button>
+            <p class="recipe-approval-note">Launching creates a fresh task and follows the workspace approval policy.</p>
+            <div class="recipe-actions">
+              <button id="recipe-save" class="text-button" type="button">Save changes</button>
+              <button id="recipe-run" class="primary-button" type="button">Launch task</button>
             </div>
-            <p id="task-app-message" class="message" role="status" aria-live="polite" hidden></p>
-            <div class="task-app-history-block">
-              <h3>Run history</h3>
-              <div id="task-app-history" class="task-app-history"></div>
-              <p id="task-app-history-empty" class="field-hint">No runs yet.</p>
+            <p id="recipe-message" class="message" role="status" aria-live="polite" hidden></p>
+            <p id="recipe-approval-message" class="recipe-approval-message" role="status" aria-live="polite" hidden></p>
+            <section id="recipe-result" class="recipe-result" aria-label="Latest recipe result" hidden>
+              <div class="recipe-result-heading">
+                <h3>Latest result</h3>
+                <a id="recipe-result-artifact" class="recipe-artifact-link" href="#" download hidden>Open artifact</a>
+              </div>
+              <p id="recipe-result-run" class="recipe-result-run"></p>
+              <pre id="recipe-result-output" class="preview-content"></pre>
+            </section>
+            <div class="recipe-history-block">
+              <h3>Recent runs</h3>
+              <div id="recipe-history" class="recipe-history"></div>
+              <p id="recipe-history-empty" class="field-hint">No runs yet.</p>
             </div>
           </section>
         </div>
       </section>
+
+      <dialog id="recipe-create-dialog" class="recipe-create-dialog" aria-labelledby="recipe-create-title">
+        <form id="recipe-create-form" method="dialog">
+          <p class="eyebrow">SAVE COMPLETED TASK</p>
+          <h2 id="recipe-create-title">Create a recipe</h2>
+          <label class="field-label" for="recipe-create-name">Recipe name</label>
+          <input id="recipe-create-name" class="recipe-text-input" type="text" maxlength="120" required />
+          <label class="recipe-choice">
+            <input id="recipe-use-instructions" type="checkbox" />
+            <span><strong>Reuse this task's instructions</strong><small>Keep the instruction text as a reusable template.</small></span>
+          </label>
+          <label class="recipe-choice">
+            <input id="recipe-use-attachment" type="checkbox" />
+            <span><strong>Add a replaceable file input</strong><small id="recipe-source-label">The completed source is never copied into the recipe.</small></span>
+          </label>
+          <label id="recipe-attachment-label-wrap" class="field-label recipe-attachment-label" for="recipe-attachment-label" hidden>File field label</label>
+          <input id="recipe-attachment-label" class="recipe-text-input" type="text" maxlength="120" hidden />
+          <p id="recipe-create-message" class="message" role="status" aria-live="polite" hidden></p>
+          <div class="recipe-actions">
+            <button id="recipe-create-cancel" class="text-button" type="button">Cancel</button>
+            <button id="recipe-create-save" class="primary-button" type="submit" disabled>Save recipe</button>
+          </div>
+        </form>
+      </dialog>
     </main>
 
     <footer class="page-footer">

@@ -282,6 +282,9 @@ def main() -> None:
     open_app.add_argument("--artifacts", default="omniagent-artifacts")
     open_app.add_argument("--output", help="write bytes to a file instead of stdout")
     app_store(open_app)
+    from .task_recipes.cli import add_recipe_parser
+
+    add_recipe_parser(sub)
     trace = sub.add_parser("trace")
     trace.add_argument("run_id", nargs="?")
     trace.add_argument("--store", default="omniagent.sqlite")
@@ -516,6 +519,10 @@ def main() -> None:
         raise SystemExit(folder_tasks_main(args.args))
     elif args.command == "task-app":
         _task_app_command(args)
+    elif args.command == "recipe":
+        from .task_recipes.cli import run_recipe_command
+
+        raise SystemExit(run_recipe_command(args))
     elif args.command == "tool-contracts":
         from .tool_contracts import Contract, negotiate
 

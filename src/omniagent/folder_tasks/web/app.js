@@ -14,19 +14,34 @@ const bundleLink = document.querySelector("#bundle-link");
 const sourceList = document.querySelector("#source-list");
 const sourceCount = document.querySelector("#source-count");
 const documentDetail = document.querySelector("#document-detail");
-const taskAppLibrary = document.querySelector("#task-app-library");
-const taskAppEmpty = document.querySelector("#task-app-empty");
-const taskAppEditor = document.querySelector("#task-app-editor");
-const taskAppName = document.querySelector("#task-app-name");
-const taskAppTemplate = document.querySelector("#task-app-template");
-const taskAppFields = document.querySelector("#task-app-fields");
-const taskAppPreview = document.querySelector("#task-app-preview");
-const taskAppExport = document.querySelector("#task-app-export");
-const taskAppSave = document.querySelector("#task-app-save");
-const taskAppRun = document.querySelector("#task-app-run");
-const taskAppMessage = document.querySelector("#task-app-message");
-const taskAppHistory = document.querySelector("#task-app-history");
-const taskAppHistoryEmpty = document.querySelector("#task-app-history-empty");
+const recipeLibrary = document.querySelector("#recipe-library");
+const recipeEmpty = document.querySelector("#recipe-empty");
+const recipeEditor = document.querySelector("#recipe-editor");
+const recipeName = document.querySelector("#recipe-name");
+const recipeTemplate = document.querySelector("#recipe-template");
+const recipeFields = document.querySelector("#recipe-fields");
+const recipePreview = document.querySelector("#recipe-preview");
+const recipeSource = document.querySelector("#recipe-source");
+const recipeSave = document.querySelector("#recipe-save");
+const recipeRun = document.querySelector("#recipe-run");
+const recipeMessage = document.querySelector("#recipe-message");
+const recipeApprovalMessage = document.querySelector("#recipe-approval-message");
+const recipeResult = document.querySelector("#recipe-result");
+const recipeResultRun = document.querySelector("#recipe-result-run");
+const recipeResultOutput = document.querySelector("#recipe-result-output");
+const recipeResultArtifact = document.querySelector("#recipe-result-artifact");
+const recipeHistory = document.querySelector("#recipe-history");
+const recipeHistoryEmpty = document.querySelector("#recipe-history-empty");
+const recipeCreateDialog = document.querySelector("#recipe-create-dialog");
+const recipeCreateForm = document.querySelector("#recipe-create-form");
+const recipeCreateName = document.querySelector("#recipe-create-name");
+const recipeUseInstructions = document.querySelector("#recipe-use-instructions");
+const recipeUseAttachment = document.querySelector("#recipe-use-attachment");
+const recipeSourceLabel = document.querySelector("#recipe-source-label");
+const recipeAttachmentLabelWrap = document.querySelector("#recipe-attachment-label-wrap");
+const recipeAttachmentLabel = document.querySelector("#recipe-attachment-label");
+const recipeCreateMessage = document.querySelector("#recipe-create-message");
+const recipeCreateSave = document.querySelector("#recipe-create-save");
 
 const state = {
   files: [],
@@ -37,12 +52,17 @@ const state = {
   previewCache: new Map(),
   previewLoading: new Set(),
   pollTimer: null,
-  taskApps: [],
-  taskApp: null,
-  taskAppHistory: [],
-  taskAppPreviewTimer: null,
-  taskAppPreviewSequence: 0,
-  taskAppBusy: false,
+  recipes: [],
+  recipe: null,
+  recipeHistory: [],
+  recipeValues: {},
+  recipeFileNames: {},
+  recipeSourceDocument: null,
+  recipePreviewTimer: null,
+  recipePreviewSequence: 0,
+  recipeBusy: false,
+  pendingRecipeApproval: null,
+  latestRecipeRun: null,
 };
 
 const successStatuses = new Set(["success", "succeeded", "complete", "completed"]);
@@ -302,8 +322,8 @@ function renderDocumentDetail() {
     const reusable = document.createElement("button");
     reusable.type = "button";
     reusable.className = "text-button primary";
-    reusable.textContent = "Make reusable";
-    reusable.addEventListener("click", () => makeReusable(item));
+    reusable.textContent = "Save as recipe";
+    reusable.addEventListener("click", () => openRecipeCreate(item));
     actions.append(download, reusable);
   }
   if (status === "awaiting_approval") {
@@ -536,275 +556,543 @@ async function startRun() {
   }
 }
 
-function showTaskAppMessage(message, kind = "error") {
-  taskAppMessage.textContent = message;
-  taskAppMessage.classList.toggle("success", kind === "success");
-  taskAppMessage.hidden = !message;
+function showRecipeMessage(message, kind = "error") {
+  recipeMessage.textContent = message;
+  recipeMessage.classList.toggle("success", kind === "success");
+  recipeMessage.hidden = !message;
 }
 
-async function loadTaskApps(selectedId = null) {
+function showRecipeCreateMessage(message) {
+  recipeCreateMessage.textContent = message;
+  recipeCreateMessage.hidden = !message;
+}
+
+function showRecipeApprovalMessage(message) {
+  recipeApprovalMessage.textContent = message;
+  recipeApprovalMessage.hidden = !message;
+}
+
+function clearPendingRecipeApproval() {
+  if (!state.pendingRecipeApproval) return;
+  state.pendingRecipeApproval = null;
+  recipeRun.textContent = "Launch task";
+  showRecipeApprovalMessage("Your edits cleared the pending approval. Launch again to request approval for the updated inputs.");
+}
+
+async function loadRecipes(selectedId = null) {
   try {
-    const payload = await apiRequest("/api/task-apps");
-    state.taskApps = Array.isArray(payload.apps) ? payload.apps : [];
-    renderTaskAppLibrary();
-    if (selectedId) await selectTaskApp(selectedId);
+    const payload = await apiRequest("/api/task-recipes");
+    state.recipes = Array.isArray(payload.recipes) ? payload.recipes : [];
+    renderRecipeLibrary();
+    if (selectedId) await selectRecipe(selectedId);
   } catch (error) {
-    showTaskAppMessage(`Could not load the task app library. ${error.message}`);
+    showRecipeMessage(`Could not load the recipe gallery. ${error.message}`);
   }
 }
 
-function renderTaskAppLibrary() {
+function renderRecipeLibrary() {
   const items = document.createDocumentFragment();
-  taskAppEmpty.hidden = state.taskApps.length > 0;
-  for (const app of state.taskApps) {
+  recipeEmpty.hidden = state.recipes.length > 0;
+  for (const recipe of state.recipes) {
     const button = document.createElement("button");
     button.type = "button";
-    button.className = "task-app-choice";
-    button.setAttribute("aria-current", String(app.id === state.taskApp?.id));
+    button.className = "recipe-choice-button";
+    button.setAttribute("aria-current", String(recipe.id === state.recipe?.id));
     const name = document.createElement("strong");
-    name.textContent = app.name;
+    name.textContent = recipe.name;
     const detail = document.createElement("span");
-    const count = Number(app.run_count || 0);
+    const count = Number(recipe.run_count || 0);
     detail.textContent = `${count} ${count === 1 ? "run" : "runs"}`;
     button.append(name, detail);
-    button.addEventListener("click", () => selectTaskApp(app.id));
+    button.addEventListener("click", () => selectRecipe(recipe.id));
     items.append(button);
   }
-  taskAppLibrary.replaceChildren(items);
+  recipeLibrary.replaceChildren(items);
 }
 
-async function selectTaskApp(appId) {
+async function selectRecipe(recipeId) {
+  state.pendingRecipeApproval = null;
+  state.latestRecipeRun = null;
+  recipeRun.textContent = "Launch task";
+  recipeRun.disabled = true;
+  showRecipeApprovalMessage("");
+  renderRecipeResult(null);
+  recipeEditor.hidden = true;
   try {
-    const payload = await apiRequest(`/api/task-apps/${encodeURIComponent(appId)}`);
-    state.taskApp = payload.app;
-    state.taskAppHistory = Array.isArray(payload.history) ? payload.history : [];
-    taskAppName.value = state.taskApp.name;
-    taskAppTemplate.value = state.taskApp.request_template;
-    taskAppEditor.hidden = false;
-    taskAppExport.href = `/api/task-apps/${encodeURIComponent(appId)}/export`;
-    renderTaskAppFields();
-    renderTaskAppHistory();
-    renderTaskAppLibrary();
-    showTaskAppMessage("");
-    updateTaskAppPreview();
+    const payload = await apiRequest(`/api/task-recipes/${encodeURIComponent(recipeId)}`);
+    state.recipe = payload.recipe || payload;
+    state.recipeHistory = Array.isArray(payload.history) ? payload.history : [];
+    state.recipeValues = Object.fromEntries(state.recipe.fields.map((field) => [
+      field.name,
+      field.kind === "attachment" ? "" : field.default || "",
+    ]));
+    state.recipeFileNames = {};
+    recipeName.value = state.recipe.name;
+    recipeTemplate.value = state.recipe.instruction_template;
+    recipeSource.textContent = state.recipe.description || "";
+    recipeEditor.hidden = false;
+    renderRecipeFields();
+    renderRecipeHistory();
+    renderRecipeLibrary();
+    showRecipeMessage("");
+    updateRecipePreview();
   } catch (error) {
-    showTaskAppMessage(`Could not open this task app. ${error.message}`);
+    showRecipeMessage(`Could not open this recipe. ${error.message}`);
   }
 }
 
-async function makeReusable(item) {
-  const button = Array.from(documentDetail.querySelectorAll("button")).find((candidate) =>
-    candidate.textContent === "Make reusable");
-  if (button) {
-    button.disabled = true;
-    button.textContent = "Creating…";
-  }
+function openRecipeCreate(item) {
+  state.recipeSourceDocument = item;
+  recipeCreateForm.reset();
+  recipeCreateName.value = "New task recipe";
+  recipeUseInstructions.checked = false;
+  recipeUseAttachment.checked = false;
+  recipeAttachmentLabel.value = "Source text file";
+  recipeSourceLabel.textContent = `${item.path} will be used only to name a new upload field. Its path and content will not be saved.`;
+  recipeAttachmentLabelWrap.hidden = true;
+  recipeAttachmentLabel.hidden = true;
+  showRecipeCreateMessage("");
+  recipeCreateSave.disabled = true;
+  recipeCreateDialog.showModal();
+}
+
+function updateRecipeCreateControls() {
+  const useAttachment = recipeUseAttachment.checked;
+  recipeAttachmentLabelWrap.hidden = !useAttachment;
+  recipeAttachmentLabel.hidden = !useAttachment;
+  recipeCreateSave.disabled = !recipeUseInstructions.checked || !recipeCreateName.value.trim();
+}
+
+async function saveRecipeFromRun() {
+  if (!state.recipeSourceDocument || !recipeUseInstructions.checked) return;
+  recipeCreateSave.disabled = true;
+  showRecipeCreateMessage("");
   try {
-    const basename = item.path.split("/").pop().replace(/\.[^.]+$/, "");
-    const payload = await apiRequest("/api/task-apps/from-run", {
+    const attachmentFields = recipeUseAttachment.checked
+      ? [{
+        name: recipeFieldName(recipeAttachmentLabel.value || "Source text file"),
+        label: recipeAttachmentLabel.value.trim() || "Source text file",
+        required: true,
+        kind: "attachment",
+      }]
+      : [];
+    const payload = await apiRequest("/api/task-recipes/from-run", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         run_id: state.run.run_id,
-        document_id: item.id,
-        name: `${basename || "Document"} task`,
+        document_id: state.recipeSourceDocument.id,
+        name: recipeCreateName.value.trim(),
+        use_instructions: true,
+        attachment_fields: attachmentFields,
       }),
     });
-    state.taskApp = payload.app;
-    state.taskAppHistory = [];
-    taskAppEditor.hidden = false;
-    taskAppName.value = payload.app.name;
-    taskAppTemplate.value = payload.app.request_template;
-    taskAppExport.href = `/api/task-apps/${encodeURIComponent(payload.app.id)}/export`;
-    renderTaskAppFields();
-    renderTaskAppHistory();
-    showTaskAppMessage("Task app created from this successful run. Edit its labels, defaults, or request before running it.", "success");
-    await loadTaskApps(payload.app.id);
-    taskAppEditor.scrollIntoView({ behavior: "smooth", block: "start" });
+    const recipe = payload.recipe || payload;
+    recipeCreateDialog.close();
+    await loadRecipes(recipe.id);
+    showRecipeMessage("Recipe saved. Add new inputs and review the full instruction before launch.", "success");
+    recipeEditor.scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
-    showTaskAppMessage(`Could not make this run reusable. ${error.message}`);
-    if (button) {
-      button.disabled = false;
-      button.textContent = "Make reusable";
-    }
+    showRecipeCreateMessage(`Could not save this recipe. ${error.message}`);
+    recipeCreateSave.disabled = false;
   }
 }
 
-function renderTaskAppFields() {
+function recipeFieldName(label) {
+  const name = label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  return /^[a-z]/.test(name) ? name.slice(0, 64) : `file_${(name || "input").slice(0, 59)}`;
+}
+
+function renderRecipeFields() {
   const fragment = document.createDocumentFragment();
-  for (const field of state.taskApp.fields) {
+  if (!state.recipe.fields.length) {
+    const empty = document.createElement("p");
+    empty.className = "recipe-empty-fields";
+    empty.textContent = "This recipe has no fill-in fields yet. Add one to customize the instructions.";
+    fragment.append(empty);
+  }
+  for (const field of state.recipe.fields) {
     const group = document.createElement("fieldset");
-    group.className = "task-app-field";
+    group.className = "recipe-field";
     const legend = document.createElement("legend");
     legend.textContent = field.label;
     legend.title = field.name;
-    const labelControl = taskAppFieldControl(field.name, "label", "Field label", field.label);
-    const defaultControl = taskAppFieldControl(field.name, "default", "Default value", field.default);
-    defaultControl.querySelector("textarea").dataset.previousDefault = field.default;
-    const valueControl = taskAppFieldControl(field.name, "value", field.label, field.default);
-    valueControl.classList.add("task-app-value");
-    group.append(legend, labelControl, defaultControl, valueControl);
+    const labelControl = recipeFieldControl(field.name, "label", "Field label", field.label);
+    const kindControl = document.createElement("label");
+    kindControl.className = "recipe-field-label";
+    kindControl.append(document.createTextNode("Field type"));
+    const kind = document.createElement("select");
+    kind.dataset.fieldName = field.name;
+    kind.dataset.fieldKind = "kind";
+    for (const [value, text] of [["text", "Text"], ["attachment", "Text file"]]) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = text;
+      kind.append(option);
+    }
+    kind.value = field.kind || "text";
+    kind.addEventListener("change", () => {
+      clearPendingRecipeApproval();
+      state.recipe.fields.find((candidate) => candidate.name === field.name).kind = kind.value;
+      state.recipeValues[field.name] = kind.value === "attachment" ? "" : field.default || "";
+      renderRecipeFields();
+      updateRecipePreview();
+    });
+    kindControl.append(kind);
+    const requiredControl = document.createElement("label");
+    requiredControl.className = "recipe-required-toggle";
+    const required = document.createElement("input");
+    required.type = "checkbox";
+    required.checked = field.required !== false;
+    required.dataset.fieldName = field.name;
+    required.dataset.fieldKind = "required";
+    required.addEventListener("change", () => {
+      clearPendingRecipeApproval();
+      updateRecipePreview();
+    });
+    requiredControl.append(required, document.createTextNode("Required"));
+    group.append(legend, labelControl, kindControl, requiredControl);
+
+    if (kind.value === "text") {
+      const defaultControl = recipeFieldControl(field.name, "default", "Default value", field.default || "");
+      const valueControl = recipeFieldControl(field.name, "value", field.label, state.recipeValues[field.name] || "");
+      valueControl.classList.add("recipe-field-value");
+      group.append(defaultControl, valueControl);
+    } else {
+      const uploadLabel = document.createElement("label");
+      uploadLabel.className = "recipe-field-label recipe-upload-label";
+      uploadLabel.textContent = field.label;
+      const upload = document.createElement("input");
+      upload.type = "file";
+      upload.accept = ".md,.markdown,.txt,.text,text/markdown,text/plain";
+      upload.dataset.fieldName = field.name;
+      upload.dataset.fieldKind = "value";
+      upload.addEventListener("change", async () => {
+        const file = upload.files?.[0];
+        if (!file) return;
+        try {
+          clearPendingRecipeApproval();
+          state.recipeValues[field.name] = await file.text();
+          state.recipeFileNames[field.name] = file.name;
+          uploadLabel.dataset.filename = file.name;
+          updateRecipePreview();
+        } catch (error) {
+          showRecipeMessage(`Could not read the selected text file. ${error.message}`);
+        }
+      });
+      const selected = document.createElement("small");
+      selected.className = "recipe-selected-file";
+      selected.textContent = state.recipeFileNames[field.name] || "Choose a new local text file. Its filename is not sent.";
+      uploadLabel.append(upload, selected);
+      group.append(uploadLabel);
+    }
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "recipe-remove-field";
+    remove.textContent = "Remove field";
+    remove.addEventListener("click", () => removeRecipeField(field.name));
+    group.append(remove);
     fragment.append(group);
   }
-  taskAppFields.replaceChildren(fragment);
+  recipeFields.replaceChildren(fragment);
 }
 
-function taskAppFieldControl(name, kind, labelText, value) {
+function recipeFieldControl(name, kind, labelText, value) {
   const label = document.createElement("label");
-  label.textContent = labelText;
+  label.className = "recipe-field-label";
+  label.append(document.createTextNode(labelText));
   const control = document.createElement("textarea");
-  control.rows = kind === "value" ? 4 : 2;
+  control.rows = kind === "value" ? 3 : 2;
   control.value = value || "";
   control.dataset.fieldName = name;
   control.dataset.fieldKind = kind;
   control.addEventListener("input", () => {
+    clearPendingRecipeApproval();
+    if (kind === "value") state.recipeValues[name] = control.value;
     if (kind === "default") {
-      const runValue = taskAppFieldInput(name, "value");
-      if (runValue.value === control.dataset.previousDefault) runValue.value = control.value;
-      control.dataset.previousDefault = control.value;
+      const field = state.recipe.fields.find((candidate) => candidate.name === name);
+      const valueControl = recipeFieldControlByKind(name, "value");
+      if (valueControl.value === (field.default || "")) {
+        valueControl.value = control.value;
+        state.recipeValues[name] = control.value;
+      }
     }
     if (kind === "label") {
       const group = control.closest("fieldset");
-      group.querySelector("legend").textContent = control.value || name;
-      taskAppFieldInput(name, "value").closest("label").firstChild.textContent = control.value || name;
+      const updatedLabel = control.value || name;
+      group.querySelector("legend").textContent = updatedLabel;
+      const valueLabel = group.querySelector(".recipe-field-value") || group.querySelector(".recipe-upload-label");
+      if (valueLabel?.firstChild?.nodeType === Node.TEXT_NODE) {
+        valueLabel.firstChild.textContent = updatedLabel;
+      }
     }
-    updateTaskAppPreview();
+    updateRecipePreview();
   });
   label.append(control);
   return label;
 }
 
-function currentTaskAppDefinition() {
-  const definition = JSON.parse(JSON.stringify(state.taskApp));
-  definition.name = taskAppName.value;
-  definition.request_template = taskAppTemplate.value;
+function removeRecipeField(name) {
+  clearPendingRecipeApproval();
+  state.recipe.fields = state.recipe.fields.filter((field) => field.name !== name);
+  delete state.recipeValues[name];
+  delete state.recipeFileNames[name];
+  const placeholder = new RegExp(`\\{\\{${name}\\}\\}`, "g");
+  recipeTemplate.value = recipeTemplate.value.replace(placeholder, "");
+  renderRecipeFields();
+  updateRecipePreview();
+}
+
+function addRecipeField() {
+  if (!state.recipe) return;
+  clearPendingRecipeApproval();
+  let index = state.recipe.fields.length + 1;
+  let name = `field_${index}`;
+  while (state.recipe.fields.some((field) => field.name === name)) {
+    name = `field_${++index}`;
+  }
+  const label = `Field ${index}`;
+  state.recipe.fields.push({ name, label, default: "", required: true, kind: "text" });
+  state.recipeValues[name] = "";
+  recipeTemplate.value = `${recipeTemplate.value.trimEnd()}\n\n{{${name}}}`;
+  renderRecipeFields();
+  updateRecipePreview();
+}
+
+function recipeFieldControlByKind(name, kind) {
+  return recipeFields.querySelector(`[data-field-name="${CSS.escape(name)}"][data-field-kind="${kind}"]`);
+}
+
+function currentRecipeDefinition() {
+  const definition = JSON.parse(JSON.stringify(state.recipe));
+  definition.name = recipeName.value.trim();
+  definition.instruction_template = recipeTemplate.value;
   for (const field of definition.fields) {
-    field.label = taskAppFieldInput(field.name, "label").value;
-    field.default = taskAppFieldInput(field.name, "default").value;
+    field.label = recipeFieldControlByKind(field.name, "label").value.trim() || field.name;
+    field.kind = recipeFieldControlByKind(field.name, "kind").value;
+    field.required = recipeFieldControlByKind(field.name, "required").checked;
+    if (field.kind === "text") {
+      field.default = recipeFieldControlByKind(field.name, "default").value;
+    } else {
+      field.default = "";
+    }
   }
   return definition;
 }
 
-function currentTaskAppValues() {
-  return Object.fromEntries(state.taskApp.fields.map((field) => [
-    field.name,
-    taskAppFieldInput(field.name, "value").value,
-  ]));
+function currentRecipeValues() {
+  const values = {};
+  for (const field of state.recipe.fields) {
+    const kind = recipeFieldControlByKind(field.name, "kind").value;
+    if (kind === "text") {
+      values[field.name] = recipeFieldControlByKind(field.name, "value").value;
+    } else {
+      values[field.name] = state.recipeValues[field.name] || "";
+    }
+  }
+  return values;
 }
 
-function taskAppFieldInput(name, kind) {
-  return taskAppFields.querySelector(
-    `[data-field-name="${CSS.escape(name)}"][data-field-kind="${kind}"]`,
-  );
-}
-
-function updateTaskAppPreview() {
-  if (!state.taskApp) return;
-  clearTimeout(state.taskAppPreviewTimer);
-  const definition = currentTaskAppDefinition();
-  const values = currentTaskAppValues();
-  const sequence = ++state.taskAppPreviewSequence;
-  state.taskAppPreviewTimer = setTimeout(async () => {
+function updateRecipePreview() {
+  if (!state.recipe) return;
+  clearTimeout(state.recipePreviewTimer);
+  const definition = currentRecipeDefinition();
+  const values = currentRecipeValues();
+  const sequence = ++state.recipePreviewSequence;
+  recipeRun.disabled = true;
+  recipePreview.textContent = "Updating preview…";
+  state.recipePreviewTimer = setTimeout(async () => {
     try {
-      const payload = await apiRequest("/api/task-apps/preview", {
+      const payload = await apiRequest("/api/task-recipes/preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ definition, values }),
       });
-      if (sequence === state.taskAppPreviewSequence) taskAppPreview.textContent = payload.request;
+      if (sequence !== state.recipePreviewSequence) return;
+      recipePreview.textContent = payload.request;
+      recipeRun.disabled = state.recipeBusy;
+      recipeRun.textContent = state.pendingRecipeApproval ? "Approve and run" : "Launch task";
     } catch (error) {
-      if (sequence === state.taskAppPreviewSequence) taskAppPreview.textContent = error.message;
+      if (sequence !== state.recipePreviewSequence) return;
+      recipePreview.textContent = error.message;
+      recipeRun.disabled = true;
     }
-  }, 180);
+  }, 160);
 }
 
-async function saveTaskApp() {
-  if (!state.taskApp || state.taskAppBusy) return;
-  state.taskAppBusy = true;
-  taskAppSave.disabled = true;
+async function saveRecipe() {
+  if (!state.recipe || state.recipeBusy) return;
+  clearPendingRecipeApproval();
+  state.recipeBusy = true;
+  recipeSave.disabled = true;
+  recipeRun.disabled = true;
   try {
-    const definition = currentTaskAppDefinition();
-    const payload = await apiRequest(`/api/task-apps/${encodeURIComponent(state.taskApp.id)}`, {
+    const payload = await apiRequest(`/api/task-recipes/${encodeURIComponent(state.recipe.id)}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(definition),
+      body: JSON.stringify(currentRecipeDefinition()),
     });
-    state.taskApp = payload.app;
-    state.taskAppHistory = payload.history || state.taskAppHistory;
-    showTaskAppMessage("Changes saved.", "success");
-    renderTaskAppHistory();
-    await loadTaskApps();
-    updateTaskAppPreview();
+    state.recipe = payload.recipe || payload;
+    state.recipeHistory = Array.isArray(payload.history) ? payload.history : state.recipeHistory;
+    showRecipeMessage("Recipe changes saved.", "success");
+    renderRecipeHistory();
+    await loadRecipes();
+    updateRecipePreview();
   } catch (error) {
-    showTaskAppMessage(`Could not save this task app. ${error.message}`);
+    showRecipeMessage(`Could not save this recipe. ${error.message}`);
   } finally {
-    state.taskAppBusy = false;
-    taskAppSave.disabled = false;
+    state.recipeBusy = false;
+    recipeSave.disabled = false;
   }
 }
 
-async function runTaskApp() {
-  if (!state.taskApp || state.taskAppBusy) return;
-  state.taskAppBusy = true;
-  taskAppRun.disabled = true;
-  taskAppRun.textContent = "Submitting…";
-  showTaskAppMessage("");
+async function runRecipe() {
+  if (!state.recipe || state.recipeBusy) return;
+  const pendingApproval = state.pendingRecipeApproval;
+  const approved = pendingApproval?.recipeId === state.recipe.id;
+  const values = approved ? pendingApproval.values : currentRecipeValues();
+  state.recipeBusy = true;
+  recipeSave.disabled = true;
+  recipeRun.disabled = true;
+  recipeRun.textContent = approved ? "Approving…" : "Submitting…";
+  showRecipeMessage("");
   try {
-    const definition = currentTaskAppDefinition();
-    const saved = await apiRequest(`/api/task-apps/${encodeURIComponent(state.taskApp.id)}`, {
+    const definition = currentRecipeDefinition();
+    const saved = await apiRequest(`/api/task-recipes/${encodeURIComponent(state.recipe.id)}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(definition),
     });
-    state.taskApp = saved.app;
-    const result = await apiRequest(`/api/task-apps/${encodeURIComponent(state.taskApp.id)}/runs`, {
+    state.recipe = saved.recipe || saved;
+    const result = await apiRequest(`/api/task-recipes/${encodeURIComponent(state.recipe.id)}/runs`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ values: currentTaskAppValues(), approved: true }),
+      body: JSON.stringify({ values, approved }),
     });
-    if (result.status !== "completed" || !result.artifact_url) {
-      throw new Error(result.status === "approval_required" ? "The policy requires approval before this run can be submitted." : "The task did not complete.");
+    if (result.status === "approval_required") {
+      state.pendingRecipeApproval = {
+        recipeId: state.recipe.id,
+        values: { ...values },
+        decision: result.decision,
+      };
+      const reason = result.decision?.reason || result.decision?.message;
+      showRecipeApprovalMessage(
+        reason
+          ? `Approval is required. ${reason} Review the instruction above, then select “Approve and run” to submit this task.`
+          : "Approval is required. Review the instruction above, then select “Approve and run” to submit this task.",
+      );
+      recipeRun.textContent = "Approve and run";
+      state.recipeHistory = await refreshRecipeHistory(state.recipe.id);
+      renderRecipeHistory();
+      return;
     }
-    state.taskAppHistory = await refreshTaskAppHistory(state.taskApp.id);
-    renderTaskAppHistory();
-    showTaskAppMessage(`Run ${result.run_id} completed. Open its output from run history.`, "success");
-    await loadTaskApps();
+    if (result.status !== "completed" || !result.run_id) {
+      throw new Error(result.decision?.reason || `The task did not complete (${result.status || "unknown status"}).`);
+    }
+    state.pendingRecipeApproval = null;
+    showRecipeApprovalMessage("");
+    state.latestRecipeRun = result;
+    renderRecipeResult(result);
+    state.recipeHistory = await refreshRecipeHistory(state.recipe.id);
+    renderRecipeHistory();
+    showRecipeMessage(`Task ${result.run_id} completed with the new inputs.`, "success");
+    recipeResult.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    await loadRecipes();
   } catch (error) {
-    showTaskAppMessage(`Task app run failed. ${error.message}`);
+    showRecipeMessage(`Could not launch this recipe. ${error.message}`);
   } finally {
-    state.taskAppBusy = false;
-    taskAppRun.disabled = false;
-    taskAppRun.textContent = "Approve and run";
+    state.recipeBusy = false;
+    recipeSave.disabled = false;
+    recipeRun.textContent = state.pendingRecipeApproval ? "Approve and run" : "Launch task";
+    updateRecipePreview();
   }
 }
 
-async function refreshTaskAppHistory(appId) {
-  const payload = await apiRequest(`/api/task-apps/${encodeURIComponent(appId)}`);
-  state.taskApp = payload.app;
+async function refreshRecipeHistory(recipeId) {
+  const payload = await apiRequest(`/api/task-recipes/${encodeURIComponent(recipeId)}`);
+  state.recipe = payload.recipe || payload;
   return Array.isArray(payload.history) ? payload.history : [];
 }
 
-function renderTaskAppHistory() {
+function renderRecipeHistory() {
   const fragment = document.createDocumentFragment();
-  const records = [...state.taskAppHistory].reverse();
-  taskAppHistoryEmpty.hidden = records.length > 0;
+  const records = [...state.recipeHistory].reverse();
+  recipeHistoryEmpty.hidden = records.length > 0;
   for (const record of records) {
     const row = document.createElement("div");
-    row.className = "task-app-history-row";
+    row.className = "recipe-history-row";
+    const main = document.createElement("div");
+    main.className = "recipe-history-row-main";
     const description = document.createElement("span");
-    description.textContent = `${record.run_id} · ${record.status}`;
-    row.append(description);
+    description.textContent = `${record.run_id} · ${record.status || "completed"}`;
+    main.append(description);
     if (record.artifact_url) {
       const link = document.createElement("a");
       link.href = record.artifact_url;
       link.textContent = "Open output";
       link.setAttribute("download", "");
-      row.append(link);
+      main.append(link);
+    }
+    row.append(main);
+    if (state.latestRecipeRun?.run_id === record.run_id && state.latestRecipeRun.output != null) {
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = "View output";
+      const output = document.createElement("pre");
+      output.className = "recipe-history-output";
+      output.textContent = recipeOutputText(state.latestRecipeRun.output);
+      details.append(summary, output);
+      row.append(details);
     }
     fragment.append(row);
   }
-  taskAppHistory.replaceChildren(fragment);
+  recipeHistory.replaceChildren(fragment);
 }
+
+function recipeOutputText(value) {
+  if (typeof value === "string") return value;
+  if (value == null) return "No output was returned.";
+  return JSON.stringify(value, null, 2);
+}
+
+function renderRecipeResult(result) {
+  state.latestRecipeRun = result;
+  recipeResult.hidden = !result;
+  if (!result) return;
+  recipeResultRun.textContent = `Run ${result.run_id} · ${result.status}`;
+  recipeResultOutput.textContent = recipeOutputText(result.output);
+  if (result.artifact_url) {
+    recipeResultArtifact.href = result.artifact_url;
+    recipeResultArtifact.hidden = false;
+  } else {
+    recipeResultArtifact.removeAttribute("href");
+    recipeResultArtifact.hidden = true;
+  }
+}
+
+recipeName.addEventListener("input", () => {
+  clearPendingRecipeApproval();
+  updateRecipePreview();
+});
+recipeTemplate.addEventListener("input", () => {
+  clearPendingRecipeApproval();
+  updateRecipePreview();
+});
+recipeFields.addEventListener("input", updateRecipePreview);
+document.querySelector("#recipe-add-field").addEventListener("click", addRecipeField);
+recipeSave.addEventListener("click", saveRecipe);
+recipeRun.addEventListener("click", runRecipe);
+recipeUseInstructions.addEventListener("change", updateRecipeCreateControls);
+recipeUseAttachment.addEventListener("change", updateRecipeCreateControls);
+recipeCreateName.addEventListener("input", updateRecipeCreateControls);
+recipeAttachmentLabel.addEventListener("input", updateRecipeCreateControls);
+recipeCreateForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void saveRecipeFromRun();
+});
+document.querySelector("#recipe-create-cancel").addEventListener("click", () => {
+  recipeCreateDialog.close();
+});
 
 folderInput.addEventListener("change", async () => {
   const selected = Array.from(folderInput.files || []);
@@ -850,3 +1138,4 @@ async function restoreRunFromQuery() {
 }
 
 void restoreRunFromQuery();
+void loadRecipes();

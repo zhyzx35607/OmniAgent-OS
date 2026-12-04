@@ -31,42 +31,53 @@ def submit_request(
     artifacts_path: str | Path,
     settings: dict[str, Any] | None = None,
     app_id: str | None = None,
+    recipe_id: str | None = None,
     policy_path: str | Path | None = None,
     approved: bool = False,
     offline: bool = False,
 ) -> dict[str, Any]:
     """Run one new request, recording its scheduler task, trace, and output artifact.
 
-    Task-app requests require the capability policy's approval outcome to be accepted
+    Reusable task requests require the capability policy's approval outcome to be accepted
     explicitly before a scheduler task is created. Credentials and endpoint configuration
-    come from the environment and are never copied into the task definition or run result.
+    come from the environment and are never copied into a saved app or recipe definition.
     """
     if not isinstance(request, str) or not request.strip():
         raise ValueError("request must be non-empty text")
     if not isinstance(approved, bool) or not isinstance(offline, bool):
         raise ValueError("approved and offline must be booleans")
+    if app_id and recipe_id:
+        raise ValueError("app_id and recipe_id cannot both be set")
     generation = dict(settings or {})
     run_id = uuid.uuid4().hex
+    reusable_id = recipe_id or app_id
+    reusable_kind = "recipe" if recipe_id else "app" if app_id else None
+    action = "task-recipe.run" if recipe_id else "task-app.run" if app_id else "task.run"
+    reusable_metadata = (
+        {"task_recipe_id": recipe_id}
+        if recipe_id is not None
+        else {"task_app_id": app_id}
+    )
     selected_policy = (
         Policy.load(str(policy_path))
         if policy_path
         else Policy(
             (
                 PolicyRule(
-                    "task-app-run-approval" if app_id else "local-run-allow",
-                    "require_approval" if app_id else "allow",
-                    actions=("task-app.run" if app_id else "task.run",),
+                    f"task-{reusable_kind}-run-approval" if reusable_kind else "local-run-allow",
+                    "require_approval" if reusable_kind else "allow",
+                    actions=(action,),
                 ),
             )
         )
     )
-    resource = app_id or "local"
+    resource = reusable_id or "local"
     capability = Capability("llm.generate", resource=resource, operations=("run",))
     decision = evaluate(
         selected_policy,
         principal=Principal("local-user", capabilities=(capability,)),
         context=EvaluationContext(
-            action="task-app.run" if app_id else "task.run",
+            action=action,
             resource=resource,
             run_id=run_id,
             requested_capabilities=(capability,),
@@ -94,7 +105,12 @@ def submit_request(
     scheduler = Scheduler(EventLog(scheduler_path), lease_seconds=180)
     scheduler.submit(
         run_id,
-        {"request": request, "task_app_id": app_id, "provider": provider_name, "model": model},
+        {
+            "request": request,
+            **reusable_metadata,
+            "provider": provider_name,
+            "model": model,
+        },
     )
     lease = scheduler.poll("omniagent-local-worker")
     if lease is None or lease.task_id != run_id:
@@ -106,7 +122,7 @@ def submit_request(
         run_id,
         "run.submitted",
         time.time(),
-        {"request": request, "task_app_id": app_id, "decision": decision_data},
+        {"request": request, **reusable_metadata, "decision": decision_data},
     )
     try:
         output = LLMRouter({provider_name: provider}).generate(request, **options)
@@ -116,7 +132,7 @@ def submit_request(
             producer_run=run_id,
             run_scope=run_id,
             task_id="response",
-            provenance={"task_app_id": app_id, "source": "model-response"},
+            provenance={**reusable_metadata, "source": "model-response"},
         )
         artifact_data = reference.to_dict()
         completed_at = time.time()
@@ -136,7 +152,11 @@ def submit_request(
             run_id,
             "run.completed",
             completed_at,
-            {"status": "completed", "task_app_id": app_id, "artifacts": [artifact_data]},
+            {
+                "status": "completed",
+                **reusable_metadata,
+                "artifacts": [artifact_data],
+            },
         )
         if not scheduler.complete(
             run_id,
@@ -201,19 +221,20 @@ def _provider(settings: dict[str, Any], *, offline: bool) -> tuple[Any, str, str
     if name not in credentials:
         raise ValueError(f"unsupported provider: {name}")
     key_name, base_name, default_base = credentials[name]
-    api_key = os.environ.get(key_name)
+    api_key = os.environ.get("OMNIAGENT_API_KEY") or os.environ.get(key_name)
     if not api_key:
-        raise RuntimeError(f"{key_name} is required for provider {name}")
-    base = os.environ.get(base_name, default_base).rstrip("/")
+        raise RuntimeError(f"OMNIAGENT_API_KEY or {key_name} is required for provider {name}")
     suffix = {
         "openai-chat": "/chat/completions",
         "openai-responses": "/responses",
         "anthropic": "/messages",
         "gemini": f"/models/{model}:generateContent",
     }[name]
-    if not base.endswith(suffix):
-        base += suffix
-    return HTTPProvider(base, api_key, name, model), name, model
+    endpoint = os.environ.get("OMNIAGENT_ENDPOINT")
+    if not endpoint:
+        base = os.environ.get(base_name, default_base).rstrip("/")
+        endpoint = base if base.endswith(suffix) else base + suffix
+    return HTTPProvider(endpoint, api_key, name, model), name, model
 
 
 def _portable_settings(settings: dict[str, Any], provider: str, model: str) -> dict[str, Any]:
