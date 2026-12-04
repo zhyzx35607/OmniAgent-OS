@@ -136,7 +136,7 @@ function bundleUrl() {
 }
 
 function isFileRun(run = state.run) {
-  return Boolean(run && run.execution && Array.isArray(run.inputs));
+  return Boolean(run && run.execution && Array.isArray(run.inputs) && run.inputs.length > 0);
 }
 
 function selectedComposerMode() {
