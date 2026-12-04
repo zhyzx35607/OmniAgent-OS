@@ -257,7 +257,9 @@ function renderAttachments() {
   executionChoice.hidden = count === 0;
   const localAvailable = localCsvAvailable();
   attachmentExecution.querySelector('option[value="local"]').disabled = !localAvailable;
-  if (!state.executionManuallyChosen) {
+  if (!localAvailable && attachmentExecution.value === "local") {
+    attachmentExecution.value = "agent";
+  } else if (!state.executionManuallyChosen) {
     attachmentExecution.value = localAvailable ? "local" : "agent";
   }
   executionHint.textContent = attachmentExecution.value === "local"
