@@ -18,7 +18,7 @@ from ..trace import EventLedger
 from .manager import FolderTaskManager
 
 WEB_ROOT = Path(__file__).with_name("web")
-MAX_REQUEST_BYTES = 25 * 1024 * 1024
+MAX_REQUEST_BYTES = 36 * 1024 * 1024
 
 
 class FolderTaskHandler(BaseHTTPRequestHandler):
@@ -41,7 +41,7 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         except ValueError as error:
             raise ValueError("invalid content length") from error
         if content_length < 0 or content_length > MAX_REQUEST_BYTES:
-            raise ValueError("request body exceeds 25 MiB")
+            raise ValueError("request body exceeds 36 MiB")
         return json.loads(self.rfile.read(content_length))
 
     def _task_app_store(self) -> TaskAppStore:
@@ -222,6 +222,30 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             self._json({"questions": self.manager.list_clarifications("pending")})
             return
         if path.startswith("/api/runs/"):
+            artifact_match = re.fullmatch(
+                r"/api/runs/([a-f0-9]+)/artifacts/([A-Za-z0-9_-]+)/(preview|download)",
+                path,
+            )
+            if artifact_match:
+                run_id, artifact_id, action = artifact_match.groups()
+                try:
+                    body, filename, media_type = self.manager.artifact_content(
+                        run_id, artifact_id
+                    )
+                except KeyError:
+                    self._error("run artifact not found", 404)
+                    return
+                disposition = "inline" if action == "preview" else "attachment"
+                self.send_response(200)
+                self.send_header("Content-Type", media_type)
+                self.send_header(
+                    "Content-Disposition",
+                    f"{disposition}; filename*=UTF-8''{quote(filename, safe='')}",
+                )
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             result_match = re.fullmatch(
                 r"/api/runs/([a-f0-9]+)/documents/([a-f0-9]+)/result", path
             )
@@ -400,11 +424,46 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 request = self._body()
                 if not isinstance(request, dict):
                     raise ValueError("request must be a JSON object")
-                run = self.manager.start_run(request.get("instruction"), request.get("documents"))
+                run = self.manager.start_run(
+                    request.get("instruction"),
+                    request.get("documents"),
+                    attachments=request.get("attachments"),
+                    execution=request.get("execution", "agent"),
+                )
             except (ValueError, json.JSONDecodeError) as error:
                 self._error(str(error), 400)
                 return
             self._json(run, 201)
+            return
+        if path.startswith("/api/runs/") and path.endswith("/artifacts.zip"):
+            zip_match = re.fullmatch(r"/api/runs/([a-f0-9]+)/artifacts\.zip", path)
+            if not zip_match:
+                self._error("run not found", 404)
+                return
+            try:
+                request = self._body()
+                if not isinstance(request, dict):
+                    raise ValueError("request must be a JSON object")
+                artifact_ids = request.get("artifact_ids")
+                if not isinstance(artifact_ids, list) or not all(
+                    isinstance(item, str) for item in artifact_ids
+                ):
+                    raise ValueError("artifact_ids must be a list of artifact IDs")
+                body = self.manager.artifacts_zip(zip_match.group(1), artifact_ids)
+            except KeyError:
+                self._error("run artifact not found", 404)
+                return
+            except (ValueError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header(
+                "Content-Disposition", 'attachment; filename="file-task-outputs.zip"'
+            )
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
         retry_match = re.fullmatch(
             r"/api/runs/([a-f0-9]+)/documents/([a-f0-9]+)/retry", path

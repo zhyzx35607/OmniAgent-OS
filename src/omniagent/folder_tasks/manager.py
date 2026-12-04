@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import io
 import json
 import re
@@ -17,6 +18,9 @@ from typing import Any
 
 from ..approval_inbox import ApprovalItem, ArtifactChange, Inbox, record_run_review
 from ..clarifications import ClarificationStore
+from ..file_tasks.attachments import FileAttachment, normalize_attachments
+from ..file_tasks.local_csv import GeneratedFile, combine_csv_files
+from ..file_tasks.runtime import attachment_document
 from ..policy import Decision, Policy, evaluate
 from ..trace import EventLedger
 from .runner import FolderDocument, normalize_documents, run_documents
@@ -59,9 +63,23 @@ class FolderTaskManager:
         temporary.write_text(json.dumps(state, indent=2, sort_keys=True), encoding="utf-8")
         temporary.replace(state_path)
 
-    def start_run(self, instruction: str, documents: list[dict[str, Any]]) -> dict[str, Any]:
+    def start_run(
+        self,
+        instruction: str,
+        documents: list[dict[str, Any]] | None = None,
+        attachments: list[dict[str, Any]] | None = None,
+        execution: str = "agent",
+    ) -> dict[str, Any]:
         if not isinstance(instruction, str) or not instruction.strip():
             raise ValueError("instruction must not be empty")
+        if attachments is not None:
+            if documents:
+                raise ValueError("provide folder documents or file attachments, not both")
+            if execution not in {"local", "agent"}:
+                raise ValueError("execution must be local or agent")
+            return self._start_file_run(instruction, attachments, execution)
+        if execution != "agent":
+            raise ValueError("local execution requires file attachments")
         normalized = normalize_documents(documents)
         run_id = uuid.uuid4().hex[:16]
         run_dir = self._run_dir(run_id)
@@ -72,6 +90,9 @@ class FolderTaskManager:
             "schema_version": 1,
             "run_id": run_id,
             "status": "queued",
+            "execution": "agent",
+            "inputs": [],
+            "artifacts": [],
             "documents": [
                 {
                     "id": document.document_id,
@@ -95,6 +116,46 @@ class FolderTaskManager:
         self._launch(run_id, [document.document_id for document in normalized])
         return self.get_run(run_id)
 
+    def _start_file_run(
+        self, instruction: str, values: list[dict[str, Any]], execution: str
+    ) -> dict[str, Any]:
+        attachments = normalize_attachments(values)
+        run_id = uuid.uuid4().hex[:16]
+        task_id = hashlib.sha256(f"{run_id}:file-task".encode()).hexdigest()[:16]
+        run_dir = self._run_dir(run_id)
+        inputs_dir = run_dir / "inputs"
+        inputs_dir.mkdir(parents=True)
+        (run_dir / "artifacts").mkdir()
+        (run_dir / "results").mkdir()
+        (run_dir / "instruction.txt").write_text(instruction, encoding="utf-8")
+        for attachment in attachments:
+            target = inputs_dir.joinpath(*PurePosixPath(attachment.path).parts)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(attachment.content)
+        state = {
+            "schema_version": 1,
+            "run_id": run_id,
+            "status": "queued",
+            "execution": execution,
+            "file_task": True,
+            "inputs": [item.to_dict() for item in attachments],
+            "artifacts": [],
+            "documents": [{
+                "id": task_id,
+                "document_id": task_id,
+                "path": "Attached files",
+                "status": "queued",
+                "attempts": 0,
+                "error": None,
+                "clarification_ids": [],
+            }],
+        }
+        with self._lock:
+            self._runs[run_id] = state
+            self._save(state)
+        self._launch(run_id, [task_id])
+        return self.get_run(run_id)
+
     def _launch(self, run_id: str, document_ids: list[str]) -> None:
         runnable_ids = []
         approved_rule_indexes = {}
@@ -107,7 +168,7 @@ class FolderTaskManager:
                 decision = (
                     evaluate(self.policy, tool="folder_document", capabilities=set(),
                              run_id=execution_run_id)
-                    if self.policy
+                    if self.policy and state.get("execution") != "local"
                     else None
                 )
                 approved = document.pop("approved", False)
@@ -267,8 +328,12 @@ class FolderTaskManager:
                  approved_rule_indexes: dict[str, int]) -> None:
         with self._lock:
             state = self._runs[run_id]
+            file_task = bool(state.get("file_task"))
             instruction = (self._run_dir(run_id) / "instruction.txt").read_text(encoding="utf-8")
             selected = [copy.deepcopy(self._document_record(state, item)) for item in document_ids]
+        if file_task:
+            self._execute_file_task(run_id, instruction, selected[0], approved_rule_indexes)
+            return
         sources = []
         for document in selected:
             content = (
@@ -322,6 +387,95 @@ class FolderTaskManager:
                 self._set_document(run_id, document_id, "succeeded")
             else:
                 self._set_document(run_id, document_id, "failed", result["error"])
+
+    def _execute_file_task(
+        self,
+        run_id: str,
+        instruction: str,
+        task: dict[str, Any],
+        approved_rule_indexes: dict[str, int],
+    ) -> None:
+        task_id = task["id"]
+        attempt = task["attempts"]
+        try:
+            attachments = self._read_file_attachments(run_id)
+            if self._runs[run_id]["execution"] == "local":
+                self._set_document(run_id, task_id, "running")
+                generated = combine_csv_files(attachments)
+            else:
+                source = attachment_document(attachments, identity=task_id)
+                outcome = run_documents(
+                    [source],
+                    instruction,
+                    run_id=f"{run_id}-{task_id}-{attempt}",
+                    event_store=self._run_dir(run_id) / f".events-{task_id}-{attempt}.sqlite",
+                    policy=self._approved_policy(
+                        [approved_rule_indexes[task_id]] if task_id in approved_rule_indexes else []
+                    ),
+                    ask_user=lambda question, choices, explanation: self.ask_user(
+                        run_id, task_id, question, choices, explanation
+                    ),
+                    status_callback=lambda _document_id, status, _error: (
+                        self._set_document(run_id, task_id, "running")
+                        if status == "running"
+                        else None
+                    ),
+                )
+                result = outcome["documents"][source.document_id]
+                if result["status"] != "succeeded":
+                    self._set_document(run_id, task_id, "failed", result.get("error"))
+                    return
+                generated = [
+                    GeneratedFile(
+                        "result.md",
+                        "text/markdown",
+                        result["text"].encode("utf-8"),
+                    )
+                ]
+            self._store_file_artifacts(run_id, generated)
+            self._set_document(run_id, task_id, "succeeded")
+        except Exception as error:
+            self._set_document(
+                run_id,
+                task_id,
+                "failed",
+                {"type": type(error).__name__, "message": str(error)[:500]},
+            )
+
+    def _read_file_attachments(self, run_id: str) -> list[FileAttachment]:
+        run_dir = self._run_dir(run_id)
+        with self._lock:
+            inputs = copy.deepcopy(self._runs[run_id].get("inputs", []))
+        return [
+            FileAttachment(
+                item["id"],
+                item["path"],
+                item["media_type"],
+                run_dir.joinpath("inputs", *PurePosixPath(item["path"]).parts).read_bytes(),
+            )
+            for item in inputs
+        ]
+
+    def _store_file_artifacts(self, run_id: str, generated: list[GeneratedFile]) -> None:
+        records = []
+        for item in generated:
+            artifact_id = hashlib.sha256(
+                item.path.encode("utf-8") + b"\0" + item.content
+            ).hexdigest()[:16]
+            (self._run_dir(run_id) / "artifacts" / f"{artifact_id}.blob").write_bytes(
+                item.content
+            )
+            records.append({
+                "id": artifact_id,
+                "path": item.path,
+                "media_type": item.media_type,
+                "size": len(item.content),
+                "status": "completed",
+            })
+        with self._lock:
+            state = self._runs[run_id]
+            state["artifacts"] = records
+            self._save(state)
 
     def retry_document(self, run_id: str, document_id: str) -> dict[str, Any]:
         with self._lock:
@@ -402,6 +556,9 @@ class FolderTaskManager:
             if state is None:
                 raise KeyError(run_id)
             result = copy.deepcopy(state)
+        result.setdefault("execution", "agent")
+        result.setdefault("inputs", [])
+        result.setdefault("artifacts", [])
         for document in result["documents"]:
             document["document_id"] = document["id"]
             document["clarifications"] = [
@@ -415,9 +572,17 @@ class FolderTaskManager:
             }
             document["result_url"] = (
                 f"/api/runs/{run_id}/documents/{document['id']}/result"
-                if document["status"] == "succeeded"
+                if document["status"] == "succeeded" and document.get("result_file")
                 else None
             )
+        for artifact in result["artifacts"]:
+            if artifact.get("status") == "completed":
+                artifact["preview_url"] = (
+                    f"/api/runs/{run_id}/artifacts/{artifact['id']}/preview"
+                )
+                artifact["download_url"] = (
+                    f"/api/runs/{run_id}/artifacts/{artifact['id']}/download"
+                )
         return result
 
     def result_text(self, run_id: str, document_id: str) -> tuple[str, str]:
@@ -431,6 +596,55 @@ class FolderTaskManager:
         result_file = self._run_dir(run_id) / "results" / document["result_file"]
         filename = PurePosixPath(document["path"]).name + ".result.md"
         return result_file.read_text(encoding="utf-8"), filename
+
+    def artifact_content(self, run_id: str, artifact_id: str) -> tuple[bytes, str, str]:
+        if not re.fullmatch(r"[a-f0-9]{16}", artifact_id):
+            raise KeyError("artifact not found")
+        with self._lock:
+            state = self._runs.get(run_id)
+            if state is None:
+                raise KeyError(run_id)
+            artifact = next(
+                (item.copy() for item in state.get("artifacts", []) if item["id"] == artifact_id),
+                None,
+            )
+        if artifact is None or artifact.get("status") != "completed":
+            raise KeyError("completed artifact not found")
+        content = (self._run_dir(run_id) / "artifacts" / f"{artifact_id}.blob").read_bytes()
+        return content, PurePosixPath(artifact["path"]).name, artifact["media_type"]
+
+    def artifacts_zip(self, run_id: str, artifact_ids: list[str] | None = None) -> bytes:
+        state = self.get_run(run_id)
+        available = {
+            item["id"]: item
+            for item in state.get("artifacts", [])
+            if item.get("status") == "completed"
+        }
+        if artifact_ids is not None and (
+            not isinstance(artifact_ids, list)
+            or not all(isinstance(identity, str) for identity in artifact_ids)
+        ):
+            raise ValueError("artifact_ids must be a list of artifact IDs")
+        selected_ids = (
+            list(available) if artifact_ids is None else list(dict.fromkeys(artifact_ids))
+        )
+        if not selected_ids:
+            raise ValueError("select at least one completed artifact")
+        if any(
+            not isinstance(identity, str) or identity not in available
+            for identity in selected_ids
+        ):
+            raise KeyError("one or more selected artifacts are not available for this run")
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for identity in selected_ids:
+                artifact = available[identity]
+                content, _, _ = self.artifact_content(run_id, identity)
+                path = PurePosixPath(artifact["path"])
+                if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
+                    raise ValueError("artifact path is invalid")
+                archive.writestr(path.as_posix(), content)
+        return buffer.getvalue()
 
     def reusable_source(self, run_id: str, document_id: str) -> dict[str, str]:
         """Return the request inputs for a successful document run."""
@@ -454,6 +668,8 @@ class FolderTaskManager:
 
     def results_zip(self, run_id: str) -> bytes:
         state = self.get_run(run_id)
+        if state.get("file_task"):
+            return self.artifacts_zip(run_id)
         buffer = io.BytesIO()
         manifest = []
         with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
