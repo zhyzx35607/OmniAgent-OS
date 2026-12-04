@@ -26,15 +26,29 @@ def main(argv: list[str] | None = None) -> int:
         preferred = args.prefer
         if preferred in {"left", "right"}:
             preferred = comparison[preferred]["run_id"]
-        if args.notes is not None or preferred is not None:
-            comparison = store.update(
-                comparison["id"], notes=args.notes, preferred_run_id=preferred
-            )
+        updates = {}
+        if args.notes is not None:
+            updates["notes"] = args.notes
+        if preferred is not None:
+            updates["preferred_run_id"] = preferred
+        if updates:
+            comparison = store.update(comparison["id"], **updates)
         if args.html:
             destination = Path(args.html)
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_text(render_html(comparison), encoding="utf-8")
-        print(json.dumps(comparison, ensure_ascii=False, indent=2, sort_keys=True))
+        output = {
+            "comparison_id": comparison["id"],
+            "left_run_id": comparison["left"]["run_id"],
+            "right_run_id": comparison["right"]["run_id"],
+            "preferred_run_id": comparison["preferred_run_id"],
+            "notes": comparison["notes"],
+            "artifacts": [
+                {"path": item["path"], "status": item["status"], "kind": item["kind"]}
+                for item in comparison["artifacts"]
+            ],
+        }
+        print(json.dumps(output, ensure_ascii=False, indent=2, sort_keys=True))
         if args.html:
             print(f"HTML summary: {Path(args.html).resolve()}")
     except (OSError, ValueError, KeyError) as error:

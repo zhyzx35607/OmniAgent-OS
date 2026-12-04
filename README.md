@@ -52,6 +52,23 @@ Runs use the configured provider (`OMNIAGENT_PROVIDER`, default `openai-chat`) a
 `OPENAI_MODEL` or `OMNIAGENT_MODEL` (default `gpt-4o-mini`); `--provider` and `--model` can override
 those choices for one run. Use `--offline` to explicitly select the deterministic mock.
 
+## Compare completed runs
+
+The folder-task workspace saves completed runs and their files. Start it with
+`omniagent folder-tasks web`, then choose two runs in **Compare runs** to review their instructions,
+outcomes, metrics, text diffs, and image previews. Notes and a preferred run are saved with the
+comparison. Download either run's finished files from the comparison.
+
+The CLI saves the same comparison and can export a self-contained HTML summary.
+
+```sh
+omniagent compare RUN_A RUN_B --data-dir .folder_tasks \
+  --html comparison.html --prefer RUN_B --notes "Keep the clearer draft."
+```
+
+Two small agent-run tasks and their complete commands are in
+[`examples/result_compare/README.md`](examples/result_compare/README.md).
+
 ## Reusable task apps
 
 Create a small form from a completed run by replacing the parts of its original request that should

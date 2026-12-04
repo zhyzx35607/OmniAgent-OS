@@ -157,7 +157,10 @@ class ComparisonStore:
                 continue
             summaries.append(text)
         if state.get("file_task"):
-            summaries.extend(item["text"] for item in artifacts if item.get("text") is not None)
+            text_artifacts = [item for item in artifacts if item.get("text") is not None]
+            if len(text_artifacts) > 1:
+                text_artifacts = [item for item in text_artifacts if item["path"] != "result.md"]
+            summaries.extend(item["text"] for item in text_artifacts)
         return {
             "run_id": run_id,
             "status": state.get("status", "unknown"),
@@ -225,6 +228,8 @@ class ComparisonStore:
                     document=False,
                 )
             )
+        if state.get("file_task"):
+            return records
         for document in state.get("documents", []):
             if document.get("status") != "succeeded":
                 continue

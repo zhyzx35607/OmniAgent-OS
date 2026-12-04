@@ -117,4 +117,22 @@ def test_omniagent_compare_cli_writes_portable_html_for_saved_runs(tmp_path, mon
     comparison = json.loads(result.stdout.split("\nHTML summary:", 1)[0])
     assert comparison["preferred_run_id"] == right_id
     assert comparison["notes"] == "Good structure"
+    assert "left" not in comparison
+    assert {item["path"] for item in comparison["artifacts"]} == {
+        "results/brief.txt.result.md"
+    }
     assert "Write a warm brief" in output.read_text(encoding="utf-8")
+
+    selection = subprocess.run(
+        [
+            sys.executable, "-m", "omniagent.cli", "compare", left_id, right_id,
+            "--data-dir", str(tmp_path / "workspace"), "--prefer", "left",
+        ],
+        cwd=root,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert selection.returncode == 0, selection.stderr
+    assert json.loads(selection.stdout)["preferred_run_id"] == left_id
