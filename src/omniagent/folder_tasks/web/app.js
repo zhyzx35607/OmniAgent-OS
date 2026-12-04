@@ -1,9 +1,21 @@
 const folderInput = document.querySelector("#folder-input");
+const attachmentInput = document.querySelector("#attachment-input");
 const fileSummary = document.querySelector("#file-summary");
 const selectedFilesList = document.querySelector("#selected-files");
+const attachmentSummary = document.querySelector("#attachment-summary");
+const attachedFilesList = document.querySelector("#attached-files");
+const executionChoice = document.querySelector("#execution-choice");
+const attachmentExecution = document.querySelector("#attachment-execution");
+const executionHint = document.querySelector("#execution-hint");
+const uploadProgress = document.querySelector("#upload-progress");
+const uploadBar = document.querySelector("#upload-bar");
+const uploadLabel = document.querySelector("#upload-label");
+const uploadPercent = document.querySelector("#upload-percent");
 const instructionInput = document.querySelector("#instruction");
 const characterCount = document.querySelector("#character-count");
 const runButton = document.querySelector("#run-button");
+const instructionHint = document.querySelector("#instruction-hint");
+const runNoteCopy = document.querySelector("#run-note-copy");
 const formMessage = document.querySelector("#form-message");
 const runSection = document.querySelector("#run-section");
 const runState = document.querySelector("#run-state");
@@ -14,6 +26,15 @@ const bundleLink = document.querySelector("#bundle-link");
 const sourceList = document.querySelector("#source-list");
 const sourceCount = document.querySelector("#source-count");
 const documentDetail = document.querySelector("#document-detail");
+const resultsLayout = document.querySelector(".results-layout");
+const fileRunPanel = document.querySelector("#file-run-panel");
+const inputFileCount = document.querySelector("#input-file-count");
+const inputFileList = document.querySelector("#input-file-list");
+const artifactCount = document.querySelector("#artifact-count");
+const artifactList = document.querySelector("#generated-artifact-list");
+const artifactEmpty = document.querySelector("#artifact-empty");
+const downloadSelectedButton = document.querySelector("#download-selected");
+const executionBadge = document.querySelector("#execution-badge");
 const taskAppLibrary = document.querySelector("#task-app-library");
 const taskAppEmpty = document.querySelector("#task-app-empty");
 const taskAppEditor = document.querySelector("#task-app-editor");
@@ -30,12 +51,19 @@ const taskAppHistoryEmpty = document.querySelector("#task-app-history-empty");
 
 const state = {
   files: [],
+  attachments: [],
+  executionManuallyChosen: false,
   run: null,
   selectedDocumentId: null,
   submitting: false,
   retrying: new Set(),
   previewCache: new Map(),
   previewLoading: new Set(),
+  artifactPreviewCache: new Map(),
+  artifactPreviewLoading: new Set(),
+  selectedArtifactIds: new Set(),
+  outputSelectionRun: null,
+  downloadingArtifacts: false,
   pollTimer: null,
   taskApps: [],
   taskApp: null,
@@ -89,6 +117,8 @@ function normalizeRun(payload) {
     ...run,
     run_id: String(run.run_id ?? run.id ?? ""),
     documents: documentRows(run),
+    inputs: Array.isArray(run.inputs) ? run.inputs : [],
+    artifacts: Array.isArray(run.artifacts) ? run.artifacts : [],
   };
 }
 
@@ -103,6 +133,23 @@ function resultUrl(document) {
 
 function bundleUrl() {
   return `/api/runs/${encodeURIComponent(state.run.run_id)}/results.zip`;
+}
+
+function isFileRun(run = state.run) {
+  return Boolean(run && run.execution && Array.isArray(run.inputs));
+}
+
+function selectedComposerMode() {
+  if (state.attachments.length) return "attachments";
+  if (state.files.length) return "folder";
+  return null;
+}
+
+function setUploadProgress(value, label) {
+  const progress = Math.max(0, Math.min(100, Math.round(value)));
+  uploadBar.value = progress;
+  uploadPercent.textContent = `${progress}%`;
+  uploadLabel.textContent = label;
 }
 
 async function apiRequest(url, options = {}) {
@@ -128,8 +175,11 @@ function setMessage(message, kind = "error") {
 function updateSubmitButton() {
   const runBusy = state.run && state.run.documents.some((document) =>
     activeStatuses.has(document.status) || approvalStatuses.has(document.status) || answerStatuses.has(document.status));
-  runButton.disabled = state.submitting || runBusy || state.files.length === 0 || !instructionInput.value.trim();
-  runButton.querySelector("span:first-child").textContent = state.submitting ? "Starting…" : "Run on folder";
+  const mode = selectedComposerMode();
+  runButton.disabled = state.submitting || runBusy || !mode || !instructionInput.value.trim();
+  runButton.querySelector("span:first-child").textContent = state.submitting
+    ? state.attachments.length ? "Uploading…" : "Starting…"
+    : mode === "attachments" ? "Run attached task" : "Run on folder";
 }
 
 function renderSelectedFiles() {
@@ -153,8 +203,81 @@ function renderSelectedFiles() {
   updateSubmitButton();
 }
 
+function localCsvAvailable() {
+  return state.attachments.length === 2 && state.attachments.every((item) => /\.csv$/i.test(item.path));
+}
+
+function renderAttachments() {
+  const count = state.attachments.length;
+  attachmentSummary.textContent = count
+    ? `${count} ${count === 1 ? "file" : "files"} attached. The task receives these files together.`
+    : "Attach one or more files to give a task its own inputs.";
+  attachedFilesList.replaceChildren();
+  attachedFilesList.hidden = count === 0;
+  for (const attachment of state.attachments) {
+    const item = document.createElement("li");
+    item.className = "attached-file-row";
+
+    const details = document.createElement("details");
+    details.className = "attached-file-preview";
+    const summary = document.createElement("summary");
+    const name = document.createElement("strong");
+    name.textContent = attachment.path;
+    name.title = attachment.path;
+    const meta = document.createElement("span");
+    meta.textContent = `${formatBytes(attachment.file.size)} · ${attachment.file.type || "file"}`;
+    summary.append(name, meta);
+    const preview = document.createElement("pre");
+    preview.className = "preview-content";
+    preview.textContent = attachment.preview || "Text preview is unavailable for this file type.";
+    details.append(summary, preview);
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "remove-file-button";
+    remove.textContent = "Remove";
+    remove.setAttribute("aria-label", `Remove ${attachment.path}`);
+    remove.addEventListener("click", () => {
+      state.attachments = state.attachments.filter((candidate) => candidate.path !== attachment.path);
+      if (!state.executionManuallyChosen) {
+        attachmentExecution.value = localCsvAvailable() ? "local" : "agent";
+      }
+      renderAttachments();
+    });
+
+    item.append(details, remove);
+    attachedFilesList.append(item);
+  }
+
+  executionChoice.hidden = count === 0;
+  const localAvailable = localCsvAvailable();
+  attachmentExecution.querySelector('option[value="local"]').disabled = !localAvailable;
+  if (!state.executionManuallyChosen) {
+    attachmentExecution.value = localAvailable ? "local" : "agent";
+  }
+  executionHint.textContent = attachmentExecution.value === "local"
+    ? "Runs in this workspace without a model call. Select exactly two CSV files to merge their rows and produce a summary."
+    : "Sends the selected files and instruction to the configured model through the existing approval policy.";
+
+  if (count) {
+    instructionHint.textContent = "The agent receives all attached files together with this instruction.";
+    runNoteCopy.textContent = "Attached files stay separate from the generated outputs.";
+  } else {
+    instructionHint.textContent = "The same instruction is applied to every selected document.";
+    runNoteCopy.textContent = "Each source gets its own result file.";
+  }
+  updateSubmitButton();
+}
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 function renderRun() {
   if (!state.run) return;
+  const fileRun = isFileRun();
   const documents = state.run.documents;
   const successes = documents.filter((document) => document.status === "succeeded").length;
   const failures = documents.filter((document) => document.status === "failed").length;
@@ -183,15 +306,168 @@ function renderRun() {
     runSummary.textContent = `${successes} complete · ${working} processing · ${answers} need${answers === 1 ? "s" : ""} your answer · ${approvals} awaiting approval · ${failures} need attention`;
   } else if (failures) {
     runSummary.textContent = `${successes} results ready · ${failures} unsuccessful ${failures === 1 ? "document" : "documents"} can be retried individually.`;
+  } else if (fileRun) {
+    runSummary.textContent = `${state.run.inputs.length} input ${state.run.inputs.length === 1 ? "file was" : "files were"} processed. ${state.run.artifacts.length} ${state.run.artifacts.length === 1 ? "output is" : "outputs are"} ready to preview or download.`;
   } else {
     runSummary.textContent = `All ${total} ${total === 1 ? "document is" : "documents are"} complete. Open a source to review and download its result.`;
   }
 
   bundleLink.href = bundleUrl();
-  bundleLink.hidden = successes === 0;
-  renderSourceList();
-  renderDocumentDetail();
+  bundleLink.hidden = fileRun || successes === 0;
+  executionBadge.hidden = !fileRun;
+  executionBadge.textContent = state.run.execution === "local"
+    ? "Local execution · no model call"
+    : "Model-backed agent · approval policy applies";
+  fileRunPanel.hidden = !fileRun;
+  resultsLayout.hidden = fileRun;
+  if (fileRun) {
+    renderFileRun();
+  } else {
+    renderSourceList();
+    renderDocumentDetail();
+  }
   updateSubmitButton();
+}
+
+function renderFileRun() {
+  const inputs = state.run.inputs;
+  const artifacts = state.run.artifacts;
+  inputFileCount.textContent = String(inputs.length);
+  artifactCount.textContent = String(artifacts.length);
+  inputFileList.replaceChildren();
+  artifactList.replaceChildren();
+  artifactEmpty.hidden = artifacts.length > 0;
+
+  for (const input of inputs) {
+    const card = document.createElement("article");
+    card.className = "file-run-item input-file-item";
+    const heading = document.createElement("div");
+    heading.className = "file-run-item-heading";
+    const name = document.createElement("strong");
+    name.textContent = input.path;
+    name.title = input.path;
+    const size = document.createElement("span");
+    size.textContent = formatBytes(Number(input.size || 0));
+    heading.append(name, size);
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "Preview input";
+    const preview = document.createElement("pre");
+    preview.className = "preview-content";
+    preview.textContent = textForPreview(input.preview) || "Text preview is unavailable for this file type.";
+    details.append(summary, preview);
+    card.append(heading, details);
+    inputFileList.append(card);
+  }
+
+  if (artifacts.length && state.outputSelectionRun !== state.run.run_id) {
+    state.selectedArtifactIds = new Set(artifacts.map((artifact) => String(artifact.id)));
+    state.outputSelectionRun = state.run.run_id;
+  }
+
+  for (const artifact of artifacts) {
+    const artifactId = String(artifact.id);
+    const card = document.createElement("article");
+    card.className = "file-run-item artifact-item";
+    const heading = document.createElement("div");
+    heading.className = "artifact-item-heading";
+    const label = document.createElement("label");
+    label.className = "artifact-select";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = state.selectedArtifactIds.has(artifactId);
+    checkbox.setAttribute("aria-label", `Include ${artifact.path} in ZIP`);
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) state.selectedArtifactIds.add(artifactId);
+      else state.selectedArtifactIds.delete(artifactId);
+      updateArtifactDownloadButton();
+    });
+    const name = document.createElement("strong");
+    name.textContent = artifact.path;
+    name.title = artifact.path;
+    label.append(checkbox, name);
+    const size = document.createElement("span");
+    size.textContent = formatBytes(Number(artifact.size || 0));
+    heading.append(label, size);
+
+    const actions = document.createElement("div");
+    actions.className = "artifact-actions";
+    const download = document.createElement("a");
+    download.className = "download-link";
+    download.href = artifact.download_url || artifact.preview_url || "#";
+    download.setAttribute("download", "");
+    download.textContent = "Download file";
+    actions.append(download);
+
+    const preview = document.createElement("pre");
+    preview.className = "preview-content artifact-preview";
+    const cached = state.artifactPreviewCache.get(artifactId);
+    const embedded = textForPreview(artifact.preview);
+    preview.textContent = cached ?? embedded ?? "";
+    if (cached === undefined && !embedded && artifact.preview_url && !state.artifactPreviewLoading.has(artifactId)) {
+      preview.textContent = "Loading preview…";
+      preview.classList.add("preview-placeholder");
+      void loadArtifactPreview(artifact);
+    }
+    card.append(heading, actions, preview);
+    artifactList.append(card);
+  }
+  updateArtifactDownloadButton();
+}
+
+function updateArtifactDownloadButton() {
+  const available = new Set(state.run?.artifacts.map((artifact) => String(artifact.id)) || []);
+  const selected = [...state.selectedArtifactIds].filter((id) => available.has(id));
+  downloadSelectedButton.disabled = selected.length === 0 || Boolean(state.downloadingArtifacts);
+  downloadSelectedButton.textContent = state.downloadingArtifacts
+    ? "Preparing ZIP…"
+    : `Download selected ZIP${selected.length ? ` · ${selected.length}` : ""}`;
+}
+
+async function loadArtifactPreview(artifact) {
+  const artifactId = String(artifact.id);
+  state.artifactPreviewLoading.add(artifactId);
+  try {
+    const response = await fetch(artifact.preview_url, { headers: { Accept: "text/plain, application/json" } });
+    if (!response.ok) throw new Error(`Could not load preview (${response.status})`);
+    const contentType = response.headers.get("content-type") || "";
+    const content = contentType.includes("application/json")
+      ? textForPreview(await response.json())
+      : await response.text();
+    state.artifactPreviewCache.set(artifactId, content);
+  } catch (error) {
+    state.artifactPreviewCache.set(artifactId, `Preview unavailable. Download the file to open it.\n\n${error.message}`);
+  } finally {
+    state.artifactPreviewLoading.delete(artifactId);
+    renderFileRun();
+  }
+}
+
+async function downloadSelectedArtifacts() {
+  const available = new Set(state.run?.artifacts.map((artifact) => String(artifact.id)) || []);
+  const artifactIds = [...state.selectedArtifactIds].filter((id) => available.has(id));
+  if (!artifactIds.length || state.downloadingArtifacts) return;
+  state.downloadingArtifacts = true;
+  updateArtifactDownloadButton();
+  try {
+    const response = await fetch(`/api/runs/${encodeURIComponent(state.run.run_id)}/artifacts.zip`, {
+      method: "POST",
+      headers: { Accept: "application/zip", "Content-Type": "application/json" },
+      body: JSON.stringify({ artifact_ids: artifactIds }),
+    });
+    if (!response.ok) throw new Error((await response.text()).trim() || `Request failed (${response.status})`);
+    const objectUrl = URL.createObjectURL(await response.blob());
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = "task-artifacts.zip";
+    link.click();
+    URL.revokeObjectURL(objectUrl);
+  } catch (error) {
+    setMessage(`Could not download the selected outputs. ${error.message}`);
+  } finally {
+    state.downloadingArtifacts = false;
+    updateArtifactDownloadButton();
+  }
 }
 
 function renderSourceList() {
@@ -432,8 +708,10 @@ async function loadPreview(item) {
 }
 
 function isRunActive() {
-  return state.run?.documents.some((document) =>
-    activeStatuses.has(document.status) || approvalStatuses.has(document.status) || answerStatuses.has(document.status)) ?? false;
+  if (!state.run) return false;
+  return state.run.documents.some((document) =>
+    activeStatuses.has(document.status) || approvalStatuses.has(document.status) || answerStatuses.has(document.status))
+    || ["queued", "running", "awaiting_approval", "awaiting_answer"].includes(state.run.status);
 }
 
 function schedulePoll(delay = 1200) {
@@ -510,30 +788,110 @@ async function startRun() {
   updateSubmitButton();
   setMessage("");
   runSection.hidden = false;
-  runSummary.textContent = "Reading documents and starting the run…";
+  runSummary.textContent = state.attachments.length
+    ? "Preparing attached files…"
+    : "Reading documents and starting the run…";
   try {
-    const payload = await apiRequest("/api/runs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        instruction: instructionInput.value.trim(),
-        documents: state.files.map(({ path, content }) => ({ path, content })),
-      }),
-    });
+    const payload = state.attachments.length
+      ? await startAttachmentRun()
+      : await apiRequest("/api/runs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          instruction: instructionInput.value.trim(),
+          documents: state.files.map(({ path, content }) => ({ path, content })),
+        }),
+      });
     state.run = normalizeRun(payload);
     if (!state.run.run_id) throw new Error("The server did not return a run identifier.");
-    if (!state.run.documents.length) throw new Error("The server did not return document statuses.");
-    state.selectedDocumentId = state.run.documents[0].id;
+    if (!state.run.documents.length && !isFileRun(state.run)) {
+      throw new Error("The server did not return document statuses.");
+    }
+    state.selectedDocumentId = state.run.documents[0]?.id || null;
     state.previewCache.clear();
+    state.artifactPreviewCache.clear();
+    state.selectedArtifactIds.clear();
+    state.outputSelectionRun = null;
     renderRun();
     schedulePoll(350);
   } catch (error) {
     runSection.hidden = true;
-    setMessage(`Could not start the folder task. ${error.message}`);
+    setMessage(`Could not start the task. ${error.message}`);
   } finally {
     state.submitting = false;
+    uploadProgress.hidden = true;
     updateSubmitButton();
   }
+}
+
+async function startAttachmentRun() {
+  uploadProgress.hidden = false;
+  const attachments = [];
+  for (let index = 0; index < state.attachments.length; index += 1) {
+    const selected = state.attachments[index];
+    setUploadProgress(index / state.attachments.length * 20, `Preparing ${selected.path}…`);
+    const contentBase64 = await readFileAsBase64(selected.file, (fraction) => {
+      setUploadProgress((index + fraction) / state.attachments.length * 20, `Preparing ${selected.path}…`);
+    });
+    attachments.push({
+      path: selected.path,
+      content_base64: contentBase64,
+      media_type: selected.file.type || "application/octet-stream",
+    });
+  }
+  setUploadProgress(20, "Uploading files…");
+  return postRunWithProgress({
+    instruction: instructionInput.value.trim(),
+    attachments,
+    execution: attachmentExecution.value,
+  });
+}
+
+function readFileAsBase64(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener("progress", (event) => {
+      if (event.lengthComputable && event.total) onProgress(event.loaded / event.total);
+    });
+    reader.addEventListener("load", () => {
+      const dataUrl = String(reader.result || "");
+      const separator = dataUrl.indexOf(",");
+      if (separator < 0) reject(new Error(`Could not encode ${file.name}.`));
+      else resolve(dataUrl.slice(separator + 1));
+    });
+    reader.addEventListener("error", () => reject(reader.error || new Error(`Could not read ${file.name}.`)));
+    reader.readAsDataURL(file);
+  });
+}
+
+function postRunWithProgress(payload) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", "/api/runs");
+    request.setRequestHeader("Accept", "application/json");
+    request.setRequestHeader("Content-Type", "application/json");
+    request.upload.addEventListener("progress", (event) => {
+      if (!event.lengthComputable || !event.total) return;
+      setUploadProgress(20 + event.loaded / event.total * 80, "Uploading files…");
+    });
+    request.addEventListener("load", () => {
+      let response = {};
+      try {
+        response = JSON.parse(request.responseText || "{}");
+      } catch {
+        reject(new Error(`The server returned an invalid response (${request.status}).`));
+        return;
+      }
+      if (request.status < 200 || request.status >= 300) {
+        reject(new Error(response.error || `Request failed (${request.status}).`));
+        return;
+      }
+      setUploadProgress(100, "Files uploaded. Task started.");
+      resolve(response);
+    });
+    request.addEventListener("error", () => reject(new Error("The upload connection failed.")));
+    request.send(JSON.stringify(payload));
+  });
 }
 
 function showTaskAppMessage(message, kind = "error") {
@@ -810,6 +1168,9 @@ folderInput.addEventListener("change", async () => {
   const selected = Array.from(folderInput.files || []);
   const supported = selected.filter((file) => /\.(md|markdown|txt|text)$/i.test(file.name));
   try {
+    state.attachments = [];
+    attachmentInput.value = "";
+    renderAttachments();
     state.files = await Promise.all(supported.map(async (file) => ({
       path: file.webkitRelativePath || file.name,
       content: await file.text(),
@@ -824,11 +1185,56 @@ folderInput.addEventListener("change", async () => {
   }
 });
 
+attachmentInput.addEventListener("change", async () => {
+  const selected = Array.from(attachmentInput.files || []);
+  if (!selected.length) return;
+  state.files = [];
+  folderInput.value = "";
+  renderSelectedFiles();
+  state.executionManuallyChosen = false;
+  try {
+    state.attachments = await Promise.all(selected.map(async (file) => {
+      const textPreview = isTextAttachment(file)
+        ? await file.slice(0, 16_000).text()
+        : "";
+      return {
+        path: file.name,
+        file,
+        preview: file.size > 16_000 ? `${textPreview}\n\nPreview truncated.` : textPreview,
+      };
+    }));
+    state.attachments.sort((left, right) => left.path.localeCompare(right.path));
+    renderAttachments();
+    setMessage("");
+  } catch (error) {
+    state.attachments = [];
+    renderAttachments();
+    setMessage(`Could not read the selected files. ${error.message}`);
+  } finally {
+    attachmentInput.value = "";
+  }
+});
+
+function isTextAttachment(file) {
+  return file.type.startsWith("text/")
+    || /\.(csv|tsv|txt|text|md|markdown|json|xml|ya?ml|html|log)$/i.test(file.name);
+}
+
+attachmentExecution.addEventListener("change", () => {
+  state.executionManuallyChosen = true;
+  executionHint.textContent = attachmentExecution.value === "local"
+    ? "Runs in this workspace without a model call. Select exactly two CSV files to merge their rows and produce a summary."
+    : "Sends the selected files and instruction to the configured model through the existing approval policy.";
+});
+
+downloadSelectedButton.addEventListener("click", downloadSelectedArtifacts);
+
 instructionInput.addEventListener("input", () => {
   characterCount.textContent = instructionInput.value.length.toLocaleString();
   updateSubmitButton();
 });
 runButton.addEventListener("click", startRun);
+renderAttachments();
 
 async function restoreRunFromQuery() {
   const query = new URLSearchParams(window.location.search);

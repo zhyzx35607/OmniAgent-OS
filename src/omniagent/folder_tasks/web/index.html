@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light" />
-    <title>Folder tasks · OmniAgent</title>
+    <title>File tasks · OmniAgent</title>
     <link rel="stylesheet" href="/folder-tasks/assets/styles.css" />
     <script src="/folder-tasks/assets/clarifications.js" defer></script>
     <script src="/folder-tasks/assets/app.js" defer></script>
@@ -17,7 +17,7 @@
       </a>
       <nav aria-label="Main navigation">
         <a class="nav-link" href="/">Home</a>
-        <a class="nav-link active" href="/folder-tasks" aria-current="page">Folder tasks</a>
+        <a class="nav-link active" href="/folder-tasks" aria-current="page">File tasks</a>
       </nav>
       <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> Local workspace</span>
     </header>
@@ -26,8 +26,8 @@
       <div class="page-heading">
         <div>
           <p class="eyebrow">DOCUMENT WORKSPACE</p>
-          <h1>Folder tasks</h1>
-          <p class="heading-copy">Apply one instruction across your notes and get a separate result for every file.</p>
+          <h1>File tasks</h1>
+          <p class="heading-copy">Attach files to a task or apply one instruction across a folder.</p>
         </div>
         <div class="step-indicator" aria-label="Choose documents, write instruction, review results">
           <span class="step-number">01</span>
@@ -39,7 +39,7 @@
         <div class="section-title-row">
           <div>
             <p class="eyebrow">NEW RUN</p>
-            <h2 id="composer-title">Start with a folder</h2>
+            <h2 id="composer-title">Start a task</h2>
           </div>
           <span class="quiet-label"><span class="small-lock" aria-hidden="true">●</span> Files stay in this workspace</span>
         </div>
@@ -60,20 +60,43 @@
             </label>
             <p id="file-summary" class="field-hint">Select a folder to see its supported documents.</p>
             <ul id="selected-files" class="selected-files" aria-label="Selected source documents" hidden></ul>
+            <div class="attachment-picker">
+              <label class="attach-button" for="attachment-input">
+                <span aria-hidden="true">＋</span> Attach Files
+                <input id="attachment-input" type="file" multiple />
+              </label>
+              <span id="attachment-summary" class="field-hint">Attach one or more files to give a task its own inputs.</span>
+            </div>
+            <ul id="attached-files" class="attached-files" aria-label="Attached task files" hidden></ul>
+            <div id="execution-choice" class="execution-choice" hidden>
+              <label class="field-label" for="attachment-execution">How should this task run?</label>
+              <select id="attachment-execution" class="execution-select">
+                <option value="local">Local CSV merge · no model call</option>
+                <option value="agent">Model-backed agent · approval policy applies</option>
+              </select>
+              <p id="execution-hint" class="field-hint"></p>
+            </div>
+            <div id="upload-progress" class="upload-progress" hidden>
+              <div class="upload-progress-heading">
+                <span id="upload-label">Preparing files…</span>
+                <span id="upload-percent">0%</span>
+              </div>
+              <progress id="upload-bar" max="100" value="0" aria-label="File upload progress"></progress>
+            </div>
           </div>
 
           <div class="instruction-column">
             <label class="field-label" for="instruction">Instruction</label>
             <textarea id="instruction" rows="5" placeholder="For each meeting note, extract decisions, owners, and due dates. Keep the original meaning and use concise bullets."></textarea>
             <div class="instruction-footer">
-              <p class="field-hint">The same instruction is applied to every selected document.</p>
+              <p id="instruction-hint" class="field-hint">The same instruction is applied to every selected document.</p>
               <span id="character-count" class="character-count">0</span>
             </div>
           </div>
         </div>
 
         <div class="composer-footer">
-          <p class="run-note"><span class="note-icon" aria-hidden="true">↳</span> Each source gets its own result file.</p>
+          <p class="run-note"><span class="note-icon" aria-hidden="true">↳</span><span id="run-note-copy">Each source gets its own result file.</span></p>
           <button id="run-button" class="primary-button" type="button" disabled>
             <span>Run on folder</span><span class="button-arrow" aria-hidden="true">↗</span>
           </button>
@@ -92,6 +115,7 @@
               <span id="run-state" class="run-state"><span class="state-dot" aria-hidden="true"></span><span>Preparing</span></span>
             </div>
             <p id="run-summary" class="run-summary">Your documents will appear here as they finish.</p>
+            <p id="execution-badge" class="execution-badge" hidden></p>
             <div class="progress-line">
               <progress id="run-progress" max="1" value="0" aria-label="Document run progress"></progress>
               <span id="progress-label" class="progress-label">0 of 0</span>
@@ -101,6 +125,29 @@
             <span class="zip-icon" aria-hidden="true">ZIP</span>
             Download all
           </a>
+        </div>
+
+        <div id="file-run-panel" class="file-run-layout" hidden>
+          <section class="file-run-panel card" aria-labelledby="input-files-title">
+            <div class="panel-heading">
+              <div>
+                <p class="eyebrow">INPUT FILES</p>
+                <h2 id="input-files-title">Attached files <span id="input-file-count" class="count-pill">0</span></h2>
+              </div>
+            </div>
+            <div id="input-file-list" class="file-run-list"></div>
+          </section>
+          <section class="file-run-panel card" aria-labelledby="generated-artifacts-title">
+            <div class="panel-heading artifacts-heading">
+              <div>
+                <p class="eyebrow">FINISHED WORK</p>
+                <h2 id="generated-artifacts-title">Generated artifacts <span id="artifact-count" class="count-pill">0</span></h2>
+              </div>
+              <button id="download-selected" class="text-button primary" type="button" disabled>Download selected ZIP</button>
+            </div>
+            <div id="generated-artifact-list" class="file-run-list"></div>
+            <p id="artifact-empty" class="file-run-empty">Generated files will appear here when the task completes.</p>
+          </section>
         </div>
 
         <div class="results-layout">
@@ -175,7 +222,7 @@
 
     <footer class="page-footer">
       <span>OMNIAGENT</span>
-      <span>One instruction, one deliverable per source</span>
+      <span>Inputs in. Finished work out.</span>
     </footer>
   </body>
 </html>
