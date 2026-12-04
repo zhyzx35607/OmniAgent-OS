@@ -28,6 +28,11 @@ const sourceCount = document.querySelector("#source-count");
 const documentDetail = document.querySelector("#document-detail");
 const resultsLayout = document.querySelector(".results-layout");
 const fileRunPanel = document.querySelector("#file-run-panel");
+const fileTaskStatus = document.querySelector("#file-task-status");
+const fileTaskStatusLabel = document.querySelector("#file-task-status-label");
+const fileTaskStatusMessage = document.querySelector("#file-task-status-message");
+const fileTaskStatusActions = document.querySelector("#file-task-status-actions");
+const fileTaskClarifications = document.querySelector("#file-task-clarifications");
 const inputFileCount = document.querySelector("#input-file-count");
 const inputFileList = document.querySelector("#input-file-list");
 const artifactCount = document.querySelector("#artifact-count");
@@ -330,6 +335,7 @@ function renderRun() {
 }
 
 function renderFileRun() {
+  renderFileTaskStatus();
   const inputs = state.run.inputs;
   const artifacts = state.run.artifacts;
   inputFileCount.textContent = String(inputs.length);
@@ -413,6 +419,74 @@ function renderFileRun() {
     artifactList.append(card);
   }
   updateArtifactDownloadButton();
+}
+
+function renderFileTaskStatus() {
+  const task = state.run.documents[0];
+  fileTaskStatus.hidden = !task;
+  if (!task) return;
+
+  const status = task.status;
+  fileTaskStatusLabel.textContent = status === "succeeded" ? "Task complete"
+    : status === "awaiting_approval" ? "Approval required"
+      : answerStatuses.has(status) ? "Your answer is needed"
+        : status === "failed" ? "Task needs attention"
+          : status === "running" ? "Task in progress" : "Task queued";
+  fileTaskStatusMessage.textContent = status === "awaiting_approval"
+    ? task.approval_reason || "Review before the configured provider receives these files."
+    : answerStatuses.has(status)
+      ? "The task is paused until you answer the question below."
+      : status === "failed"
+        ? task.error?.message || textForPreview(task.error) || "The task failed."
+        : status === "succeeded"
+          ? "The finished files are available in Generated artifacts."
+          : "The attached files are being processed together.";
+
+  fileTaskStatusActions.replaceChildren();
+  if (status === "awaiting_approval") {
+    const approve = document.createElement("button");
+    approve.type = "button";
+    approve.className = "text-button primary";
+    approve.textContent = state.retrying.has(task.id) ? "Approving…" : "Approve and process";
+    approve.disabled = state.retrying.has(task.id);
+    approve.addEventListener("click", () => decideApproval(task, "approve"));
+    const reject = document.createElement("button");
+    reject.type = "button";
+    reject.className = "text-button";
+    reject.textContent = "Reject";
+    reject.disabled = state.retrying.has(task.id);
+    reject.addEventListener("click", () => decideApproval(task, "reject"));
+    fileTaskStatusActions.append(approve, reject);
+  } else if (status === "failed" && task.retryable !== false) {
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "text-button primary";
+    retry.textContent = state.retrying.has(task.id) ? "Retrying…" : "Retry task";
+    retry.disabled = state.retrying.has(task.id);
+    retry.addEventListener("click", () => retryDocument(task));
+    fileTaskStatusActions.append(retry);
+  }
+  fileTaskStatusActions.hidden = fileTaskStatusActions.childElementCount === 0;
+
+  const clarifications = Array.isArray(task.clarifications) ? task.clarifications : [];
+  fileTaskClarifications.replaceChildren();
+  fileTaskClarifications.hidden = clarifications.length === 0;
+  for (const question of clarifications) {
+    const context = {
+      ...question,
+      run_id: question.run_id ?? state.run.run_id,
+      document_id: question.document_id ?? task.id,
+      document_path: question.document_path ?? task.path,
+    };
+    fileTaskClarifications.append(window.OmniClarifications.createCard(context, {
+      showTaskLink: false,
+      onAnswered: (result) => {
+        if (result.run) state.run = normalizeRun(result.run);
+        renderRun();
+        schedulePoll(350);
+      },
+    }));
+  }
 }
 
 function updateArtifactDownloadButton() {
@@ -738,6 +812,7 @@ async function retryDocument(item) {
   if (state.retrying.has(item.id)) return;
   state.retrying.add(item.id);
   renderDocumentDetail();
+  if (isFileRun()) renderFileTaskStatus();
   try {
     const payload = await apiRequest(
       `/api/runs/${encodeURIComponent(state.run.run_id)}/documents/${safeDocumentId(item)}/retry`,
@@ -753,6 +828,7 @@ async function retryDocument(item) {
   } catch (error) {
     state.retrying.delete(item.id);
     renderDocumentDetail();
+    if (isFileRun()) renderFileTaskStatus();
     setMessage(`Retry failed for ${item.path}: ${error.message}`);
   }
 }
@@ -761,6 +837,7 @@ async function decideApproval(item, decision) {
   if (state.retrying.has(item.id)) return;
   state.retrying.add(item.id);
   renderDocumentDetail();
+  if (isFileRun()) renderFileTaskStatus();
   try {
     const payload = await apiRequest(
       `/api/runs/${encodeURIComponent(state.run.run_id)}/documents/${safeDocumentId(item)}/approval`,
@@ -778,6 +855,7 @@ async function decideApproval(item, decision) {
   } catch (error) {
     state.retrying.delete(item.id);
     renderDocumentDetail();
+    if (isFileRun()) renderFileTaskStatus();
     setMessage(`Could not record the approval for ${item.path}: ${error.message}`);
   }
 }

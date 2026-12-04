@@ -128,6 +128,17 @@
         </div>
 
         <div id="file-run-panel" class="file-run-layout" hidden>
+          <section id="file-task-status" class="file-task-status card" aria-live="polite" hidden>
+            <div class="file-task-status-row">
+              <div>
+                <p class="eyebrow">TASK STATUS</p>
+                <h2 id="file-task-status-label">Preparing task</h2>
+                <p id="file-task-status-message" class="field-hint"></p>
+              </div>
+              <div id="file-task-status-actions" class="detail-actions"></div>
+            </div>
+            <div id="file-task-clarifications" class="file-task-clarifications"></div>
+          </section>
           <section class="file-run-panel card" aria-labelledby="input-files-title">
             <div class="panel-heading">
               <div>

@@ -402,6 +402,14 @@ progress::-moz-progress-bar { border-radius: 8px; background: #5478e8; }
 
 .results-layout { display: grid; grid-template-columns: minmax(250px, .34fr) minmax(0, .66fr); gap: 14px; margin-top: 14px; }
 .file-run-layout { display: grid; grid-template-columns: minmax(250px, .38fr) minmax(0, .62fr); gap: 14px; margin-top: 14px; }
+.file-task-status { grid-column: 1 / -1; padding: 14px 17px; }
+.file-task-status-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.file-task-status-row .eyebrow { margin-bottom: 5px; }
+.file-task-status-row h2 { margin: 0; color: #2d405a; font-size: 13px; font-weight: 650; }
+.file-task-status-message { margin: 5px 0 0; }
+.file-task-status-actions { flex: 0 0 auto; padding: 0; border: 0; }
+.file-task-clarifications:not([hidden]) { display: grid; gap: 8px; margin-top: 12px; }
+.file-task-clarifications .clarification-card { padding: 11px; }
 .file-run-panel { min-width: 0; overflow: hidden; }
 .file-run-panel .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .file-run-panel .panel-heading h2 { font-size: 13px; }
@@ -656,6 +664,7 @@ button:focus-visible, a:focus-visible, label:focus-within, textarea:focus-visibl
   .setup-grid { grid-template-columns: 1fr; gap: 18px; }
   .results-layout { grid-template-columns: 1fr; }
   .file-run-layout { grid-template-columns: 1fr; }
+  .file-task-status { grid-column: auto; }
   .task-apps-layout { grid-template-columns: 1fr; }
   .task-app-list { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
   .source-panel { min-height: 0; }
@@ -685,6 +694,7 @@ button:focus-visible, a:focus-visible, label:focus-within, textarea:focus-visibl
   .detail-state { margin-top: -4px; }
   .file-run-panel .panel-heading { align-items: flex-start; flex-direction: column; }
   .artifacts-heading .text-button { align-self: flex-start; }
+  .file-task-status-row { align-items: flex-start; flex-direction: column; }
   .task-app-editor { padding: 16px; }
   .task-apps-heading { align-items: flex-start; flex-direction: column; }
   .task-apps-heading .field-hint { text-align: left; }
