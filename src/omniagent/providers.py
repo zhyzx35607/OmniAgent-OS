@@ -31,7 +31,11 @@ class HTTPProvider:
             body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": options}
         else:
             raise ValueError(f"unsupported provider: {self.provider}")
-        headers = {"Content-Type": "application/json"}
+        # Identify this client to compatible gateways that reject urllib's default user agent.
+        headers = {
+            "Content-Type": "application/json",
+            "User-Agent": "OmniAgent/0.1.0",
+        }
         if self.provider == "anthropic":
             headers.update({"x-api-key": self.api_key, "anthropic-version": "2023-06-01"})
         elif self.provider == "gemini":
