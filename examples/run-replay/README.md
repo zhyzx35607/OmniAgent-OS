@@ -1,54 +1,43 @@
-# Replay a saved run from a chosen step
+# Replay a saved run with an edited input
 
-This local example runs a deterministic three-step workflow through OmniAgent's existing
-`ExecutionEngine`. Each step's inputs and outputs are saved in the artifact store. A replay reuses
-saved results before the selected step, applies edited input there, and executes its downstream
-steps into a new run with its own artifacts.
+This local example creates a saved three-step workflow, reviews a replay with a changed input,
+then runs the saved configuration again. The replay is a new run linked to its source run, and its
+steps produce fresh artifacts.
 
-Install the project in editable mode, then create a saved source run:
+From the repository root, install the CLI and run the example:
 
 ```sh
-python -m pip install -e '.[dev]'
-omniagent run-replay create \
+python3 -m pip install -e '.[dev]'
+RUNS=.run-replay/runs
+ARTIFACTS=.run-replay/artifacts
+SOURCE_JSON=$(omniagent run-replay create \
   --workflow examples/run-replay/workflow.json \
-  --runs .run-replay/runs \
-  --artifacts .run-replay/artifacts
+  --runs "$RUNS" --artifacts "$ARTIFACTS")
+SOURCE_RUN_ID=$(printf '%s' "$SOURCE_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
+
+omniagent run-replay show "$SOURCE_RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
+omniagent run-replay plan "$SOURCE_RUN_ID" \
+  --input 'research="The launch moves to 25 June."' \
+  --runs "$RUNS" --artifacts "$ARTIFACTS"
+
+REPLAY_JSON=$(omniagent run-replay replay "$SOURCE_RUN_ID" \
+  --input 'research="The launch moves to 25 June."' \
+  --runs "$RUNS" --artifacts "$ARTIFACTS")
+printf '%s\n' "$REPLAY_JSON"
+REPLAY_RUN_ID=$(printf '%s' "$REPLAY_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
+omniagent run-replay show "$REPLAY_RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
 ```
 
-The command prints a JSON record containing the source `run_id`. Copy that ID into the next
-commands to inspect the replayable steps and their original inputs and outputs:
+The plan displays the saved launch configuration and the proposed `research` input before
+execution. The replay's `run_id` identifies the new saved run, while `source_run_id` links it to
+the original. The changed input flows into `draft` and `publish`; the replay's saved `draft` output
+is `Launch update: The launch moves to 25 June.`
+
+For a replay limited to one step and its downstream steps, the original boundary mode remains
+available with `--step STEP --input JSON`:
 
 ```sh
-omniagent run-replay list SOURCE_RUN_ID \
-  --runs .run-replay/runs
-omniagent run-replay show SOURCE_RUN_ID \
-  --runs .run-replay/runs \
-  --artifacts .run-replay/artifacts
-```
-
-Inspect the proposed boundary and execution set, then replay from `research` after changing its
-input:
-
-```sh
-omniagent run-replay plan SOURCE_RUN_ID \
-  --step research \
-  --input '"The launch moves to 25 June."' \
-  --runs .run-replay/runs \
-  --artifacts .run-replay/artifacts
-omniagent run-replay replay SOURCE_RUN_ID \
-  --step research \
-  --input '"The launch moves to 25 June."' \
-  --runs .run-replay/runs \
-  --artifacts .run-replay/artifacts
-```
-
-The plan shows the saved input and output at `research`, the proposed replacement input, and the
-steps to execute or reuse. The replay command compares source and replay outcomes and includes
-artifact references for each changed output. Its JSON includes the new `replay_run_id`. Inspect the
-saved replay record with the ID printed by that command:
-
-```sh
-omniagent run-replay show REPLAY_RUN_ID \
-  --runs /tmp/run-replay/runs \
-  --artifacts /tmp/run-replay/artifacts
+omniagent run-replay replay "$SOURCE_RUN_ID" \
+  --step research --input '"The launch moves to 25 June."' \
+  --runs "$RUNS" --artifacts "$ARTIFACTS"
 ```

@@ -8,7 +8,15 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .runner import create_run, list_steps, plan_replay, replay_run, show_run
+from .runner import (
+    create_run,
+    list_steps,
+    plan_replay,
+    plan_saved_replay,
+    replay_run,
+    replay_saved_run,
+    show_run,
+)
 
 
 def add_subcommands(commands: argparse._SubParsersAction) -> None:
@@ -20,26 +28,58 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
     list_parser.add_argument("run_id")
     list_parser.add_argument("--runs", type=Path, default=Path("omniagent-runs"))
 
-    plan = commands.add_parser("plan", help="inspect a replay boundary before execution")
+    plan = commands.add_parser("plan", help="review a saved-run replay before execution")
     plan.add_argument("run_id")
-    plan.add_argument("--step", required=True, help="step to edit and replay from")
-    plan.add_argument("--input", required=True, help="replacement input as a JSON value")
+    plan.add_argument("--step", help="replay from this step using the legacy boundary mode")
+    plan.add_argument(
+        "--input",
+        action="append",
+        help="JSON input value; use TASK=JSON for a full-run replay, or one JSON value with --step",
+    )
     _stores(plan)
 
     show = commands.add_parser("show", help="show saved step inputs, results, and artifacts")
     show.add_argument("run_id")
     _stores(show)
 
-    replay = commands.add_parser("replay", help="edit a step input and run its downstream steps")
+    replay = commands.add_parser("replay", help="replay a saved run with edited inputs")
     replay.add_argument("run_id")
-    replay.add_argument("--step", required=True, help="step to edit and replay from")
-    replay.add_argument("--input", required=True, help="replacement input as a JSON value")
+    replay.add_argument("--step", help="replay from this step using the legacy boundary mode")
+    replay.add_argument(
+        "--input",
+        action="append",
+        help="JSON input value; use TASK=JSON for a full-run replay, or one JSON value with --step",
+    )
     _stores(replay)
 
 
 def _stores(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--runs", type=Path, default=Path("omniagent-runs"))
     parser.add_argument("--artifacts", type=Path, default=Path("omniagent-artifacts"))
+
+
+def _input_overrides(items: list[str] | None) -> dict[str, Any]:
+    overrides: dict[str, Any] = {}
+    for item in items or []:
+        task_id, separator, encoded = item.partition("=")
+        if not separator or not task_id or not encoded:
+            raise ValueError("full-run --input expects TASK=JSON")
+        if task_id in overrides:
+            raise ValueError(f"duplicate input override for task {task_id!r}")
+        try:
+            overrides[task_id] = json.loads(encoded)
+        except json.JSONDecodeError as error:
+            raise ValueError(f"input for task {task_id!r} must be valid JSON") from error
+    return overrides
+
+
+def _boundary_input(items: list[str] | None) -> Any:
+    if not items or len(items) != 1:
+        raise ValueError("boundary replay needs exactly one --input JSON value")
+    try:
+        return json.loads(items[0])
+    except json.JSONDecodeError as error:
+        raise ValueError("--input must be a valid JSON value") from error
 
 
 def run_command(args: argparse.Namespace) -> None:
@@ -49,31 +89,38 @@ def run_command(args: argparse.Namespace) -> None:
         elif args.run_replay_command == "list":
             result = list_steps(args.run_id, runs=args.runs)
         elif args.run_replay_command == "plan":
-            try:
-                edited_input: Any = json.loads(args.input)
-            except json.JSONDecodeError as error:
-                raise ValueError("--input must be a valid JSON value") from error
-            result = plan_replay(
-                args.run_id,
-                step_id=args.step,
-                edited_input=edited_input,
-                runs=args.runs,
-                artifacts=args.artifacts,
-            )
+            if args.step:
+                result = plan_replay(
+                    args.run_id,
+                    step_id=args.step,
+                    edited_input=_boundary_input(args.input),
+                    runs=args.runs,
+                    artifacts=args.artifacts,
+                )
+            else:
+                result = plan_saved_replay(
+                    args.run_id,
+                    input_overrides=_input_overrides(args.input),
+                    runs=args.runs,
+                )
         elif args.run_replay_command == "show":
             result = show_run(args.run_id, runs=args.runs, artifacts=args.artifacts)
         else:
-            try:
-                edited_input: Any = json.loads(args.input)
-            except json.JSONDecodeError as error:
-                raise ValueError("--input must be a valid JSON value") from error
-            result = replay_run(
-                args.run_id,
-                step_id=args.step,
-                edited_input=edited_input,
-                runs=args.runs,
-                artifacts=args.artifacts,
-            )
+            if args.step:
+                result = replay_run(
+                    args.run_id,
+                    step_id=args.step,
+                    edited_input=_boundary_input(args.input),
+                    runs=args.runs,
+                    artifacts=args.artifacts,
+                )
+            else:
+                result = replay_saved_run(
+                    args.run_id,
+                    input_overrides=_input_overrides(args.input),
+                    runs=args.runs,
+                    artifacts=args.artifacts,
+                )
         print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True))
     except (OSError, ValueError, TypeError, KeyError) as error:
         print(

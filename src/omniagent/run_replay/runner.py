@@ -288,6 +288,118 @@ def create_run(
     return _summary(record)
 
 
+def _with_input_overrides(
+    graph: TaskGraph, input_overrides: dict[str, Any] | None
+) -> tuple[TaskGraph, dict[str, Any]]:
+    overrides = {} if input_overrides is None else input_overrides
+    if not isinstance(overrides, dict):
+        raise ValueError("input overrides must be an object keyed by step id")
+    if any(not isinstance(task_id, str) for task_id in overrides):
+        raise ValueError("input override step ids must be text")
+    task_ids = {task.task_id for task in graph.tasks}
+    unknown = set(overrides) - task_ids
+    if unknown:
+        raise ValueError(f"input override references unknown step {sorted(unknown)[0]!r}")
+    for value in overrides.values():
+        canonical_json(value)
+    tasks = tuple(
+        TaskSpec(
+            task.task_id,
+            task.depends_on,
+            task.required_capabilities,
+            task.deadline_seconds,
+            task.max_attempts,
+            {**task.payload, "input": overrides[task.task_id]}
+            if task.task_id in overrides else task.payload,
+        )
+        for task in graph.tasks
+    )
+    return TaskGraph(graph.graph_id, tasks, graph.schema_version, graph.max_tasks), overrides
+
+
+def plan_saved_replay(
+    run_id: str,
+    *,
+    input_overrides: dict[str, Any] | None = None,
+    runs: str | Path,
+) -> dict[str, Any]:
+    """Show the saved workflow and edited inputs that a full replay will execute."""
+    source = _read_record(runs, run_id)
+    _, graph, concurrency = _read_workflow_document(source.get("workflow", {}))
+    replay_graph, overrides = _with_input_overrides(graph, input_overrides)
+    return {
+        "source_run_id": run_id,
+        "source_status": source.get("status"),
+        "workflow": {
+            **source["workflow"],
+            "max_concurrency": concurrency,
+            "tasks": [task.to_dict() for task in replay_graph.tasks],
+        },
+        "inputs": [
+            {
+                "step_id": task.task_id,
+                "value": task.payload.get("input"),
+                "source": "override" if task.task_id in overrides else (
+                    "configured" if "input" in task.payload else "dependencies"
+                ),
+            }
+            for task in replay_graph.tasks
+        ],
+        "input_overrides": overrides,
+        "execute_steps": list(replay_graph.topological_order()),
+        "reused_steps": [],
+    }
+
+
+def replay_saved_run(
+    run_id: str,
+    *,
+    input_overrides: dict[str, Any] | None = None,
+    runs: str | Path,
+    artifacts: str | Path,
+) -> dict[str, Any]:
+    """Execute a saved workflow as a new run with optional step input overrides."""
+    source = _read_record(runs, run_id)
+    _, graph, concurrency = _read_workflow_document(source.get("workflow", {}))
+    replay_graph, overrides = _with_input_overrides(graph, input_overrides)
+    outcomes = _run_graph(replay_graph, concurrency)
+    replay_id = uuid.uuid4().hex
+    replay_steps = _save_step_artifacts(
+        FileArtifactStore(artifacts),
+        replay_graph,
+        replay_id,
+        outcomes,
+        source_run_id=run_id,
+        boundary_step=None,
+    )
+    record = {
+        "schema_version": SCHEMA_VERSION,
+        "run_id": replay_id,
+        "kind": "replay",
+        "replay_mode": "full",
+        "source_run_id": run_id,
+        "boundary_step": None,
+        "input_overrides": overrides,
+        "status": outcomes["status"],
+        "workflow": {
+            **source["workflow"],
+            "tasks": [task.to_dict() for task in replay_graph.tasks],
+        },
+        "outcomes": _record_outcomes(outcomes),
+        "steps": replay_steps,
+        "reused_steps": [],
+        "executed_steps": list(replay_graph.topological_order()),
+        "artifact_scopes": [replay_id],
+    }
+    _write_record(_runs_dir(runs) / f"{replay_id}.json", record)
+    return {
+        **_summary(record),
+        "original_run_id": run_id,
+        "replay_run_id": replay_id,
+        "input_overrides": overrides,
+    }
+
+
 def list_steps(
     run_id: str,
     *,
@@ -366,8 +478,29 @@ def show_run(
         })
     return {
         **_summary(record),
+        "linked_runs": _linked_runs(runs, record),
+        "replay_action": {
+            "review": f"omniagent run-replay plan {run_id} [--input TASK=JSON]",
+            "launch": f"omniagent run-replay replay {run_id} [--input TASK=JSON]",
+        },
         "steps": details,
     }
+
+
+def _linked_runs(runs: str | Path, record: dict[str, Any]) -> dict[str, Any]:
+    run_id = record["run_id"]
+    replays = []
+    for path in _runs_dir(runs).glob("*.json"):
+        if path.stem == run_id or not _RUN_ID.fullmatch(path.stem):
+            continue
+        try:
+            candidate = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        if (isinstance(candidate, dict) and candidate.get("run_id") == path.stem
+                and candidate.get("source_run_id") == run_id):
+            replays.append(candidate["run_id"])
+    return {"source_run_id": record.get("source_run_id"), "replay_run_ids": sorted(replays)}
 
 
 def replay_run(
@@ -536,6 +669,7 @@ def _summary(record: dict[str, Any]) -> dict[str, Any]:
     return {
         "run_id": record["run_id"],
         "kind": record["kind"],
+        "replay_mode": record.get("replay_mode"),
         "source_run_id": record.get("source_run_id"),
         "boundary_step": record.get("boundary_step"),
         "status": record["status"],
