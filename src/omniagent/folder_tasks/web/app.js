@@ -76,6 +76,9 @@ const state = {
   previewLoading: new Set(),
   artifactPreviewCache: new Map(),
   artifactPreviewLoading: new Set(),
+  inputPreviewCache: new Map(),
+  inputPreviewLoading: new Set(),
+  inputPreviewOpen: new Set(),
   pollTimer: null,
   recipes: [],
   recipe: null,
@@ -350,7 +353,7 @@ function renderRun() {
   } else if (failures) {
     runSummary.textContent = `${successes} 项结果已就绪 · ${failures} 项未成功，可单独重试。`;
   } else if (fileRun) {
-    runSummary.textContent = `已处理 ${state.run.inputs.length} 个输入文件，生成 ${state.run.artifacts.length} 项产物。`;
+    runSummary.textContent = `已提供 ${state.run.inputs.length} 个附件，生成 ${state.run.artifacts.length} 项产物。`;
   } else {
     runSummary.textContent = `${total} 份文档均已完成，可打开源文档查看或下载结果。`;
   }
@@ -391,17 +394,117 @@ function renderFileRun() {
     const size = document.createElement("span");
     size.textContent = formatBytes(Number(input.size || 0));
     heading.append(name, size);
-    const details = document.createElement("details");
-    const summary = document.createElement("summary");
-    summary.textContent = "预览输入文件";
-    const preview = document.createElement("pre");
-    preview.className = "preview-content";
-    preview.textContent = textForPreview(input.preview) || "此文件类型暂不支持文本预览。";
-    details.append(summary, preview);
-    card.append(heading, details);
-    inputFileList.append(card);
-  }
+    const actions = document.createElement("div");
+    actions.className = "artifact-actions";
+    const download = document.createElement("a");
+    download.className = "download-link";
+    download.href = input.download_url || inputDownloadUrl(input);
+  download.download = inputName(input).split("/").pop();
+    download.textContent = "下载本次副本";
+    actions.append(download);
 
+    const details = document.createElement("details");
+    const key = `${state.run.run_id}:${input.id ?? input.path}`;
+    details.open = state.inputPreviewOpen.has(key);
+    const summary = document.createElement("summary");
+    summary.textContent = "预览本次运行使用的内容";
+    const preview = document.createElement("div");
+    preview.className = "artifact-preview input-preview";
+    preview.textContent = "展开后读取已保存的附件副本。";
+    details.addEventListener("toggle", () => {
+      if (details.open) {
+        state.inputPreviewOpen.add(key);
+        renderInputPreview(input, preview);
+      } else {
+        state.inputPreviewOpen.delete(key);
+      }
+    });
+    details.append(summary, preview);
+    card.append(heading, actions, details);
+    inputFileList.append(card);
+    if (details.open) renderInputPreview(input, preview);
+  }
+}
+
+function inputName(input) {
+  return String(input.path ?? input.name ?? "未命名附件");
+}
+
+function inputDownloadUrl(input) {
+  if (!input.id || !state.run?.run_id) return "#";
+  return `/api/runs/${encodeURIComponent(state.run.run_id)}/inputs/${encodeURIComponent(input.id)}/download`;
+}
+
+function inputPreviewUrl(input) {
+  if (input.preview_url) return input.preview_url;
+  if (!input.id || !state.run?.run_id) return "";
+  return `/api/runs/${encodeURIComponent(state.run.run_id)}/inputs/${encodeURIComponent(input.id)}/preview`;
+}
+
+function inputKind(input) {
+  const path = String(input.path || "").toLowerCase();
+  const mediaType = String(input.media_type || "").toLowerCase();
+  if (path.endsWith(".csv") || mediaType.includes("csv")) return "csv";
+  if (
+    [".md", ".markdown"].some((extension) => path.endsWith(extension)) ||
+    mediaType.includes("markdown")
+  ) {
+    return "markdown";
+  }
+  if (
+    [".txt", ".text"].some((extension) => path.endsWith(extension)) ||
+    mediaType.startsWith("text/")
+  ) {
+    return "text";
+  }
+  return "other";
+}
+
+function renderInputPreview(input, container) {
+  const key = `${state.run.run_id}:${input.id ?? input.path}`;
+  const content = state.inputPreviewCache.get(key);
+  if (content !== undefined) {
+    container.replaceChildren();
+    if (inputKind(input) === "csv") {
+      renderCsvPreview(container, content);
+    } else if (inputKind(input) === "markdown" || inputKind(input) === "text") {
+      const text = document.createElement("pre");
+      text.className = "preview-content";
+      text.textContent = content;
+      container.append(text);
+    } else {
+      container.textContent = "此文件类型暂不支持文本预览。";
+    }
+    return;
+  }
+  if (state.inputPreviewLoading.has(key)) {
+    container.textContent = "正在读取附件副本…";
+    return;
+  }
+  container.textContent = inputKind(input) === "other"
+    ? "此文件类型暂不支持文本预览。"
+    : "正在读取附件副本…";
+  if (inputKind(input) !== "other") void loadInputPreview(input, key);
+}
+
+async function loadInputPreview(input, key) {
+  const url = inputPreviewUrl(input);
+  if (!url) {
+    state.inputPreviewCache.set(key, "附件预览不可用。");
+    renderRun();
+    return;
+  }
+  state.inputPreviewLoading.add(key);
+  try {
+    const response = await fetch(url, { headers: { Accept: "text/plain" } });
+    if (!response.ok) throw new Error(`预览加载失败（${response.status}）`);
+    state.inputPreviewCache.set(key, await response.text());
+  } catch (error) {
+    state.inputPreviewCache.set(key, `附件预览不可用，请下载本次副本查看。\n\n${error.message}`);
+  } finally {
+    state.inputPreviewLoading.delete(key);
+    renderRun();
+  }
 }
 
 function renderArtifacts() {

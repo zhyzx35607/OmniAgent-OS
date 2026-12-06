@@ -72,7 +72,12 @@
             <div class="attachment-picker">
               <label class="attach-button" for="attachment-input">
                 <span aria-hidden="true">＋</span> 添加文件
-                <input id="attachment-input" type="file" multiple />
+                <input
+                  id="attachment-input"
+                  type="file"
+                  multiple
+                  accept=".md,.markdown,.txt,.text,.csv,text/markdown,text/plain,text/csv"
+                />
               </label>
               <span id="attachment-summary" class="field-hint">添加一个或多个文件作为任务输入。</span>
             </div>
@@ -152,8 +157,8 @@
           <section class="file-run-panel card" aria-labelledby="input-files-title">
             <div class="panel-heading">
               <div>
-                <p class="eyebrow">输入文件</p>
-                <h2 id="input-files-title">已添加文件 <span id="input-file-count" class="count-pill">0</span></h2>
+                <p class="eyebrow">本次运行附件</p>
+                <h2 id="input-files-title">任务使用的附件 <span id="input-file-count" class="count-pill">0</span></h2>
               </div>
             </div>
             <div id="input-file-list" class="file-run-list"></div>

@@ -456,6 +456,7 @@ progress::-moz-progress-bar { border-radius: 8px; background: #5478e8; }
 .artifact-item-heading strong { min-width: 0; overflow: hidden; color: #32445e; font-size: 10px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .artifact-item-heading > span { flex: 0 0 auto; color: #8793a3; font-size: 9px; }
 .artifact-preview { max-height: 360px; min-height: 80px; overflow: auto; border: 1px solid #e8ecf2; border-radius: 6px; background: #fbfcfd; }
+.input-preview { max-height: 300px; }
 .artifact-preview .preview-content { max-height: 320px; margin: 0; padding: 10px; border: 0; background: transparent; font-size: 10px; }
 .artifact-preview img { display: block; width: auto; max-width: 100%; max-height: 340px; margin: 0 auto; object-fit: contain; }
 .artifact-csv-table { width: 100%; border-collapse: collapse; color: #43536a; font-size: 9px; line-height: 1.45; }
