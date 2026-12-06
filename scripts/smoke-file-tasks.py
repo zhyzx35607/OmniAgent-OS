@@ -182,7 +182,15 @@ def agent_example_smoke() -> int:
                     break
                 time.sleep(0.5)
             if run.get("status") != "completed":
-                raise RuntimeError("the example agent task did not complete successfully")
+                task_errors = [
+                    item.get("error")
+                    for item in run.get("documents", [])
+                    if item.get("error")
+                ]
+                raise RuntimeError(
+                    "the example agent task did not complete successfully: "
+                    f"{json.dumps(task_errors, ensure_ascii=False)}"
+                )
 
             inputs = run.get("inputs", [])
             artifacts = run.get("artifacts", [])
