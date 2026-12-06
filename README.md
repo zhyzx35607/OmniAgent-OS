@@ -17,7 +17,7 @@ OmniAgent-OS 是一个轻量级 Python 智能体运行框架，提供可重复�
 需要 Python 3.12 或更高版本。开发环境安装命令如下：
 
 ```sh
-python -m pip install -e '.[dev]'
+python3 -m pip install -e '.[dev]'
 ```
 
 如需运行仓库中的 Rust 沙箱和追踪图测试，还需安装 Rust 工具链。
@@ -33,7 +33,31 @@ omniagent folder-tasks web --data-dir .folder_tasks
 打开 <http://127.0.0.1:8765/folder-tasks>。需要检查产物打包完整流程时，可运行内置 smoke 示例。它会创建临时工作区、通过本地运行入口生成 Markdown、图片和 CSV，访问运行详情并验证 CLI 导出 ZIP 的文件内容：
 
 ```sh
-python scripts/smoke_artifact_packet.py
+python3 scripts/smoke_artifact_packet.py
+```
+
+### CSV 批量任务
+
+批量任务可将 CSV 的每一行作为独立输入提交给已有任务配方。批次入口位于文件任务工作区的批次页面：选择配方、导入 CSV 并预览内容，再把 CSV 列映射到配方字段；确认后逐行启动任务。批次页面会分别显示等待、运行、完成和失败状态，并可打开对应任务详情。停止批次派发会跳过尚未启动的行，已启动任务继续保留自己的运行结果。
+
+本地示例配方和三行 CSV 位于 [`examples/batch_jobs/`](examples/batch_jobs/)。先导入配方，再预览 CSV 的 `text` 列到 `document` 字段的映射；确认无误后启动批次：
+
+```sh
+python3 -m omniagent.cli recipe import examples/batch_jobs/local-text.json --store .folder_tasks/task-recipes
+python3 -m omniagent.cli batch preview \
+  --recipe local-text --csv examples/batch_jobs/rows.csv \
+  --map document=text --id-column id --data-dir .folder_tasks
+python3 -m omniagent.cli batch run \
+  --recipe local-text --csv examples/batch_jobs/rows.csv \
+  --map document=text --id-column id --data-dir .folder_tasks --provider local-text
+```
+
+这个文本处理配方由本地执行器运行，不需要模型 API 密钥。示例第三行带有 `[[业务失败]]` 标记，会让该行真实执行失败；其他行仍会完成并可分别打开结果。批次入口也支持导出包含原始行标识、状态和任务链接的 CSV。
+
+运行批次功能的完整冒烟验证会导入这三行 CSV、确认字段映射、启动每行任务、打开结果，并检查单行失败后的其他结果和状态 CSV 导出：
+
+```sh
+python3 scripts/smoke_batch_jobs.py
 ```
 
 ## 命令行

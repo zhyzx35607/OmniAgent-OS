@@ -324,6 +324,8 @@ def submit_recipe(
     policy_path: str | Path | None = None,
     approved: bool = False,
     offline: bool = False,
+    provider: str | None = None,
+    run_id: str | None = None,
 ) -> dict[str, Any]:
     """Render user inputs and submit a fresh task through the shared execution path."""
     return submit_request(
@@ -331,10 +333,12 @@ def submit_recipe(
         trace_path=trace_path,
         scheduler_path=scheduler_path,
         artifacts_path=artifacts_path,
+        settings={"provider": provider} if provider else None,
         recipe_id=recipe.id,
         policy_path=policy_path,
         approved=approved,
         offline=offline,
+        run_id=run_id,
     )
 
 

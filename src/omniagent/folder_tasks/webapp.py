@@ -11,6 +11,7 @@ from urllib.parse import quote, urlsplit
 
 from ..artifact_store import ArtifactStoreError
 from ..artifact_viewer import ArtifactViewer
+from ..batch_jobs import BatchJobService
 from ..policy import Policy
 from ..result_compare.core import ComparisonStore
 from ..result_compare.report import render_html
@@ -26,6 +27,7 @@ MAX_REQUEST_BYTES = 36 * 1024 * 1024
 
 class FolderTaskHandler(BaseHTTPRequestHandler):
     manager: FolderTaskManager
+    batch_jobs: BatchJobService
 
     def _json(self, value: object, status: int = 200) -> None:
         body = json.dumps(value, ensure_ascii=False).encode("utf-8")
@@ -53,8 +55,17 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
     def _task_recipe_store(self) -> TaskRecipeStore:
         return TaskRecipeStore(self.manager.root / "task-recipes")
 
+    def _batch_service(self) -> BatchJobService:
+        return self.batch_jobs
+
+    def _comparison_store(self) -> ComparisonStore:
+        return ComparisonStore(self.manager.root, self.manager)
+
     def _run_detail(self, run_id: str) -> dict[str, object]:
-        run = self.manager.get_run(run_id)
+        try:
+            run = self.manager.get_run(run_id)
+        except KeyError:
+            return self._recipe_run_detail(run_id)
         artifacts = ArtifactViewer(self.manager).list_artifacts(run_id)
         for artifact in artifacts:
             artifact_id = artifact["artifact_id"]
@@ -64,6 +75,40 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             artifact["download_url"] = f"/api/runs/{run_id}/artifacts/{artifact_id}/download"
         run["artifacts"] = artifacts
         return run
+
+    def _recipe_run_detail(self, run_id: str) -> dict[str, object]:
+        store = self._task_recipe_store()
+        recipe = next(
+            (
+                item
+                for item in store.list()
+                if any(record["run_id"] == run_id for record in store.run_history(item.id))
+            ),
+            None,
+        )
+        if recipe is None:
+            raise KeyError(run_id)
+        events = EventLedger(self.manager.root / "task-recipe-traces.sqlite").events(run_id)
+        completed = next(
+            (event for event in reversed(events) if event.kind == "run.completed"), None
+        )
+        failed = next((event for event in reversed(events) if event.kind == "run.failed"), None)
+        output = next((event for event in reversed(events) if event.kind == "llm.completed"), None)
+        status = "completed" if completed else "failed" if failed else "running"
+        result: dict[str, object] = {
+            "run_id": run_id,
+            "status": status,
+            "execution": "task-recipe",
+            "workflow_id": recipe.id,
+            "workflow_name": recipe.name,
+            "output": output.payload.get("output", "") if output else "",
+            "task_url": f"/api/runs/{run_id}",
+        }
+        if failed:
+            result["error"] = failed.payload.get("error_type", "execution_failed")
+        if completed:
+            result["result_url"] = f"/api/task-recipes/{recipe.id}/runs/{run_id}/artifact"
+        return result
 
     def _task_recipe_history(self, recipe_id: str) -> list[dict[str, object]]:
         history = self._task_recipe_store().run_history(recipe_id)
@@ -174,6 +219,12 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             file_path = WEB_ROOT / "home.html"
         elif path in {"/folder-tasks", "/folder-tasks/"}:
             file_path = WEB_ROOT / "index.html"
+        elif path in {"/batch-jobs", "/batch-jobs/"}:
+            file_path = WEB_ROOT / "batch.html"
+        elif path == "/batch-jobs/assets/batch.js":
+            file_path = WEB_ROOT / "batch.js"
+        elif path == "/batch-jobs/assets/batch.css":
+            file_path = WEB_ROOT / "batch.css"
         elif path.startswith("/folder-tasks/assets/"):
             name = path.removeprefix("/folder-tasks/assets/")
             if name not in {"app.js", "clarifications.js", "inbox.js", "styles.css"}:
@@ -199,6 +250,39 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/batch-jobs/workflows":
+            self._json({"workflows": self._batch_service().workflows()})
+            return
+        if path == "/api/batch-jobs":
+            self._json({"batches": self._batch_service().list()})
+            return
+        batch_export_match = re.fullmatch(r"/api/batch-jobs/([a-f0-9]{32})/export\.csv", path)
+        if batch_export_match:
+            try:
+                body = self._batch_service().export_csv(
+                    batch_export_match.group(1)
+                ).encode("utf-8-sig")
+            except (FileNotFoundError, ValueError):
+                self._error("未找到此批次。", 404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header(
+                "Content-Disposition",
+                "attachment; filename*=UTF-8''"
+                + quote(f"batch-{batch_export_match.group(1)}.csv", safe=""),
+            )
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        batch_match = re.fullmatch(r"/api/batch-jobs/([a-f0-9]{32})", path)
+        if batch_match:
+            try:
+                self._json(self._batch_service().get(batch_match.group(1)))
+            except (FileNotFoundError, ValueError):
+                self._error("未找到此批次。", 404)
+            return
         if path == "/api/result-comparisons/runs":
             self._json({"runs": self._comparison_store().list_runs()})
             return
@@ -367,6 +451,74 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/batch-jobs/preview":
+            try:
+                request = self._body()
+                if not isinstance(request, dict):
+                    raise ValueError("请求必须是 JSON 对象")
+                preview = self._batch_service().preview(
+                    request.get("workflow_id"),
+                    request.get("csv_text"),
+                    request.get("mapping", {}),
+                    request.get("id_column"),
+                )
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此工作流。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json(preview)
+            return
+        if path == "/api/batch-jobs":
+            try:
+                request = self._body()
+                if not isinstance(request, dict):
+                    raise ValueError("请求必须是 JSON 对象")
+                batch = self._batch_service().create(
+                    request.get("workflow_id"),
+                    request.get("csv_text"),
+                    request.get("mapping", {}),
+                    id_column=request.get("id_column"),
+                    source_name=request.get("source_name", "导入的 CSV"),
+                )
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此工作流。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json(batch, 201)
+            return
+        batch_start_match = re.fullmatch(r"/api/batch-jobs/([a-f0-9]{32})/start", path)
+        if batch_start_match:
+            try:
+                request = self._body()
+                if not isinstance(request, dict):
+                    raise ValueError("请求必须是 JSON 对象")
+                batch = self._batch_service().start(
+                    batch_start_match.group(1), request.get("provider", "local-text")
+                )
+            except FileNotFoundError:
+                self._error("未找到此批次。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 409)
+                return
+            self._json(batch, 202)
+            return
+        batch_stop_match = re.fullmatch(r"/api/batch-jobs/([a-f0-9]{32})/stop", path)
+        if batch_stop_match:
+            try:
+                batch = self._batch_service().stop(batch_stop_match.group(1))
+            except FileNotFoundError:
+                self._error("未找到此批次。", 404)
+                return
+            except ValueError as error:
+                self._error(str(error), 400)
+                return
+            self._json(batch, 202)
+            return
         if path == "/api/result-comparisons":
             try:
                 body = self._body()
@@ -675,10 +827,11 @@ def serve(
 ) -> None:
     if host not in {"127.0.0.1", "localhost", "::1"}:
         raise ValueError("the folder-task web app can only bind to a loopback address")
+    manager = FolderTaskManager(data_dir, policy=policy)
     handler = type(
         "ConfiguredFolderTaskHandler",
         (FolderTaskHandler,),
-        {"manager": FolderTaskManager(data_dir, policy=policy)},
+        {"manager": manager, "batch_jobs": BatchJobService(manager.root)},
     )
     server = ThreadingHTTPServer((host, port), handler)
     print(f"Folder tasks available at http://{host}:{server.server_port}/folder-tasks")

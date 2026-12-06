@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -16,6 +17,28 @@ class Provider(Protocol):
 class MockProvider:
     def generate(self, prompt: str, **options: Any) -> str:
         return json.dumps({"seed": options.get("seed", 0), "response": prompt}, sort_keys=True)
+
+
+class LocalTextProvider:
+    """Deterministic local text cleanup used by the no-key example workflow."""
+
+    def generate(self, prompt: str, **options: Any) -> str:
+        text = prompt.split("待整理文本：", 1)[-1].strip()
+        if "[[业务失败]]" in text:
+            raise ValueError("示例工作流拒绝处理含有 [[业务失败]] 标记的文本")
+        cleaned = re.sub(r"[ \t\u3000]+", " ", text)
+        cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+        if not cleaned:
+            raise ValueError("待整理文本不能为空")
+        sentences = [
+            part.strip()
+            for part in re.split(r"(?<=[。！？.!?])\s*", cleaned)
+            if part.strip()
+        ]
+        output = f"# 文本整理结果\n\n## 摘要\n\n{sentences[0]}"
+        if details := sentences[1:6]:
+            output += "\n\n## 要点\n\n" + "\n".join(f"- {sentence}" for sentence in details)
+        return output
 
 
 @dataclass

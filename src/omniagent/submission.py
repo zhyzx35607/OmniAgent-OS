@@ -19,7 +19,7 @@ from .capability_policy import (
 )
 from .distributed_execution import EventLog, Scheduler
 from .providers import HTTPProvider
-from .router import LLMRouter, MockProvider
+from .router import LLMRouter, LocalTextProvider, MockProvider
 from .trace import EventLedger
 
 
@@ -35,6 +35,7 @@ def submit_request(
     policy_path: str | Path | None = None,
     approved: bool = False,
     offline: bool = False,
+    run_id: str | None = None,
 ) -> dict[str, Any]:
     """Run one new request, recording its scheduler task, trace, and output artifact.
 
@@ -49,7 +50,9 @@ def submit_request(
     if app_id and recipe_id:
         raise ValueError("app_id and recipe_id cannot both be set")
     generation = dict(settings or {})
-    run_id = uuid.uuid4().hex
+    run_id = run_id or uuid.uuid4().hex
+    if not isinstance(run_id, str) or not run_id:
+        raise ValueError("run_id must be non-empty text")
     reusable_id = recipe_id or app_id
     reusable_kind = "recipe" if recipe_id else "app" if app_id else None
     action = "task-recipe.run" if recipe_id else "task-app.run" if app_id else "task.run"
@@ -204,6 +207,8 @@ def _provider(settings: dict[str, Any], *, offline: bool) -> tuple[Any, str, str
     )
     if name in {"mock", "offline"}:
         return MockProvider(), "mock", model
+    if name == "local-text":
+        return LocalTextProvider(), name, model
     credentials = {
         "openai-chat": ("OPENAI_API_KEY", "OPENAI_BASE_URL", "https://api.openai.com/v1"),
         "openai-responses": (

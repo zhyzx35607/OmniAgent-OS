@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "id": "local-text",
+  "name": "本地文本整理",
+  "description": "清理文本空白，并整理为便于阅读的摘要和要点。",
+  "instruction_template": "请清理下面的文本，按原意整理成清晰的要点。\n\n待整理文本：\n{{document}}",
+  "fields": [
+    {
+      "name": "document",
+      "label": "待整理文本",
+      "default": "",
+      "required": true,
+      "kind": "text"
+    }
+  ]
+}

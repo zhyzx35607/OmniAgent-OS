@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>CSV 批次 · OmniAgent</title>
+    <link rel="stylesheet" href="/batch-jobs/assets/batch.css" />
+    <script src="/batch-jobs/assets/batch.js" defer></script>
+  </head>
+  <body>
+    <header class="batch-topbar">
+      <a class="brand" href="/">OmniAgent</a>
+      <nav aria-label="主导航">
+        <a href="/">首页</a>
+        <a href="/folder-tasks">文件任务</a>
+        <a href="/batch-jobs" aria-current="page">CSV 批次</a>
+      </nav>
+      <span>本地工作区</span>
+    </header>
+    <main class="batch-shell">
+      <header class="batch-heading">
+        <p class="eyebrow">批量任务</p>
+        <h1>把 CSV 每行变成独立任务</h1>
+        <p>选择已有工作流，预览数据并映射输入列。确认后，每一行都会创建一条可单独查看的任务。</p>
+      </header>
+
+      <section class="batch-card" aria-labelledby="import-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">01 · 导入与映射</p><h2 id="import-title">准备 CSV 批次</h2></div>
+        </div>
+        <div class="batch-form-grid">
+          <label>工作流
+            <select id="workflow" required><option value="">正在加载工作流…</option></select>
+          </label>
+          <label>CSV 文件
+            <input id="csv-file" type="file" accept=".csv,text/csv" />
+          </label>
+          <label>原始行标识列
+            <select id="id-column"><option value="">使用 CSV 行号</option></select>
+          </label>
+        </div>
+        <div id="mapping-fields" class="mapping-fields" hidden>
+          <h3>输入列映射</h3>
+          <div id="mapping-list"></div>
+        </div>
+        <div id="csv-preview" class="csv-preview" hidden>
+          <div class="preview-heading"><h3>CSV 预览</h3><span id="preview-summary"></span></div>
+          <div class="table-scroll"><table><thead id="preview-head"></thead><tbody id="preview-body"></tbody></table></div>
+        </div>
+        <div class="batch-actions">
+          <button id="preview-button" class="button secondary" type="button" disabled>预览 CSV</button>
+          <button id="start-button" class="button primary" type="button" disabled>确认映射并启动批次</button>
+        </div>
+        <p id="form-message" class="message" role="status" aria-live="polite" hidden></p>
+      </section>
+
+      <section class="batch-card" aria-labelledby="batch-list-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">02 · 批次进度</p><h2 id="batch-list-title">批次与任务结果</h2></div>
+          <button id="refresh-button" class="button secondary" type="button">刷新</button>
+        </div>
+        <div id="batch-list" class="batch-list"><p class="empty-state">还没有批次。</p></div>
+      </section>
+    </main>
+    <footer>OMNIAGENT · 每行独立执行，单行失败不影响其他任务</footer>
+  </body>
+</html>

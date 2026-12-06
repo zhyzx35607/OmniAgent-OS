@@ -208,7 +208,7 @@ def _task_app_command(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="omniagent")
+    parser = argparse.ArgumentParser(prog="omniagent", description="OmniAgent OS 命令行工具。")
     sub = parser.add_subparsers(dest="command", required=True)
     from .run_replay.cli import add_run_replay_parser
 
@@ -220,6 +220,8 @@ def main() -> None:
     folder_tasks.add_argument("args", nargs=argparse.REMAINDER)
     file_tasks = sub.add_parser("file-tasks", help="run an agent task with attached files")
     file_tasks.add_argument("args", nargs=argparse.REMAINDER)
+    batch = sub.add_parser("batch", help="预览 CSV、映射工作流输入并批量启动任务")
+    batch.add_argument("args", nargs=argparse.REMAINDER, help="批次子命令及其参数")
     compare = sub.add_parser("compare", help="compare two completed saved runs")
     compare.add_argument("args", nargs=argparse.REMAINDER)
     run.add_argument("--scheduler", default="scheduler.jsonl")
@@ -521,6 +523,10 @@ def main() -> None:
         from .folder_tasks.cli import main as folder_tasks_main
 
         raise SystemExit(folder_tasks_main(args.args))
+    elif args.command == "batch":
+        from .batch_jobs.cli import main as batch_jobs_main
+
+        raise SystemExit(batch_jobs_main(args.args))
     elif args.command == "file-tasks":
         from .file_tasks.cli import main as file_tasks_main
 
