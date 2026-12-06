@@ -1105,6 +1105,84 @@ async function startRun() {
   }
 }
 
+async function startAttachmentRun() {
+  uploadProgress.hidden = false;
+  const attachments = [];
+  for (let index = 0; index < state.attachments.length; index += 1) {
+    const selected = state.attachments[index];
+    setUploadProgress(
+      index / state.attachments.length * 20,
+      `正在准备 ${selected.path}…`,
+    );
+    const contentBase64 = await readFileAsBase64(selected.file, (fraction) => {
+      setUploadProgress(
+        (index + fraction) / state.attachments.length * 20,
+        `正在准备 ${selected.path}…`,
+      );
+    });
+    attachments.push({
+      path: selected.path,
+      content_base64: contentBase64,
+      media_type: selected.file.type || "application/octet-stream",
+    });
+  }
+  setUploadProgress(20, "正在上传附件…");
+  return postRunWithProgress({
+    instruction: instructionInput.value.trim(),
+    attachments,
+    execution: attachmentExecution.value,
+  });
+}
+
+function readFileAsBase64(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener("progress", (event) => {
+      if (event.lengthComputable && event.total) onProgress(event.loaded / event.total);
+    });
+    reader.addEventListener("load", () => {
+      const dataUrl = String(reader.result || "");
+      const separator = dataUrl.indexOf(",");
+      if (separator < 0) reject(new Error(`无法编码文件 ${file.name}。`));
+      else resolve(dataUrl.slice(separator + 1));
+    });
+    reader.addEventListener("error", () => {
+      reject(reader.error || new Error(`无法读取文件 ${file.name}。`));
+    });
+    reader.readAsDataURL(file);
+  });
+}
+
+function postRunWithProgress(payload) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", "/api/runs");
+    request.setRequestHeader("Accept", "application/json");
+    request.setRequestHeader("Content-Type", "application/json");
+    request.upload.addEventListener("progress", (event) => {
+      if (!event.lengthComputable || !event.total) return;
+      setUploadProgress(20 + event.loaded / event.total * 80, "正在上传附件…");
+    });
+    request.addEventListener("load", () => {
+      let response = {};
+      try {
+        response = JSON.parse(request.responseText || "{}");
+      } catch {
+        reject(new Error(`服务端返回了无效响应（${request.status}）。`));
+        return;
+      }
+      if (request.status < 200 || request.status >= 300) {
+        reject(new Error(response.error || `请求失败（${request.status}）`));
+        return;
+      }
+      setUploadProgress(100, "附件已上传，任务已启动。");
+      resolve(response);
+    });
+    request.addEventListener("error", () => reject(new Error("附件上传连接失败。")));
+    request.send(JSON.stringify(payload));
+  });
+}
+
 function showRecipeMessage(message, kind = "error") {
   recipeMessage.textContent = message;
   recipeMessage.classList.toggle("success", kind === "success");
