@@ -50,7 +50,9 @@ omniagent file-tasks run \
   --execution agent
 ```
 
-命令默认使用已配置的模型服务商。运行完成后，成果保存在 `.task-attachments-demo/`，运行数据和附件快照保存在 `.task-attachments-demo/.runtime/`。启动任务工作区并打开命令输出的运行编号，可查看本次附件的文本预览或下载快照；修改示例源文件不会改变已有运行中的附件副本。使用 `--execution local` 可运行不需要模型的 CSV 合并任务，该模式要求至少两个 CSV 文件。
+运行前请配置模型服务商凭据。完成后，CLI 会输出 `run_id`；产物保存在 `.task-attachments-demo/`，运行数据和附件快照保存在 `.task-attachments-demo/.runtime/`。启动任务工作区后，打开 `http://127.0.0.1:8765/folder-tasks?run_id=<run_id>` 查看这次运行。详情页将“任务使用的附件”和“运行产物”分开展示：可展开每个附件预览实际送入代理的内容，也可点击“下载本次副本”；产物在独立的“运行产物”区域预览和下载。
+
+要确认运行保留的是原始附件快照，可在启动任务前将两个示例文件复制到临时目录；任务完成后编辑或替换原始示例文件，再从运行详情下载“本次副本”，用 `cmp` 与临时目录中的副本比较。两个文件内容仍一致，说明查看和下载读取的是这次运行保存的附件快照，而不是后来修改的源文件。使用 `--execution local` 可运行不需要模型的 CSV 合并任务，该模式要求至少两个 CSV 文件。
 
 ```sh
 omniagent folder-tasks web --data-dir .task-attachments-demo/.runtime
