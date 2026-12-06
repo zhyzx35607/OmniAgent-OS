@@ -327,6 +327,11 @@ function renderRun() {
   const working = documents.filter((document) => activeStatuses.has(document.status)).length;
 
   runSection.hidden = false;
+  const compareCurrent = document.querySelector("#compare-current");
+  if (compareCurrent) {
+    compareCurrent.hidden = active || failures > 0;
+    compareCurrent.dataset.runId = state.run.run_id;
+  }
   sourceCount.textContent = String(total);
   runProgress.max = Math.max(1, total);
   runProgress.value = finished;

@@ -6,6 +6,7 @@ import copy
 import hashlib
 import io
 import json
+import mimetypes
 import re
 import threading
 import time
@@ -24,6 +25,35 @@ from ..file_tasks.runtime import attachment_document
 from ..policy import Decision, Policy, evaluate
 from ..trace import EventLedger
 from .runner import FolderDocument, normalize_documents, run_documents
+
+
+def _response_artifacts(response: str) -> list[GeneratedFile]:
+    """Publish text files from an agent response using the documented JSON file shape."""
+    artifacts = [GeneratedFile("result.md", "text/markdown", response.encode("utf-8"))]
+    candidate = response.strip()
+    if candidate.startswith("```json") and candidate.endswith("```"):
+        candidate = candidate.removeprefix("```json").removesuffix("```").strip()
+    try:
+        payload = json.loads(candidate)
+    except json.JSONDecodeError:
+        return artifacts
+    files = payload.get("files") if isinstance(payload, dict) else None
+    if not isinstance(files, list):
+        return artifacts
+    for index, item in enumerate(files):
+        if not isinstance(item, dict) or not isinstance(item.get("path"), str):
+            raise ValueError(f"files[{index}] must include a path")
+        if not isinstance(item.get("content"), str):
+            raise ValueError(f"files[{index}].content must be text")
+        media_type = item.get("media_type") or mimetypes.guess_type(item["path"])[0]
+        if not isinstance(media_type, str) or not media_type:
+            raise ValueError(f"files[{index}].media_type must be text")
+        artifacts.append(
+            GeneratedFile(item["path"], media_type, item["content"].encode("utf-8"))
+        )
+    if len({item.path for item in artifacts}) != len(artifacts):
+        raise ValueError("generated artifact paths must be unique, including result.md")
+    return artifacts
 
 
 class FolderTaskManager:
@@ -89,6 +119,7 @@ class FolderTaskManager:
         state = {
             "schema_version": 1,
             "run_id": run_id,
+            "created_at": time.time(),
             "status": "queued",
             "execution": "agent",
             "inputs": [],
@@ -135,6 +166,7 @@ class FolderTaskManager:
         state = {
             "schema_version": 1,
             "run_id": run_id,
+            "created_at": time.time(),
             "status": "queued",
             "execution": execution,
             "file_task": True,
@@ -199,6 +231,10 @@ class FolderTaskManager:
             self._save(state)
         if not runnable_ids:
             return
+        with self._lock:
+            state = self._runs[run_id]
+            state.setdefault("started_at", time.time())
+            self._save(state)
         thread = threading.Thread(
             target=self._execute,
             args=(run_id, runnable_ids, approved_rule_indexes),
@@ -312,6 +348,7 @@ class FolderTaskManager:
 
     @staticmethod
     def _refresh_run_status(state: dict[str, Any]) -> None:
+        was_terminal = state.get("status") in {"completed", "failed"}
         statuses = [document["status"] for document in state["documents"]]
         if any(status in {"queued", "running"} for status in statuses):
             state["status"] = "running"
@@ -323,6 +360,14 @@ class FolderTaskManager:
             state["status"] = "failed"
         else:
             state["status"] = "completed"
+        if state["status"] in {"completed", "failed"} and (
+            not was_terminal or "completed_at" not in state
+        ):
+            state["completed_at"] = time.time()
+            if started_at := state.get("started_at"):
+                state["metrics"] = {
+                    "elapsed_seconds": max(0.0, state["completed_at"] - started_at)
+                }
 
     def _execute(self, run_id: str, document_ids: list[str],
                  approved_rule_indexes: dict[str, int]) -> None:
@@ -425,13 +470,7 @@ class FolderTaskManager:
                 if result["status"] != "succeeded":
                     self._set_document(run_id, task_id, "failed", result.get("error"))
                     return
-                generated = [
-                    GeneratedFile(
-                        "result.md",
-                        "text/markdown",
-                        result["text"].encode("utf-8"),
-                    )
-                ]
+                generated = _response_artifacts(result["text"])
             self._store_file_artifacts(run_id, generated)
             self._set_document(run_id, task_id, "succeeded")
         except Exception as error:
@@ -459,15 +498,23 @@ class FolderTaskManager:
     def _store_file_artifacts(self, run_id: str, generated: list[GeneratedFile]) -> None:
         records = []
         for item in generated:
+            path = item.path.replace("\\", "/")
+            parsed_path = PurePosixPath(path)
+            if (
+                not path
+                or parsed_path.is_absolute()
+                or any(part in {"", ".", ".."} for part in parsed_path.parts)
+            ):
+                raise ValueError(f"generated artifact path is invalid: {item.path!r}")
             artifact_id = hashlib.sha256(
-                item.path.encode("utf-8") + b"\0" + item.content
+                path.encode("utf-8") + b"\0" + item.content
             ).hexdigest()[:16]
             (self._run_dir(run_id) / "artifacts" / f"{artifact_id}.blob").write_bytes(
                 item.content
             )
             records.append({
                 "id": artifact_id,
-                "path": item.path,
+                "path": parsed_path.as_posix(),
                 "media_type": item.media_type,
                 "size": len(item.content),
                 "status": "completed",

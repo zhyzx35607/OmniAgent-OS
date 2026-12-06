@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="/folder-tasks/assets/styles.css" />
     <script src="/folder-tasks/assets/clarifications.js" defer></script>
     <script src="/folder-tasks/assets/inbox.js" defer></script>
+    <script src="/folder-tasks/assets/result_compare.js" defer></script>
   </head>
   <body>
     <header class="topbar">
@@ -43,6 +44,20 @@
         <div id="workspace-question-list" class="clarification-list" aria-live="polite">
           <p class="inbox-empty">代理需要补充信息时，相关任务会显示在这里。</p>
         </div>
+      </section>
+
+      <section id="saved-comparisons" class="comparison-section card" aria-labelledby="comparisons-title">
+        <div class="panel-heading">
+          <div><p class="eyebrow">SAVED RESULTS</p><h2 id="comparisons-title">Compare completed runs</h2></div>
+        </div>
+        <div class="comparison-picker-grid">
+          <label class="field-label" for="compare-left">First run<select id="compare-left" class="execution-select"></select></label>
+          <label class="field-label" for="compare-right">Second run<select id="compare-right" class="execution-select"></select></label>
+          <button id="compare-selected" class="primary-button" type="button">Compare runs</button>
+        </div>
+        <p id="comparison-message" class="message" role="status" hidden></p>
+        <div id="comparison-history" class="comparison-history" aria-live="polite"></div>
+        <article id="comparison-view" class="comparison-view" hidden></article>
       </section>
 
       <a class="workspace-card card" href="/folder-tasks">

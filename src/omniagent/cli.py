@@ -220,6 +220,8 @@ def main() -> None:
     folder_tasks.add_argument("args", nargs=argparse.REMAINDER)
     file_tasks = sub.add_parser("file-tasks", help="run an agent task with attached files")
     file_tasks.add_argument("args", nargs=argparse.REMAINDER)
+    compare = sub.add_parser("compare", help="compare two completed saved runs")
+    compare.add_argument("args", nargs=argparse.REMAINDER)
     run.add_argument("--scheduler", default="scheduler.jsonl")
     run.add_argument("--artifacts", default="omniagent-artifacts")
     run.add_argument("--provider")
@@ -523,6 +525,10 @@ def main() -> None:
         from .file_tasks.cli import main as file_tasks_main
 
         raise SystemExit(file_tasks_main(args.args))
+    elif args.command == "compare":
+        from .result_compare.cli import main as compare_main
+
+        raise SystemExit(compare_main(args.args))
     elif args.command == "task-app":
         _task_app_command(args)
     elif args.command == "recipe":

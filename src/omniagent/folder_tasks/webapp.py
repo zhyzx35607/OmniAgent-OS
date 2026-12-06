@@ -12,6 +12,8 @@ from urllib.parse import quote, urlsplit
 from ..artifact_store import ArtifactStoreError
 from ..artifact_viewer import ArtifactViewer
 from ..policy import Policy
+from ..result_compare.core import ComparisonStore
+from ..result_compare.report import render_html
 from ..submission import open_artifact
 from ..task_apps import TaskApp, TaskAppStore
 from ..task_recipes import RecipeField, TaskRecipe, TaskRecipeStore, submit_recipe
@@ -197,6 +199,37 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/result-comparisons/runs":
+            self._json({"runs": self._comparison_store().list_runs()})
+            return
+        if path == "/api/result-comparisons":
+            self._json({"comparisons": self._comparison_store().list_comparisons()})
+            return
+        comparison_match = re.fullmatch(
+            r"/api/result-comparisons/([a-f0-9]+)(/export)?", path
+        )
+        if comparison_match:
+            comparison_id, export = comparison_match.groups()
+            try:
+                comparison = self._comparison_store().get(comparison_id)
+            except KeyError:
+                self._error("comparison not found", 404)
+                return
+            if export:
+                body = render_html(comparison).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header(
+                    "Content-Disposition",
+                    "attachment; filename*=UTF-8''"
+                    + quote(f"comparison-{comparison_id}.html", safe=""),
+                )
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self._json(comparison)
+            return
         if path == "/api/task-recipes":
             store = self._task_recipe_store()
             self._json({
@@ -251,6 +284,11 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 disposition = "inline" if action == "preview" else "attachment"
                 self.send_response(200)
                 self.send_header("Content-Type", media_type)
+                if media_type.split(";", 1)[0].strip().lower() == "image/svg+xml":
+                    self.send_header(
+                        "Content-Security-Policy",
+                        "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+                    )
                 self.send_header(
                     "Content-Disposition",
                     f"{disposition}; filename*=UTF-8''{quote(filename, safe='')}",
@@ -329,6 +367,30 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/result-comparisons":
+            try:
+                body = self._body()
+                if not isinstance(body, dict):
+                    raise ValueError("comparison request must be an object")
+                left_id, right_id = body.get("left_run_id"), body.get("right_run_id")
+                if not isinstance(left_id, str) or not isinstance(right_id, str):
+                    raise ValueError("left_run_id and right_run_id are required")
+                store = self._comparison_store()
+                comparison = store.create(left_id, right_id)
+                if "notes" in body or "preferred_run_id" in body:
+                    comparison = store.update(
+                        comparison["id"],
+                        notes=body.get("notes"),
+                        preferred_run_id=body.get("preferred_run_id"),
+                    )
+            except KeyError:
+                self._error("completed run not found", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json(comparison, 201)
+            return
         if path == "/api/task-recipes/preview":
             try:
                 request = self._body()
@@ -537,6 +599,23 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_PATCH(self) -> None:
         path = urlsplit(self.path).path
+        comparison_match = re.fullmatch(r"/api/result-comparisons/([a-f0-9]+)", path)
+        if comparison_match:
+            try:
+                body = self._body()
+                if not isinstance(body, dict) or set(body) - {"notes", "preferred_run_id"}:
+                    raise ValueError("only notes and preferred_run_id can be updated")
+                comparison = self._comparison_store().update(
+                    comparison_match.group(1), **body
+                )
+            except KeyError:
+                self._error("comparison not found", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json(comparison)
+            return
         recipe_match = re.fullmatch(r"/api/task-recipes/([A-Za-z0-9_-]+)", path)
         if recipe_match:
             recipe_id = recipe_match.group(1)
