@@ -146,6 +146,7 @@ def test_agent_reads_saved_attachment_copies_and_folder_runs_still_work(tmp_path
     base_url = f"http://127.0.0.1:{server.server_port}"
     try:
         with urlopen(base_url + saved_inputs["campaign.md"]["preview_url"]) as response:
+            assert response.headers["Content-Type"] == "text/plain; charset=utf-8"
             assert response.read().decode("utf-8") == "社区活动将于周六举行。"
         with urlopen(base_url + saved_inputs["attendees.csv"]["download_url"]) as response:
             assert "attachment;" in response.headers["Content-Disposition"]

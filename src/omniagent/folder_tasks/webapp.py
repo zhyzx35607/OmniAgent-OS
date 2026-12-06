@@ -366,12 +366,8 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                     self._error("未找到此运行附件。", 404)
                     return
                 self.send_response(200)
-                self.send_header("Content-Type", media_type)
-                if media_type.split(";", 1)[0].strip().lower() == "image/svg+xml":
-                    self.send_header(
-                        "Content-Security-Policy",
-                        "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
-                    )
+                response_type = "text/plain; charset=utf-8" if action == "preview" else media_type
+                self.send_header("Content-Type", response_type)
                 self.send_header(
                     "Content-Disposition",
                     f"{'inline' if action == 'preview' else 'attachment'}; "
