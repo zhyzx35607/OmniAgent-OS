@@ -22,6 +22,7 @@ const openRunId = document.querySelector("#open-run-id");
 const runSection = document.querySelector("#run-section");
 const runState = document.querySelector("#run-state");
 const runSummary = document.querySelector("#run-summary");
+const executionBadge = document.querySelector("#execution-badge");
 const runProgress = document.querySelector("#run-progress");
 const progressLabel = document.querySelector("#progress-label");
 const bundleLink = document.querySelector("#bundle-link");
