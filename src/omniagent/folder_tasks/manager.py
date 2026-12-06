@@ -630,6 +630,14 @@ class FolderTaskManager:
                 artifact["download_url"] = (
                     f"/api/runs/{run_id}/artifacts/{artifact['id']}/download"
                 )
+        for attachment in result["inputs"]:
+            attachment_id = attachment["id"]
+            attachment["preview_url"] = (
+                f"/api/runs/{run_id}/inputs/{attachment_id}/preview"
+            )
+            attachment["download_url"] = (
+                f"/api/runs/{run_id}/inputs/{attachment_id}/download"
+            )
         return result
 
     def result_text(self, run_id: str, document_id: str) -> tuple[str, str]:
@@ -659,6 +667,27 @@ class FolderTaskManager:
             raise KeyError("completed artifact not found")
         content = (self._run_dir(run_id) / "artifacts" / f"{artifact_id}.blob").read_bytes()
         return content, PurePosixPath(artifact["path"]).name, artifact["media_type"]
+
+    def attachment_content(self, run_id: str, attachment_id: str) -> tuple[bytes, str, str]:
+        if not re.fullmatch(r"[a-f0-9]{16}", run_id) or not re.fullmatch(
+            r"[a-f0-9]{16}", attachment_id
+        ):
+            raise KeyError("attachment not found")
+        with self._lock:
+            state = self._runs.get(run_id)
+            if state is None:
+                raise KeyError("attachment not found")
+            attachment = next(
+                (item.copy() for item in state.get("inputs", []) if item["id"] == attachment_id),
+                None,
+            )
+        if attachment is None:
+            raise KeyError("attachment not found")
+        path = PurePosixPath(attachment["path"])
+        if path.is_absolute() or any(part in {"", ".", ".."} for part in path.parts):
+            raise ValueError("attachment path is invalid")
+        content = (self._run_dir(run_id) / "inputs" / Path(*path.parts)).read_bytes()
+        return content, path.name, attachment["media_type"]
 
     def artifacts_zip(self, run_id: str, artifact_ids: list[str] | None = None) -> bytes:
         state = self.get_run(run_id)

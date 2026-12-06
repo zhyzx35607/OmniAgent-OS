@@ -17,6 +17,7 @@ def attachment_document(
         if content is None:
             raise ValueError(f"{attachment.path} is not a UTF-8 text file the agent can read")
         sections.append(
+            f"Task workspace attachment path: inputs/{attachment.path}\n"
             f"----- BEGIN ATTACHED FILE: {attachment.path} -----\n"
             f"{content}\n"
             f"----- END ATTACHED FILE: {attachment.path} -----"

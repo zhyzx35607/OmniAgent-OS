@@ -399,7 +399,7 @@ function renderFileRun() {
     const download = document.createElement("a");
     download.className = "download-link";
     download.href = input.download_url || inputDownloadUrl(input);
-  download.download = inputName(input).split("/").pop();
+    download.download = inputName(input).split("/").pop();
     download.textContent = "下载本次副本";
     actions.append(download);
 

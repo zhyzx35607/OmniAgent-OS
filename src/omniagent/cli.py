@@ -218,7 +218,7 @@ def main() -> None:
     run.add_argument("--trace", default="omniagent.sqlite")
     folder_tasks = sub.add_parser("folder-tasks", help="run or serve the folder-task workflow")
     folder_tasks.add_argument("args", nargs=argparse.REMAINDER)
-    file_tasks = sub.add_parser("file-tasks", help="run an agent task with attached files")
+    file_tasks = sub.add_parser("file-tasks", help="启动带本地附件的代理任务")
     file_tasks.add_argument("args", nargs=argparse.REMAINDER)
     batch = sub.add_parser("batch", help="预览 CSV、映射工作流输入并批量启动任务")
     batch.add_argument("args", nargs=argparse.REMAINDER, help="批次子命令及其参数")

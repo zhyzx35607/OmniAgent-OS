@@ -53,17 +53,17 @@ def run_files(
         task = run["documents"][0]
         if task["status"] == "awaiting_approval" and task["approval_id"] not in reported_approvals:
             print(
-                f"Approval required. Review with `omniagent approval-inbox show "
-                f"{task['approval_id']} --store {approval_path}` then approve or reject it.",
+                f"此任务需要审批。请运行 `omniagent approval-inbox show "
+                f"{task['approval_id']} --store {approval_path}` 查看，再批准或拒绝。",
                 flush=True,
             )
             reported_approvals.add(task["approval_id"])
         for question in manager.list_clarifications("pending"):
             if question["run_id"] == run_id and question["id"] not in reported_questions:
                 print(
-                    f"Needs your answer: {question['question']}\n"
-                    f"Answer with `omniagent folder-tasks answer {question['id']} "
-                    f'"YOUR ANSWER" --data-dir {runtime_dir}`.',
+                    f"需要补充信息：{question['question']}\n"
+                    f"请运行 `omniagent folder-tasks answer {question['id']} "
+                    f'"你的回答" --data-dir {runtime_dir}` 继续任务。',
                     flush=True,
                 )
                 reported_questions.add(question["id"])
@@ -83,7 +83,7 @@ def run_files(
     if run["artifacts"]:
         (output / "results.zip").write_bytes(manager.artifacts_zip(run_id))
     (output / "manifest.json").write_text(
-        json.dumps(manifest, indent=2, sort_keys=True), encoding="utf-8"
+        json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True), encoding="utf-8"
     )
     print(json.dumps({
         "run_id": run_id,
@@ -92,19 +92,33 @@ def run_files(
         "out_dir": str(output),
         "artifacts": manifest["artifacts"],
         "approvals": str(approval_path),
-    }, indent=2, sort_keys=True))
+    }, ensure_ascii=False, indent=2, sort_keys=True))
     return 0 if run["status"] == "completed" else 1
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="omniagent file-tasks")
+    parser = argparse.ArgumentParser(
+        prog="omniagent file-tasks",
+        description="把多份本地 Markdown、文本或 CSV 附件交给代理，或在本地合并 CSV。",
+    )
     commands = parser.add_subparsers(dest="command", required=True)
-    run = commands.add_parser("run", help="attach files to one local or model-backed task")
-    run.add_argument("--file", action="append", required=True, help="file to attach (repeatable)")
-    run.add_argument("--instruction-file", required=True)
-    run.add_argument("--out", required=True, help="directory for generated files and ZIP")
-    run.add_argument("--execution", choices=("local", "agent"), default="agent")
-    run.add_argument("--policy", help="existing OmniAgent policy JSON")
+    run = commands.add_parser("run", help="运行一条带本地附件的任务")
+    run.add_argument(
+        "--file",
+        action="append",
+        required=True,
+        metavar="路径",
+        help="要附加的 Markdown、文本或 CSV 文件，可重复指定",
+    )
+    run.add_argument("--instruction-file", required=True, metavar="路径", help="任务指令文件")
+    run.add_argument("--out", required=True, metavar="目录", help="生成文件和运行副本的目录")
+    run.add_argument(
+        "--execution",
+        choices=("local", "agent"),
+        default="agent",
+        help="执行方式：agent 调用代理，local 本地合并多个 CSV（默认：agent）",
+    )
+    run.add_argument("--policy", metavar="路径", help="OmniAgent 策略 JSON 文件")
     args = parser.parse_args(argv)
     return run_files(
         args.file,

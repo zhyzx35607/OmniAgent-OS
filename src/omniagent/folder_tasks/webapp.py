@@ -352,6 +352,35 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             self._json({"questions": self.manager.list_clarifications("pending")})
             return
         if path.startswith("/api/runs/"):
+            input_match = re.fullmatch(
+                r"/api/runs/([a-f0-9]{16})/inputs/([a-f0-9]{16})/(preview|download)",
+                path,
+            )
+            if input_match:
+                run_id, attachment_id, action = input_match.groups()
+                try:
+                    body, filename, media_type = self.manager.attachment_content(
+                        run_id, attachment_id
+                    )
+                except (KeyError, OSError, ValueError):
+                    self._error("未找到此运行附件。", 404)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", media_type)
+                if media_type.split(";", 1)[0].strip().lower() == "image/svg+xml":
+                    self.send_header(
+                        "Content-Security-Policy",
+                        "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+                    )
+                self.send_header(
+                    "Content-Disposition",
+                    f"{'inline' if action == 'preview' else 'attachment'}; "
+                    f"filename*=UTF-8''{quote(filename, safe='')}",
+                )
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
             artifact_match = re.fullmatch(
                 r"/api/runs/([a-f0-9]+)/artifacts/([A-Za-z0-9_-]+)/(preview|download)",
                 path,
