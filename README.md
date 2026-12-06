@@ -9,6 +9,7 @@ OmniAgent-OS 是一个轻量级 Python 智能体运行框架，提供可重复�
 - 在工具沙箱中按能力授权、JSON Schema 校验和超时控制执行工具。
 - 通过 `LLMRouter` 接入 OpenAI Responses、OpenAI Chat Completions、Anthropic Messages 和 Gemini，并提供显式离线模拟模式。
 - 使用任务工作区处理文件夹或附件，管理澄清问题、审批和文件运行。
+- 启动代理任务时附加多个 Markdown、文本或 CSV 文件；运行详情保存所用副本，支持预览和下载。
 - 在已完成运行详情中查看已登记的 Markdown、图片和 CSV 成果，预览或下载单个文件，并导出带运行摘要和文件目录的 ZIP 成果包。
 - 使用可复用任务表单、配方、评测套件、知识图谱和分布式执行示例扩展工作流。
 
@@ -34,6 +35,25 @@ omniagent folder-tasks web --data-dir .folder_tasks
 
 ```sh
 python3 scripts/smoke_artifact_packet.py
+```
+
+### 使用本地资料启动代理任务
+
+`examples/task_attachments/` 提供了一份原创纸桥活动说明、一份匿名报名 CSV 和对应指令。安装项目后，可以通过重复传入 `--file` 将两份本地资料一起交给代理：
+
+```sh
+omniagent file-tasks run \
+  --file examples/task_attachments/activity-brief.md \
+  --file examples/task_attachments/signups.csv \
+  --instruction-file examples/task_attachments/instruction.md \
+  --out .task-attachments-demo \
+  --execution agent
+```
+
+命令默认使用已配置的模型服务商。运行完成后，成果保存在 `.task-attachments-demo/`，运行数据和附件快照保存在 `.task-attachments-demo/.runtime/`。启动任务工作区并打开命令输出的运行编号，可查看本次附件的文本预览或下载快照；修改示例源文件不会改变已有运行中的附件副本。使用 `--execution local` 可运行不需要模型的 CSV 合并任务，该模式要求至少两个 CSV 文件。
+
+```sh
+omniagent folder-tasks web --data-dir .task-attachments-demo/.runtime
 ```
 
 ### CSV 批量任务
