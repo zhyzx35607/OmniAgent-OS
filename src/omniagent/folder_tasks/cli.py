@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -137,11 +138,20 @@ def main(argv: list[str] | None = None) -> int:
     answer.add_argument("question_id")
     answer.add_argument("answer")
     answer.add_argument("--data-dir", default=".folder_tasks", help="运行数据目录")
-    artifacts = commands.add_parser("artifacts", help="列举或导出本次运行的成果")
+    artifacts = commands.add_parser("artifacts", help="查看或导出本次运行的成果")
     artifact_actions = artifacts.add_subparsers(dest="artifact_command", required=True)
     listing = artifact_actions.add_parser("list", help="列出已登记且存在的运行产物")
     listing.add_argument("run_id", help="运行编号")
     listing.add_argument("--data-dir", default=".folder_tasks", help="运行数据目录")
+    preview = artifact_actions.add_parser("preview", help="在终端预览文本类运行产物")
+    preview.add_argument("run_id", help="运行编号")
+    preview.add_argument("artifact_id", help="产物编号，可从 list 输出中获取")
+    preview.add_argument("--data-dir", default=".folder_tasks", help="运行数据目录")
+    download = artifact_actions.add_parser("download", help="下载单个运行产物")
+    download.add_argument("run_id", help="运行编号")
+    download.add_argument("artifact_id", help="产物编号，可从 list 输出中获取")
+    download.add_argument("output", type=Path, help="产物保存路径")
+    download.add_argument("--data-dir", default=".folder_tasks", help="运行数据目录")
     export = artifact_actions.add_parser("export", help="导出包含目录和运行摘要的成果包")
     export.add_argument("run_id", help="运行编号")
     export.add_argument("output", type=Path, help="成果 ZIP 保存路径")
@@ -172,6 +182,26 @@ def main(argv: list[str] | None = None) -> int:
                         indent=2,
                     )
                 )
+                return 0
+            if args.artifact_command == "preview":
+                content, _, media_type = viewer.read_artifact(args.run_id, args.artifact_id)
+                media_type = media_type.split(";", 1)[0].strip().lower()
+                if not (
+                    media_type.startswith("text/")
+                    or media_type in {"application/json", "image/svg+xml"}
+                ):
+                    raise ValueError(f"此产物类型不支持终端预览：{media_type}")
+                try:
+                    sys.stdout.write(content.decode("utf-8"))
+                except UnicodeDecodeError as error:
+                    raise ValueError("此产物不是 UTF-8 文本，无法在终端预览") from error
+                return 0
+            if args.artifact_command == "download":
+                content, filename, _ = viewer.read_artifact(args.run_id, args.artifact_id)
+                output = args.output.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_bytes(content)
+                print(f"已下载产物 {filename}：{output}")
                 return 0
             output = viewer.export_run(args.run_id, args.output)
         except (KeyError, OSError, ValueError) as error:
