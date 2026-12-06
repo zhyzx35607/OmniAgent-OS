@@ -30,7 +30,7 @@ python3 -m pip install -e '.[dev]'
 omniagent folder-tasks web --data-dir .folder_tasks
 ```
 
-打开 <http://127.0.0.1:8765/folder-tasks>。需要检查产物打包完整流程时，可运行内置 smoke 示例。它会创建临时工作区、通过本地运行入口生成 Markdown、图片和 CSV，访问运行详情并验证 CLI 导出 ZIP 的文件内容：
+打开 <http://127.0.0.1:8765/folder-tasks>。需要检查产物交付流程时，可运行内置 smoke 示例。它会创建临时工作区、通过本地运行入口生成 Markdown、图片和 CSV，并验证详情页接口与 CLI 的列举、预览、单文件下载和 ZIP 导出：
 
 ```sh
 python3 scripts/smoke_artifact_packet.py
@@ -73,6 +73,8 @@ omniagent folder-tasks answer QUESTION_ID "中文" --data-dir .folder_tasks
 
 # 查看某次文件任务的成果并导出成果包
 omniagent folder-tasks artifacts list RUN_ID --data-dir .folder_tasks
+omniagent folder-tasks artifacts preview RUN_ID ARTIFACT_ID --data-dir .folder_tasks
+omniagent folder-tasks artifacts download RUN_ID ARTIFACT_ID summary.md --data-dir .folder_tasks
 omniagent folder-tasks artifacts export RUN_ID results.zip --data-dir .folder_tasks
 
 # 检索追踪、运行评测和运行分布式执行示例
