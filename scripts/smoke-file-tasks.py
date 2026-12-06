@@ -240,9 +240,13 @@ def agent_example_smoke() -> int:
                     io.StringIO(artifact_contents["分场报名清单.csv"].decode("utf-8"))
                 )
             )
-            required_columns = {"偏好时段", "报名编号", "兴趣方向", "报名人数"}
+            required_columns = {"报名编号", "兴趣方向", "报名人数"}
             output_columns = set(output_rows[0]) if output_rows else set()
-            if not required_columns <= output_columns:
+            session_column = next(
+                (name for name in ("场次", "偏好时段") if name in output_columns),
+                None,
+            )
+            if not required_columns <= output_columns or session_column is None:
                 raise RuntimeError("the grouped signup CSV omitted a required original column")
             source_by_id = {row["报名编号"]: row for row in source_rows}
             output_by_id = {row["报名编号"]: row for row in output_rows}
@@ -252,7 +256,7 @@ def agent_example_smoke() -> int:
                 if any(
                     output_by_id[signup_id][column] != source_row[column]
                     for column in required_columns
-                ):
+                ) or output_by_id[signup_id][session_column] != source_row["偏好时段"]:
                     raise RuntimeError(f"the grouped signup CSV changed source row {signup_id}")
 
             print(
