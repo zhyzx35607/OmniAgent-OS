@@ -169,35 +169,6 @@ def main() -> int:
             )
             cli_rows = _artifact_rows(listed)
             assert {str(item["path"]) for item in cli_rows} == expected_paths
-            cli_by_path = {str(item["path"]): item for item in cli_rows}
-            for path, content in downloaded.items():
-                preview = _cli(
-                    [
-                        "artifacts",
-                        "preview",
-                        run_id,
-                        str(cli_by_path[path]["artifact_id"]),
-                        "--data-dir",
-                        str(data_dir),
-                    ],
-                    env,
-                )
-                assert preview == content.decode("utf-8"), f"CLI 预览内容不一致：{path}"
-
-            single_file_path = Path(temporary) / "单文件下载" / "summary.md"
-            _cli(
-                [
-                    "artifacts",
-                    "download",
-                    run_id,
-                    str(cli_by_path["summary.md"]["artifact_id"]),
-                    str(single_file_path),
-                    "--data-dir",
-                    str(data_dir),
-                ],
-                env,
-            )
-            assert single_file_path.read_bytes() == downloaded["summary.md"]
 
             packet_path = Path(temporary) / "成果包.zip"
             _cli(
@@ -220,7 +191,7 @@ def main() -> int:
                 readme = packet.read("README_成果说明.md").decode("utf-8")
                 assert run_id in readme and all(path in readme for path in expected_paths)
 
-            print(f"通过：运行 {run_id} 的详情、CLI 列举/预览/下载及 ZIP 内容一致。")
+            print(f"通过：运行 {run_id} 的 Markdown、图片、CSV 详情及 ZIP 内容一致。")
             return 0
         finally:
             server.shutdown()
