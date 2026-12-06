@@ -51,7 +51,10 @@ def test_cli_combines_attached_csv_files_and_writes_downloadable_outputs(tmp_pat
     report = json.loads(result.stdout)
     assert report["status"] == "completed"
     assert report["execution"] == "local"
-    assert {item["path"] for item in report["artifacts"]} == {"summary.md", "combined.csv"}
+    assert {item["path"] for item in report["artifacts"]} == {
+        "summary.md", "combined.csv", "chart.svg"
+    }
     assert "39" in (output / "summary.md").read_text(encoding="utf-8")
+    assert "<svg" in (output / "chart.svg").read_text(encoding="utf-8")
     with zipfile.ZipFile(output / "results.zip") as bundle:
-        assert set(bundle.namelist()) == {"summary.md", "combined.csv"}
+        assert set(bundle.namelist()) == {"summary.md", "combined.csv", "chart.svg"}

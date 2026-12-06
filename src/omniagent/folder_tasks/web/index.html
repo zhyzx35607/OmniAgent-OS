@@ -1,105 +1,111 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light" />
-    <title>File tasks · OmniAgent</title>
+    <title>文件任务 · OmniAgent</title>
     <link rel="stylesheet" href="/folder-tasks/assets/styles.css" />
     <script src="/folder-tasks/assets/clarifications.js" defer></script>
     <script src="/folder-tasks/assets/app.js" defer></script>
   </head>
   <body>
     <header class="topbar">
-      <a class="brand" href="/" aria-label="OmniAgent home">
+      <a class="brand" href="/" aria-label="OmniAgent 首页">
         <span class="brand-mark" aria-hidden="true">O</span>
         <span>OmniAgent</span>
       </a>
-      <nav aria-label="Main navigation">
-        <a class="nav-link" href="/">Home</a>
-        <a class="nav-link active" href="/folder-tasks" aria-current="page">Folder tasks</a>
-        <a class="nav-link" href="#task-recipes">Recipes</a>
+      <nav aria-label="主导航">
+        <a class="nav-link" href="/">首页</a>
+        <a class="nav-link active" href="/folder-tasks" aria-current="page">文件任务</a>
+        <a class="nav-link" href="#task-recipes">任务模板</a>
       </nav>
-      <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> Local workspace</span>
+      <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> 本地工作区</span>
     </header>
 
     <main class="page-shell">
       <div class="page-heading">
         <div>
-          <p class="eyebrow">DOCUMENT WORKSPACE</p>
-          <h1>File tasks</h1>
-          <p class="heading-copy">Attach files to a task or apply one instruction across a folder.</p>
+          <p class="eyebrow">文档工作区</p>
+          <h1>文件任务</h1>
+          <p class="heading-copy">为任务添加文件，或将同一条指令应用到整个文件夹。</p>
         </div>
-        <div class="step-indicator" aria-label="Choose documents, write instruction, review results">
+        <div class="step-indicator" aria-label="选择文件、填写指令、查看结果">
           <span class="step-number">01</span>
-          <span>Choose · Instruct · Review</span>
+          <span>选择 · 指令 · 查看</span>
         </div>
       </div>
+
+      <form id="open-run-form" class="open-run-form card">
+        <label class="field-label" for="open-run-id">打开已有运行</label>
+        <input id="open-run-id" type="text" autocomplete="off" placeholder="输入运行编号" />
+        <button class="text-button primary" type="submit">打开运行</button>
+      </form>
 
       <section class="composer card" aria-labelledby="composer-title">
         <div class="section-title-row">
           <div>
-            <p class="eyebrow">NEW RUN</p>
-            <h2 id="composer-title">Start a task</h2>
+            <p class="eyebrow">新建运行</p>
+            <h2 id="composer-title">开始任务</h2>
           </div>
-          <span class="quiet-label"><span class="small-lock" aria-hidden="true">●</span> Files stay in this workspace</span>
+          <span class="quiet-label"><span class="small-lock" aria-hidden="true">●</span> 文件保存在此工作区</span>
         </div>
 
         <div class="setup-grid">
           <div class="file-column">
-            <label class="field-label" for="folder-input">Source documents</label>
+            <label class="field-label" for="folder-input">源文件</label>
             <label class="folder-picker" for="folder-input">
               <span class="folder-icon" aria-hidden="true">
                 <svg viewBox="0 0 32 32" focusable="false"><path d="M4.5 8.5h9l2.4 2.7h11.6v12.3H4.5z"/><path d="M4.5 11.2h23l-2.3 12.3H6.7z"/></svg>
               </span>
               <span class="picker-copy">
-                <strong>Choose a folder</strong>
-                <span>Markdown and text files are included</span>
+                <strong>选择文件夹</strong>
+                <span>支持 Markdown 和文本文件</span>
               </span>
-              <span class="picker-action">Browse</span>
+              <span class="picker-action">浏览</span>
               <input id="folder-input" type="file" webkitdirectory directory multiple accept=".md,.markdown,.txt,.text,text/markdown,text/plain" />
             </label>
-            <p id="file-summary" class="field-hint">Select a folder to see its supported documents.</p>
-            <ul id="selected-files" class="selected-files" aria-label="Selected source documents" hidden></ul>
+            <p id="file-summary" class="field-hint">选择文件夹后可查看支持的文档。</p>
+            <ul id="selected-files" class="selected-files" aria-label="已选源文件" hidden></ul>
             <div class="attachment-picker">
               <label class="attach-button" for="attachment-input">
-                <span aria-hidden="true">＋</span> Attach Files
+                <span aria-hidden="true">＋</span> 添加文件
                 <input id="attachment-input" type="file" multiple />
               </label>
-              <span id="attachment-summary" class="field-hint">Attach one or more files to give a task its own inputs.</span>
+              <span id="attachment-summary" class="field-hint">添加一个或多个文件作为任务输入。</span>
             </div>
-            <ul id="attached-files" class="attached-files" aria-label="Attached task files" hidden></ul>
+            <ul id="attached-files" class="attached-files" aria-label="已添加的任务文件" hidden></ul>
             <div id="execution-choice" class="execution-choice" hidden>
-              <label class="field-label" for="attachment-execution">How should this task run?</label>
+              <label class="field-label" for="attachment-execution">运行方式</label>
               <select id="attachment-execution" class="execution-select">
-                <option value="local">Local CSV merge · no model call</option>
-                <option value="agent">Model-backed agent · approval policy applies</option>
+                <option value="local">本地合并 CSV · 不调用模型</option>
+                <option value="agent">模型代理 · 遵循审批策略</option>
               </select>
               <p id="execution-hint" class="field-hint"></p>
             </div>
             <div id="upload-progress" class="upload-progress" hidden>
               <div class="upload-progress-heading">
-                <span id="upload-label">Preparing files…</span>
+                <span id="upload-label">正在准备文件…</span>
                 <span id="upload-percent">0%</span>
               </div>
-              <progress id="upload-bar" max="100" value="0" aria-label="File upload progress"></progress>
+              <progress id="upload-bar" max="100" value="0" aria-label="文件上传进度"></progress>
             </div>
           </div>
 
           <div class="instruction-column">
-            <label class="field-label" for="instruction">Instruction</label>
-            <textarea id="instruction" rows="5" placeholder="For each meeting note, extract decisions, owners, and due dates. Keep the original meaning and use concise bullets."></textarea>
+            <label class="field-label" for="instruction">任务指令</label>
+            <textarea id="instruction" rows="5" placeholder="从每份会议记录中提取决定、负责人和截止日期，保留原意并使用简洁的项目符号。"></textarea>
             <div class="instruction-footer">
-              <p id="instruction-hint" class="field-hint">The same instruction is applied to every selected document.</p>
+              <p id="instruction-hint" class="field-hint">同一条指令将应用于每份所选文档。</p>
               <span id="character-count" class="character-count">0</span>
             </div>
           </div>
         </div>
 
         <div class="composer-footer">
-          <p class="run-note"><span class="note-icon" aria-hidden="true">↳</span><span id="run-note-copy">Each source gets its own result file.</span></p>
+          <p class="run-note"><span class="note-icon" aria-hidden="true">↳</span><span id="run-note-copy">每份源文件都会生成独立结果。</span></p>
           <button id="run-button" class="primary-button" type="button" disabled>
-            <span>Run on folder</span><span class="button-arrow" aria-hidden="true">↗</span>
+            <span>处理文件夹</span><span class="button-arrow" aria-hidden="true">↗</span>
           </button>
         </div>
         <p id="form-message" class="message" role="status" aria-live="polite" hidden></p>
@@ -110,21 +116,21 @@
           <div class="run-overview-main">
             <div class="run-title-line">
               <div>
-                <p class="eyebrow">CURRENT RUN</p>
-                <h2 id="run-title">Document results</h2>
+                <p class="eyebrow">当前运行</p>
+                <h2 id="run-title">运行结果</h2>
               </div>
-              <span id="run-state" class="run-state"><span class="state-dot" aria-hidden="true"></span><span>Preparing</span></span>
+              <span id="run-state" class="run-state"><span class="state-dot" aria-hidden="true"></span><span>准备中</span></span>
             </div>
-            <p id="run-summary" class="run-summary">Your documents will appear here as they finish.</p>
+            <p id="run-summary" class="run-summary">文档完成后会显示在这里。</p>
             <p id="execution-badge" class="execution-badge" hidden></p>
             <div class="progress-line">
-              <progress id="run-progress" max="1" value="0" aria-label="Document run progress"></progress>
-              <span id="progress-label" class="progress-label">0 of 0</span>
+              <progress id="run-progress" max="1" value="0" aria-label="文档运行进度"></progress>
+              <span id="progress-label" class="progress-label">0 / 0</span>
             </div>
           </div>
           <a id="bundle-link" class="bundle-button" href="#" hidden>
             <span class="zip-icon" aria-hidden="true">ZIP</span>
-            Download all
+            下载成果包
           </a>
         </div>
 
@@ -132,8 +138,8 @@
           <section id="file-task-status" class="file-task-status card" aria-live="polite" hidden>
             <div class="file-task-status-row">
               <div>
-                <p class="eyebrow">TASK STATUS</p>
-                <h2 id="file-task-status-label">Preparing task</h2>
+                <p class="eyebrow">任务状态</p>
+                <h2 id="file-task-status-label">任务准备中</h2>
                 <p id="file-task-status-message" class="field-hint"></p>
               </div>
               <div id="file-task-status-actions" class="detail-actions"></div>
@@ -143,41 +149,50 @@
           <section class="file-run-panel card" aria-labelledby="input-files-title">
             <div class="panel-heading">
               <div>
-                <p class="eyebrow">INPUT FILES</p>
-                <h2 id="input-files-title">Attached files <span id="input-file-count" class="count-pill">0</span></h2>
+                <p class="eyebrow">输入文件</p>
+                <h2 id="input-files-title">已添加文件 <span id="input-file-count" class="count-pill">0</span></h2>
               </div>
             </div>
             <div id="input-file-list" class="file-run-list"></div>
           </section>
-          <section class="file-run-panel card" aria-labelledby="generated-artifacts-title">
-            <div class="panel-heading artifacts-heading">
-              <div>
-                <p class="eyebrow">FINISHED WORK</p>
-                <h2 id="generated-artifacts-title">Generated artifacts <span id="artifact-count" class="count-pill">0</span></h2>
-              </div>
-              <button id="download-selected" class="text-button primary" type="button" disabled>Download selected ZIP</button>
-            </div>
-            <div id="generated-artifact-list" class="file-run-list"></div>
-            <p id="artifact-empty" class="file-run-empty">Generated files will appear here when the task completes.</p>
-          </section>
         </div>
+
+        <section id="artifact-gallery" class="artifact-gallery card" aria-labelledby="artifact-gallery-title">
+          <div class="panel-heading artifact-gallery-heading">
+            <div>
+              <p class="eyebrow">运行产物</p>
+              <h2 id="artifact-gallery-title">本次运行成果 <span id="artifact-count" class="count-pill">0</span></h2>
+            </div>
+            <label class="artifact-filter-label" for="artifact-filter">类型筛选
+              <select id="artifact-filter" class="execution-select">
+                <option value="all">全部类型</option>
+                <option value="markdown">Markdown</option>
+                <option value="image">图片</option>
+                <option value="csv">CSV 表格</option>
+                <option value="other">其他</option>
+              </select>
+            </label>
+          </div>
+          <div id="generated-artifact-list" class="artifact-gallery-list"></div>
+          <p id="artifact-empty" class="file-run-empty">本次运行暂无已登记且存在的产物。</p>
+        </section>
 
         <div class="results-layout">
           <aside class="source-panel card" aria-labelledby="source-list-title">
             <div class="panel-heading">
               <div>
-                <p class="eyebrow">SOURCES</p>
-                <h2 id="source-list-title">Documents <span id="source-count" class="count-pill">0</span></h2>
+                <p class="eyebrow">源文档</p>
+                <h2 id="source-list-title">文档 <span id="source-count" class="count-pill">0</span></h2>
               </div>
             </div>
-            <div id="source-list" class="source-list" role="listbox" aria-label="Run documents"></div>
+            <div id="source-list" class="source-list" role="listbox" aria-label="运行文档"></div>
           </aside>
 
-          <section id="document-detail" class="document-panel card" aria-live="polite" aria-label="Selected document result">
+          <section id="document-detail" class="document-panel card" aria-live="polite" aria-label="所选文档结果">
             <div class="empty-detail">
               <span class="empty-icon" aria-hidden="true">▤</span>
-              <h2>Select a document</h2>
-              <p>Choose a source from the list to review its individual result.</p>
+              <h2>选择文档</h2>
+              <p>从列表中选择源文件以查看单独的运行结果。</p>
             </div>
           </section>
         </div>
@@ -186,59 +201,59 @@
       <section id="task-recipes" class="recipes-section" aria-labelledby="recipes-title">
         <div class="recipes-heading">
           <div>
-            <p class="eyebrow">REUSABLE TASKS</p>
-            <h2 id="recipes-title">Recipe gallery</h2>
+            <p class="eyebrow">可复用任务</p>
+            <h2 id="recipes-title">任务模板库</h2>
           </div>
-          <p class="field-hint">Choose a recipe, add its inputs, and review the instructions before launch.</p>
+          <p class="field-hint">选择模板、添加输入，并在启动前检查指令。</p>
         </div>
         <div class="recipes-layout">
-          <aside class="recipe-library card" aria-label="Saved task recipes">
+          <aside class="recipe-library card" aria-label="已保存的任务模板">
             <div id="recipe-library" class="recipe-list"></div>
-            <p id="recipe-empty" class="recipe-empty">Save a successful task as a recipe to start a library.</p>
+            <p id="recipe-empty" class="recipe-empty">将成功任务保存为模板，开始建立模板库。</p>
           </aside>
-          <section id="recipe-editor" class="recipe-editor card" aria-label="Task recipe editor" hidden>
+          <section id="recipe-editor" class="recipe-editor card" aria-label="任务模板编辑器" hidden>
             <div class="recipe-editor-heading">
               <div>
-                <p class="eyebrow">RECIPE INPUTS</p>
-                <h2 id="recipe-editor-title">Reusable task</h2>
+                <p class="eyebrow">模板设置</p>
+                <h2 id="recipe-editor-title">可复用任务</h2>
               </div>
               <span id="recipe-source" class="quiet-label"></span>
             </div>
-            <label class="field-label" for="recipe-name">Recipe name</label>
+            <label class="field-label" for="recipe-name">模板名称</label>
             <input id="recipe-name" class="recipe-text-input" type="text" maxlength="120" />
-            <label class="field-label" for="recipe-template">Instructions</label>
+            <label class="field-label" for="recipe-template">任务指令</label>
             <textarea id="recipe-template" rows="7" spellcheck="false"></textarea>
             <div class="recipe-fields-heading">
-              <span class="field-label">Fill-in fields</span>
-              <button id="recipe-add-field" class="text-button" type="button">Add field</button>
+              <span class="field-label">填写字段</span>
+              <button id="recipe-add-field" class="text-button" type="button">添加字段</button>
             </div>
             <div id="recipe-fields" class="recipe-fields"></div>
             <div class="recipe-preview-block">
               <div class="recipe-preview-heading">
-                <span class="field-label">Full instruction preview</span>
-                <span class="quiet-label">Updates with your values</span>
+                <span class="field-label">完整指令预览</span>
+                <span class="quiet-label">随输入内容更新</span>
               </div>
               <pre id="recipe-preview" class="preview-content" aria-live="polite"></pre>
             </div>
-            <p class="recipe-approval-note">Launching creates a fresh task and follows the workspace approval policy.</p>
+            <p class="recipe-approval-note">启动后会创建新任务，并遵循工作区审批策略。</p>
             <div class="recipe-actions">
-              <button id="recipe-save" class="text-button" type="button">Save changes</button>
-              <button id="recipe-run" class="primary-button" type="button">Launch task</button>
+              <button id="recipe-save" class="text-button" type="button">保存更改</button>
+              <button id="recipe-run" class="primary-button" type="button">启动任务</button>
             </div>
             <p id="recipe-message" class="message" role="status" aria-live="polite" hidden></p>
             <p id="recipe-approval-message" class="recipe-approval-message" role="status" aria-live="polite" hidden></p>
-            <section id="recipe-result" class="recipe-result" aria-label="Latest recipe result" hidden>
+            <section id="recipe-result" class="recipe-result" aria-label="最新模板运行结果" hidden>
               <div class="recipe-result-heading">
-                <h3>Latest result</h3>
-                <a id="recipe-result-artifact" class="recipe-artifact-link" href="#" download hidden>Open artifact</a>
+                <h3>最新结果</h3>
+                <a id="recipe-result-artifact" class="recipe-artifact-link" href="#" download hidden>打开产物</a>
               </div>
               <p id="recipe-result-run" class="recipe-result-run"></p>
               <pre id="recipe-result-output" class="preview-content"></pre>
             </section>
             <div class="recipe-history-block">
-              <h3>Recent runs</h3>
+              <h3>最近运行</h3>
               <div id="recipe-history" class="recipe-history"></div>
-              <p id="recipe-history-empty" class="field-hint">No runs yet.</p>
+              <p id="recipe-history-empty" class="field-hint">暂无运行记录。</p>
             </div>
           </section>
         </div>
@@ -246,24 +261,24 @@
 
       <dialog id="recipe-create-dialog" class="recipe-create-dialog" aria-labelledby="recipe-create-title">
         <form id="recipe-create-form" method="dialog">
-          <p class="eyebrow">SAVE COMPLETED TASK</p>
-          <h2 id="recipe-create-title">Create a recipe</h2>
-          <label class="field-label" for="recipe-create-name">Recipe name</label>
+          <p class="eyebrow">保存已完成任务</p>
+          <h2 id="recipe-create-title">创建任务模板</h2>
+          <label class="field-label" for="recipe-create-name">模板名称</label>
           <input id="recipe-create-name" class="recipe-text-input" type="text" maxlength="120" required />
           <label class="recipe-choice">
             <input id="recipe-use-instructions" type="checkbox" />
-            <span><strong>Reuse this task's instructions</strong><small>Keep the instruction text as a reusable template.</small></span>
+            <span><strong>复用此任务的指令</strong><small>将任务指令保存为可复用模板。</small></span>
           </label>
           <label class="recipe-choice">
             <input id="recipe-use-attachment" type="checkbox" />
-            <span><strong>Add a replaceable file input</strong><small id="recipe-source-label">The completed source is never copied into the recipe.</small></span>
+            <span><strong>添加可替换的文件输入</strong><small id="recipe-source-label">已完成任务中的源文件不会复制到模板。</small></span>
           </label>
-          <label id="recipe-attachment-label-wrap" class="field-label recipe-attachment-label" for="recipe-attachment-label" hidden>File field label</label>
+          <label id="recipe-attachment-label-wrap" class="field-label recipe-attachment-label" for="recipe-attachment-label" hidden>文件字段名称</label>
           <input id="recipe-attachment-label" class="recipe-text-input" type="text" maxlength="120" hidden />
           <p id="recipe-create-message" class="message" role="status" aria-live="polite" hidden></p>
           <div class="recipe-actions">
-            <button id="recipe-create-cancel" class="text-button" type="button">Cancel</button>
-            <button id="recipe-create-save" class="primary-button" type="submit" disabled>Save recipe</button>
+            <button id="recipe-create-cancel" class="text-button" type="button">取消</button>
+            <button id="recipe-create-save" class="primary-button" type="submit" disabled>保存模板</button>
           </div>
         </form>
       </dialog>
@@ -271,7 +286,7 @@
 
     <footer class="page-footer">
       <span>OMNIAGENT</span>
-      <span>Inputs in. Finished work out.</span>
+      <span>输入任务，交付成果。</span>
     </footer>
   </body>
 </html>

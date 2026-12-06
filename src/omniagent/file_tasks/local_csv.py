@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import html
 import io
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -49,13 +50,13 @@ def combine_csv_files(attachments: Iterable[FileAttachment]) -> list[GeneratedFi
     writer = csv.DictWriter(output, fieldnames=combined_headers, lineterminator="\n")
     writer.writeheader()
     total_rows = 0
-    summary_lines = ["# Combined CSV summary", "", f"Files combined: {len(files)}", ""]
+    summary_lines = ["# CSV 合并摘要", "", f"合并文件数：{len(files)}", ""]
     numeric_totals = {name: Decimal(0) for name in headers}
     numeric_columns = {name: True for name in headers}
     numeric_values = {name: False for name in headers}
     for attachment, rows in parsed_files:
         total_rows += len(rows)
-        summary_lines.append(f"- `{attachment.path}`: {len(rows)} rows")
+        summary_lines.append(f"- `{attachment.path}`：{len(rows)} 行")
         for row in rows:
             writer.writerow({**row, source_column: attachment.path})
             for name in headers:
@@ -78,18 +79,56 @@ def combine_csv_files(attachments: Iterable[FileAttachment]) -> list[GeneratedFi
         if numeric_columns[name] and numeric_values[name]
     ]
     summary_lines.extend(
-        ["", f"Combined rows: {total_rows}", "", "Columns: " + ", ".join(combined_headers), ""]
+        ["", f"合并总行数：{total_rows}", "", "列：" + "、".join(combined_headers), ""]
     )
-    summary_lines.append("Numeric totals:")
+    summary_lines.append("数值列合计：")
     if totals:
-        summary_lines.extend(f"- `{name}`: {value}" for name, value in totals)
+        summary_lines.extend(f"- `{name}`：{value}" for name, value in totals)
     else:
-        summary_lines.append("- None")
+        summary_lines.append("- 无")
     summary_lines.append("")
-    return [
+    generated = [
         GeneratedFile("summary.md", "text/markdown", "\n".join(summary_lines).encode("utf-8")),
         GeneratedFile("combined.csv", "text/csv", output.getvalue().encode("utf-8")),
     ]
+    if totals:
+        generated.append(GeneratedFile("chart.svg", "image/svg+xml", _totals_chart(totals)))
+    return generated
+
+
+def _totals_chart(totals: list[tuple[str, str]]) -> bytes:
+    parsed_totals = [(name, Decimal(value)) for name, value in totals]
+    scale = max(abs(value) for _, value in parsed_totals)
+    scale = scale or Decimal(1)
+    width = 680
+    row_height = 42
+    height = 72 + row_height * len(parsed_totals)
+    bars = []
+    for index, (name, value) in enumerate(parsed_totals):
+        y = 54 + index * row_height
+        bar_width = max(2, int(float(abs(value / scale)) * 360))
+        bars.append(
+            f'<text x="16" y="{y + 18}" class="label">{html.escape(name)}</text>'
+            f'<rect x="210" y="{y}" width="{bar_width}" height="26" rx="4" '
+            'fill="#3976d2" />'
+            f'<text x="{220 + bar_width}" y="{y + 18}" class="value">'
+            f'{html.escape(_format_total(value))}</text>'
+        )
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" role="img" '
+        f'aria-labelledby="title description" width="{width}" height="{height}" '
+        f'viewBox="0 0 {width} {height}">'
+        '<title id="title">CSV 数值汇总</title>'
+        '<desc id="description">合并表格中各数值列的总和</desc>'
+        '<rect width="100%" height="100%" rx="12" fill="#f7f9fc" />'
+        '<text x="16" y="30" class="heading">数值列汇总</text>'
+        '<style>text{font-family:system-ui,sans-serif;fill:#20324a}'
+        '.heading{font-size:16px;font-weight:700}.label,.value{font-size:13px}'
+        '.value{font-variant-numeric:tabular-nums}</style>'
+        + "".join(bars)
+        + "</svg>"
+    )
+    return svg.encode("utf-8")
 
 
 def _format_total(value: Decimal) -> str:

@@ -185,9 +185,9 @@ def test_policy_review_uses_approval_inbox_before_provider_dispatch(tmp_path, mo
     )
     try:
         with urlopen(f"{base_url}/") as response:
-            assert "Workspace" in response.read().decode()
+            assert "工作区" in response.read().decode()
         with urlopen(f"{base_url}/folder-tasks") as response:
-            assert "Folder tasks" in response.read().decode()
+            assert "文件任务" in response.read().decode()
         request = Request(
             approval_url,
             data=json.dumps({"decision": "approve"}).encode(),

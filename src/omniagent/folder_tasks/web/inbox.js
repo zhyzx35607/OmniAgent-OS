@@ -8,7 +8,7 @@
   async function refresh() {
     try {
       const response = await fetch("/api/clarifications", { headers: { Accept: "application/json" } });
-      if (!response.ok) throw new Error(`Could not load questions (${response.status})`);
+      if (!response.ok) throw new Error(`加载问题失败（${response.status}）`);
       const payload = await response.json();
       const pending = Array.isArray(payload.questions) ? payload.questions : [];
       const questions = [...pending, ...answered.values()];
@@ -16,12 +16,12 @@
       const items = [...unique.values()];
       count.textContent = String(pending.length);
       status.textContent = pending.length
-        ? `${pending.length} task${pending.length === 1 ? "" : "s"} waiting for you`
-        : "No pending questions";
+        ? `${pending.length} 项任务等待你的答复`
+        : "没有待答复问题";
       if (!items.length) {
         const empty = document.createElement("p");
         empty.className = "inbox-empty";
-        empty.textContent = "Your tasks will appear here when an agent needs information.";
+        empty.textContent = "代理需要补充信息时，相关任务会显示在这里。";
         list.replaceChildren(empty);
       } else {
         list.replaceChildren(...items.map((question) => window.OmniClarifications.createCard(question, {
@@ -32,7 +32,7 @@
         })));
       }
     } catch (error) {
-      status.textContent = "Inbox unavailable";
+      status.textContent = "收件箱暂不可用";
       const message = document.createElement("p");
       message.className = "inbox-empty error-copy";
       message.textContent = error.message;

@@ -1,55 +1,55 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light" />
-    <title>Workspace · OmniAgent</title>
+    <title>工作区 · OmniAgent</title>
     <link rel="stylesheet" href="/folder-tasks/assets/styles.css" />
     <script src="/folder-tasks/assets/clarifications.js" defer></script>
     <script src="/folder-tasks/assets/inbox.js" defer></script>
   </head>
   <body>
     <header class="topbar">
-      <a class="brand" href="/" aria-label="OmniAgent home">
+      <a class="brand" href="/" aria-label="OmniAgent 首页">
         <span class="brand-mark" aria-hidden="true">O</span>
         <span>OmniAgent</span>
       </a>
-      <nav aria-label="Main navigation">
-        <a class="nav-link active" href="/" aria-current="page">Home</a>
-        <a class="nav-link" href="#needs-answer">Needs your answer</a>
-        <a class="nav-link" href="/folder-tasks">Folder tasks</a>
+      <nav aria-label="主导航">
+        <a class="nav-link active" href="/" aria-current="page">首页</a>
+        <a class="nav-link" href="#needs-answer">等待答复</a>
+        <a class="nav-link" href="/folder-tasks">文件任务</a>
       </nav>
-      <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> Local workspace</span>
+      <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> 本地工作区</span>
     </header>
 
     <main class="page-shell">
       <div class="page-heading">
         <div>
-          <p class="eyebrow">OMNIAGENT WORKSPACE</p>
-          <h1>Workspace</h1>
-          <p class="heading-copy">Choose a task to work with your documents.</p>
+          <p class="eyebrow">OMNIAGENT 工作区</p>
+          <h1>工作区</h1>
+          <p class="heading-copy">选择任务并处理文档。</p>
         </div>
       </div>
 
       <section id="needs-answer" class="workspace-inbox card" aria-labelledby="workspace-inbox-title">
         <div class="inbox-strip-heading">
           <div>
-            <p class="eyebrow">WORKSPACE INBOX</p>
-            <h2 id="workspace-inbox-title">Needs your answer <span id="workspace-question-count" class="count-pill">0</span></h2>
+            <p class="eyebrow">工作区收件箱</p>
+            <h2 id="workspace-inbox-title">等待答复 <span id="workspace-question-count" class="count-pill">0</span></h2>
           </div>
-          <span id="workspace-inbox-status" class="inbox-status">Checking for questions…</span>
+          <span id="workspace-inbox-status" class="inbox-status">正在检查待答复问题…</span>
         </div>
         <div id="workspace-question-list" class="clarification-list" aria-live="polite">
-          <p class="inbox-empty">Your tasks will appear here when an agent needs information.</p>
+          <p class="inbox-empty">代理需要补充信息时，相关任务会显示在这里。</p>
         </div>
       </section>
 
       <a class="workspace-card card" href="/folder-tasks">
         <span class="workspace-icon" aria-hidden="true">▤</span>
         <span class="workspace-copy">
-          <strong>Folder tasks</strong>
-          <span>Apply one instruction to a folder of Markdown and text documents.</span>
+          <strong>文件任务</strong>
+          <span>将一条指令应用到包含 Markdown 和文本文件的文件夹。</span>
         </span>
         <span class="workspace-arrow" aria-hidden="true">↗</span>
       </a>
@@ -57,7 +57,7 @@
 
     <footer class="page-footer">
       <span>OMNIAGENT</span>
-      <span>Local agent workspace</span>
+      <span>本地代理工作区</span>
     </footer>
   </body>
 </html>

@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 from ..artifact_store import ArtifactStoreError
+from ..artifact_viewer import ArtifactViewer
 from ..policy import Policy
 from ..submission import open_artifact
 from ..task_apps import TaskApp, TaskAppStore
@@ -39,9 +40,9 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         try:
             content_length = int(self.headers.get("Content-Length", "0"))
         except ValueError as error:
-            raise ValueError("invalid content length") from error
+            raise ValueError("请求长度无效。") from error
         if content_length < 0 or content_length > MAX_REQUEST_BYTES:
-            raise ValueError("request body exceeds 36 MiB")
+            raise ValueError("请求内容超过 36 MiB。")
         return json.loads(self.rfile.read(content_length))
 
     def _task_app_store(self) -> TaskAppStore:
@@ -49,6 +50,18 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def _task_recipe_store(self) -> TaskRecipeStore:
         return TaskRecipeStore(self.manager.root / "task-recipes")
+
+    def _run_detail(self, run_id: str) -> dict[str, object]:
+        run = self.manager.get_run(run_id)
+        artifacts = ArtifactViewer(self.manager).list_artifacts(run_id)
+        for artifact in artifacts:
+            artifact_id = artifact["artifact_id"]
+            artifact["id"] = artifact_id
+            artifact["status"] = "completed"
+            artifact["preview_url"] = f"/api/runs/{run_id}/artifacts/{artifact_id}/preview"
+            artifact["download_url"] = f"/api/runs/{run_id}/artifacts/{artifact_id}/download"
+        run["artifacts"] = artifacts
+        return run
 
     def _task_recipe_history(self, recipe_id: str) -> list[dict[str, object]]:
         history = self._task_recipe_store().run_history(recipe_id)
@@ -162,16 +175,16 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         elif path.startswith("/folder-tasks/assets/"):
             name = path.removeprefix("/folder-tasks/assets/")
             if name not in {"app.js", "clarifications.js", "inbox.js", "styles.css"}:
-                self._error("not found", 404)
+                self._error("未找到请求的界面资源。", 404)
                 return
             file_path = WEB_ROOT / name
         else:
-            self._error("not found", 404)
+            self._error("未找到请求的页面或资源。", 404)
             return
         try:
             body = file_path.read_bytes()
         except OSError:
-            self._error("folder-task web assets are unavailable", 404)
+            self._error("文件任务界面资源不可用。", 404)
             return
         content_type = mimetypes.guess_type(file_path.name)[0] or "application/octet-stream"
         if content_type.startswith("text/") or content_type in {"application/javascript"}:
@@ -229,11 +242,11 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             if artifact_match:
                 run_id, artifact_id, action = artifact_match.groups()
                 try:
-                    body, filename, media_type = self.manager.artifact_content(
+                    body, filename, media_type = ArtifactViewer(self.manager).read_artifact(
                         run_id, artifact_id
                     )
-                except KeyError:
-                    self._error("run artifact not found", 404)
+                except (KeyError, OSError, ValueError):
+                    self._error("未找到此运行产物。", 404)
                     return
                 disposition = "inline" if action == "preview" else "attachment"
                 self.send_response(200)
@@ -241,6 +254,25 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 self.send_header(
                     "Content-Disposition",
                     f"{disposition}; filename*=UTF-8''{quote(filename, safe='')}",
+                )
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            packet_match = re.fullmatch(r"/api/runs/([a-f0-9]+)/artifacts\.zip", path)
+            if packet_match:
+                try:
+                    body = ArtifactViewer(self.manager).export_run(packet_match.group(1))
+                except KeyError:
+                    self._error("未找到此运行。", 404)
+                    return
+                except (OSError, ValueError) as error:
+                    self._error(str(error), 409)
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header(
+                    "Content-Disposition", 'attachment; filename="omniagent-results.zip"'
                 )
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
@@ -254,7 +286,7 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 try:
                     content, filename = self.manager.result_text(run_id, document_id)
                 except KeyError:
-                    self._error("run or document not found", 404)
+                    self._error("未找到此运行或文档。", 404)
                     return
                 except ValueError as error:
                     self._error(str(error), 409)
@@ -275,7 +307,7 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 try:
                     body = self.manager.results_zip(zip_match.group(1))
                 except KeyError:
-                    self._error("run not found", 404)
+                    self._error("未找到此运行。", 404)
                     return
                 self.send_response(200)
                 self.send_header("Content-Type", "application/zip")
@@ -289,9 +321,9 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             run_match = re.fullmatch(r"/api/runs/([a-f0-9]+)", path)
             if run_match:
                 try:
-                    self._json(self.manager.get_run(run_match.group(1)))
+                    self._json(self._run_detail(run_match.group(1)))
                 except KeyError:
-                    self._error("run not found", 404)
+                    self._error("未找到此运行。", 404)
                 return
         self._static(path)
 
@@ -430,6 +462,7 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                     attachments=request.get("attachments"),
                     execution=request.get("execution", "agent"),
                 )
+                run = self._run_detail(run["run_id"])
             except (ValueError, json.JSONDecodeError) as error:
                 self._error(str(error), 400)
                 return
@@ -500,7 +533,7 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 return
             self._json(run, 202)
             return
-        self._error("not found", 404)
+        self._error("未找到请求的接口。", 404)
 
     def do_PATCH(self) -> None:
         path = urlsplit(self.path).path

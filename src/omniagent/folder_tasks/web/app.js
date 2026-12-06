@@ -17,12 +17,21 @@ const runButton = document.querySelector("#run-button");
 const instructionHint = document.querySelector("#instruction-hint");
 const runNoteCopy = document.querySelector("#run-note-copy");
 const formMessage = document.querySelector("#form-message");
+const openRunForm = document.querySelector("#open-run-form");
+const openRunId = document.querySelector("#open-run-id");
 const runSection = document.querySelector("#run-section");
 const runState = document.querySelector("#run-state");
 const runSummary = document.querySelector("#run-summary");
 const runProgress = document.querySelector("#run-progress");
 const progressLabel = document.querySelector("#progress-label");
 const bundleLink = document.querySelector("#bundle-link");
+const artifactGallery = document.querySelector("#artifact-gallery");
+const artifactFilter = document.querySelector("#artifact-filter");
+const artifactCount = document.querySelector("#artifact-count");
+const artifactList = document.querySelector("#generated-artifact-list");
+const artifactEmpty = document.querySelector("#artifact-empty");
+const inputFileCount = document.querySelector("#input-file-count");
+const inputFileList = document.querySelector("#input-file-list");
 const sourceList = document.querySelector("#source-list");
 const sourceCount = document.querySelector("#source-count");
 const documentDetail = document.querySelector("#document-detail");
@@ -67,9 +76,6 @@ const state = {
   previewLoading: new Set(),
   artifactPreviewCache: new Map(),
   artifactPreviewLoading: new Set(),
-  selectedArtifactIds: new Set(),
-  outputSelectionRun: null,
-  downloadingArtifacts: false,
   pollTimer: null,
   recipes: [],
   recipe: null,
@@ -104,6 +110,19 @@ function statusOf(document) {
   if (activeStatuses.has(status)) return status === "queued" ? "pending" : status;
   if (answerStatuses.has(status)) return "awaiting_answer";
   return status;
+}
+
+function localizedStatus(status) {
+  return ({
+    succeeded: "已完成",
+    completed: "已完成",
+    failed: "失败",
+    awaiting_approval: "等待审批",
+    awaiting_answer: "等待答复",
+    running: "运行中",
+    pending: "排队中",
+    queued: "排队中",
+  })[status] || status;
 }
 
 function documentRows(run) {
@@ -143,7 +162,7 @@ function resultUrl(document) {
 }
 
 function bundleUrl() {
-  return `/api/runs/${encodeURIComponent(state.run.run_id)}/results.zip`;
+  return `/api/runs/${encodeURIComponent(state.run.run_id)}/artifacts.zip`;
 }
 
 function isFileRun(run = state.run) {
@@ -170,7 +189,13 @@ async function apiRequest(url, options = {}) {
   });
   if (!response.ok) {
     const detail = await response.text();
-    throw new Error(detail.trim() || `Request failed (${response.status})`);
+    let message = detail.trim();
+    try {
+      message = JSON.parse(detail).error || message;
+    } catch {
+      // Error bodies may also be plain text.
+    }
+    throw new Error(message || `请求失败（${response.status}）`);
   }
   if (response.status === 204) return {};
   const contentType = response.headers.get("content-type") || "";
@@ -189,15 +214,15 @@ function updateSubmitButton() {
   const mode = selectedComposerMode();
   runButton.disabled = state.submitting || runBusy || !mode || !instructionInput.value.trim();
   runButton.querySelector("span:first-child").textContent = state.submitting
-    ? state.attachments.length ? "Uploading…" : "Starting…"
-    : mode === "attachments" ? "Run attached task" : "Run on folder";
+    ? state.attachments.length ? "正在上传…" : "正在启动…"
+    : mode === "attachments" ? "运行文件任务" : "处理文件夹";
 }
 
 function renderSelectedFiles() {
   const count = state.files.length;
   fileSummary.textContent = count
-    ? `${count} supported ${count === 1 ? "document" : "documents"} selected.`
-    : "Select a folder to see its supported documents.";
+    ? `已选择 ${count} 份受支持的文档。`
+    : "选择文件夹后可查看支持的文档。";
   selectedFilesList.replaceChildren();
   selectedFilesList.hidden = count === 0;
   state.files.slice(0, 6).forEach((file) => {
@@ -208,7 +233,7 @@ function renderSelectedFiles() {
   });
   if (count > 6) {
     const more = document.createElement("li");
-    more.textContent = `+${count - 6} more`;
+    more.textContent = `另有 ${count - 6} 份`;
     selectedFilesList.append(more);
   }
   updateSubmitButton();
@@ -221,8 +246,8 @@ function localCsvAvailable() {
 function renderAttachments() {
   const count = state.attachments.length;
   attachmentSummary.textContent = count
-    ? `${count} ${count === 1 ? "file" : "files"} attached. The task receives these files together.`
-    : "Attach one or more files to give a task its own inputs.";
+    ? `已添加 ${count} 个文件，这些文件会一并提供给任务。`
+    : "添加一个或多个文件作为任务输入。";
   attachedFilesList.replaceChildren();
   attachedFilesList.hidden = count === 0;
   for (const attachment of state.attachments) {
@@ -240,14 +265,14 @@ function renderAttachments() {
     summary.append(name, meta);
     const preview = document.createElement("pre");
     preview.className = "preview-content";
-    preview.textContent = attachment.preview || "Text preview is unavailable for this file type.";
+    preview.textContent = attachment.preview || "此文件类型暂不支持文本预览。";
     details.append(summary, preview);
 
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "remove-file-button";
-    remove.textContent = "Remove";
-    remove.setAttribute("aria-label", `Remove ${attachment.path}`);
+    remove.textContent = "移除";
+    remove.setAttribute("aria-label", `移除 ${attachment.path}`);
     remove.addEventListener("click", () => {
       state.attachments = state.attachments.filter((candidate) => candidate.path !== attachment.path);
       if (!state.executionManuallyChosen) {
@@ -269,15 +294,15 @@ function renderAttachments() {
     attachmentExecution.value = localAvailable ? "local" : "agent";
   }
   executionHint.textContent = attachmentExecution.value === "local"
-    ? "Runs in this workspace without a model call. Select exactly two CSV files to merge their rows and produce a summary."
-    : "Sends the selected files and instruction to the configured model through the existing approval policy.";
+    ? "在本工作区本地运行，不调用模型。选择两个 CSV 文件即可合并表格并生成摘要。"
+    : "通过现有审批策略将所选文件和指令发送给已配置的模型。";
 
   if (count) {
-    instructionHint.textContent = "The agent receives all attached files together with this instruction.";
-    runNoteCopy.textContent = "Attached files stay separate from the generated outputs.";
+    instructionHint.textContent = "代理会同时收到所有已添加文件和这条指令。";
+    runNoteCopy.textContent = "输入文件与生成的成果分开保存。";
   } else {
-    instructionHint.textContent = "The same instruction is applied to every selected document.";
-    runNoteCopy.textContent = "Each source gets its own result file.";
+    instructionHint.textContent = "同一条指令将应用于每份所选文档。";
+    runNoteCopy.textContent = "每份源文件都会生成独立结果。";
   }
   updateSubmitButton();
 }
@@ -305,34 +330,36 @@ function renderRun() {
   sourceCount.textContent = String(total);
   runProgress.max = Math.max(1, total);
   runProgress.value = finished;
-  progressLabel.textContent = `${finished} of ${total}`;
+  progressLabel.textContent = `${finished} / ${total}`;
   runState.dataset.busy = String(active);
   runState.classList.toggle("complete", !active && failures === 0);
   runState.classList.toggle("failed", !active && failures > 0 && successes === 0);
   runState.querySelector("span:last-child").textContent = active
-    ? answers ? "Needs your answer" : approvals && !working ? "Awaiting approval" : "In progress"
+    ? answers ? "等待你的答复" : approvals && !working ? "等待审批" : "运行中"
     : failures
-      ? "Review needed"
-      : "Complete";
+      ? "需要检查"
+      : "已完成";
 
   if (active) {
-    runSummary.textContent = `${successes} complete · ${working} processing · ${answers} need${answers === 1 ? "s" : ""} your answer · ${approvals} awaiting approval · ${failures} need attention`;
+    runSummary.textContent = `${successes} 项已完成 · ${working} 项处理中 · ${answers} 项等待答复 · ${approvals} 项等待审批 · ${failures} 项需处理`;
   } else if (failures) {
-    runSummary.textContent = `${successes} results ready · ${failures} unsuccessful ${failures === 1 ? "document" : "documents"} can be retried individually.`;
+    runSummary.textContent = `${successes} 项结果已就绪 · ${failures} 项未成功，可单独重试。`;
   } else if (fileRun) {
-    runSummary.textContent = `${state.run.inputs.length} input ${state.run.inputs.length === 1 ? "file was" : "files were"} processed. ${state.run.artifacts.length} ${state.run.artifacts.length === 1 ? "output is" : "outputs are"} ready to preview or download.`;
+    runSummary.textContent = `已处理 ${state.run.inputs.length} 个输入文件，生成 ${state.run.artifacts.length} 项产物。`;
   } else {
-    runSummary.textContent = `All ${total} ${total === 1 ? "document is" : "documents are"} complete. Open a source to review and download its result.`;
+    runSummary.textContent = `${total} 份文档均已完成，可打开源文档查看或下载结果。`;
   }
 
   bundleLink.href = bundleUrl();
-  bundleLink.hidden = fileRun || successes === 0;
+  bundleLink.hidden = active || state.run.artifacts.length === 0;
   executionBadge.hidden = !fileRun;
   executionBadge.textContent = state.run.execution === "local"
-    ? "Local execution · no model call"
-    : "Model-backed agent · approval policy applies";
+    ? "本地执行 · 不调用模型"
+    : "模型代理 · 遵循审批策略";
   fileRunPanel.hidden = !fileRun;
   resultsLayout.hidden = fileRun;
+  artifactGallery.hidden = false;
+  renderArtifacts();
   if (fileRun) {
     renderFileRun();
   } else {
@@ -345,12 +372,8 @@ function renderRun() {
 function renderFileRun() {
   renderFileTaskStatus();
   const inputs = state.run.inputs;
-  const artifacts = state.run.artifacts;
   inputFileCount.textContent = String(inputs.length);
-  artifactCount.textContent = String(artifacts.length);
   inputFileList.replaceChildren();
-  artifactList.replaceChildren();
-  artifactEmpty.hidden = artifacts.length > 0;
 
   for (const input of inputs) {
     const card = document.createElement("article");
@@ -365,68 +388,167 @@ function renderFileRun() {
     heading.append(name, size);
     const details = document.createElement("details");
     const summary = document.createElement("summary");
-    summary.textContent = "Preview input";
+    summary.textContent = "预览输入文件";
     const preview = document.createElement("pre");
     preview.className = "preview-content";
-    preview.textContent = textForPreview(input.preview) || "Text preview is unavailable for this file type.";
+    preview.textContent = textForPreview(input.preview) || "此文件类型暂不支持文本预览。";
     details.append(summary, preview);
     card.append(heading, details);
     inputFileList.append(card);
   }
 
-  if (artifacts.length && state.outputSelectionRun !== state.run.run_id) {
-    state.selectedArtifactIds = new Set(artifacts.map((artifact) => String(artifact.id)));
-    state.outputSelectionRun = state.run.run_id;
-  }
+}
 
-  for (const artifact of artifacts) {
-    const artifactId = String(artifact.id);
+function renderArtifacts() {
+  const artifacts = state.run?.artifacts || [];
+  const selectedKind = artifactFilter.value;
+  const visible = artifacts.filter((artifact) => selectedKind === "all" || artifact.kind === selectedKind);
+  artifactCount.textContent = String(artifacts.length);
+  artifactList.replaceChildren();
+  artifactEmpty.hidden = artifacts.length > 0 && visible.length > 0;
+  artifactEmpty.textContent = artifacts.length
+    ? "此类型下没有产物。"
+    : "本次运行暂无已登记且存在的产物。";
+
+  for (const artifact of visible) {
+    const artifactId = String(artifact.artifact_id ?? artifact.id);
+    const nameText = String(artifact.path ?? artifact.name ?? "未命名产物");
     const card = document.createElement("article");
     card.className = "file-run-item artifact-item";
     const heading = document.createElement("div");
     heading.className = "artifact-item-heading";
-    const label = document.createElement("label");
-    label.className = "artifact-select";
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.checked = state.selectedArtifactIds.has(artifactId);
-    checkbox.setAttribute("aria-label", `Include ${artifact.path} in ZIP`);
-    checkbox.addEventListener("change", () => {
-      if (checkbox.checked) state.selectedArtifactIds.add(artifactId);
-      else state.selectedArtifactIds.delete(artifactId);
-      updateArtifactDownloadButton();
-    });
     const name = document.createElement("strong");
-    name.textContent = artifact.path;
-    name.title = artifact.path;
-    label.append(checkbox, name);
-    const size = document.createElement("span");
-    size.textContent = formatBytes(Number(artifact.size || 0));
-    heading.append(label, size);
+    name.textContent = nameText;
+    name.title = nameText;
+    const metadata = document.createElement("span");
+    metadata.textContent = `${artifactKindLabel(artifact.kind)} · ${formatBytes(Number(artifact.size || 0))}`;
+    heading.append(name, metadata);
 
     const actions = document.createElement("div");
     actions.className = "artifact-actions";
     const download = document.createElement("a");
     download.className = "download-link";
-    download.href = artifact.download_url || artifact.preview_url || "#";
-    download.setAttribute("download", "");
-    download.textContent = "Download file";
+    download.href = artifact.download_url || "#";
+    download.download = nameText.split("/").pop();
+    download.textContent = "下载文件";
     actions.append(download);
 
-    const preview = document.createElement("pre");
-    preview.className = "preview-content artifact-preview";
-    const cached = state.artifactPreviewCache.get(artifactId);
-    const embedded = textForPreview(artifact.preview);
-    preview.textContent = cached ?? embedded ?? "";
-    if (cached === undefined && !embedded && artifact.preview_url && !state.artifactPreviewLoading.has(artifactId)) {
-      preview.textContent = "Loading preview…";
-      preview.classList.add("preview-placeholder");
-      void loadArtifactPreview(artifact);
-    }
+    const preview = createArtifactPreview(artifact, artifactId, nameText);
     card.append(heading, actions, preview);
     artifactList.append(card);
   }
-  updateArtifactDownloadButton();
+}
+
+function artifactKindLabel(kind) {
+  return ({ markdown: "Markdown", image: "图片", csv: "CSV 表格", other: "其他文件" })[kind] || "其他文件";
+}
+
+function createArtifactPreview(artifact, artifactId, name) {
+  const preview = document.createElement("div");
+  preview.className = "artifact-preview";
+  if (artifact.kind === "image") {
+    const image = document.createElement("img");
+    image.src = artifact.preview_url;
+    image.alt = name;
+    image.loading = "lazy";
+    image.addEventListener("error", () => {
+      preview.textContent = "图片预览暂不可用。";
+    }, { once: true });
+    preview.append(image);
+    return preview;
+  }
+  if (artifact.kind !== "markdown" && artifact.kind !== "csv") {
+    preview.textContent = "此文件类型暂不支持在线预览。";
+    return preview;
+  }
+
+  const content = state.artifactPreviewCache.get(artifactId);
+  if (content !== undefined) {
+    if (artifact.kind === "csv") renderCsvPreview(preview, content);
+    else {
+      const text = document.createElement("pre");
+      text.className = "preview-content";
+      text.textContent = content;
+      preview.append(text);
+    }
+  } else if (!state.artifactPreviewLoading.has(artifactId)) {
+    preview.textContent = "正在加载预览…";
+    preview.classList.add("preview-placeholder");
+    void loadArtifactPreview(artifact);
+  } else {
+    preview.textContent = "正在加载预览…";
+    preview.classList.add("preview-placeholder");
+  }
+  return preview;
+}
+
+function renderCsvPreview(container, content) {
+  const rows = parseCsv(content);
+  if (!rows.length) {
+    container.textContent = "表格没有可显示的内容。";
+    return;
+  }
+  const table = document.createElement("table");
+  table.className = "artifact-csv-table";
+  const header = document.createElement("thead");
+  const headerRow = document.createElement("tr");
+  rows[0].slice(0, 12).forEach((cell) => {
+    const heading = document.createElement("th");
+    heading.textContent = cell;
+    headerRow.append(heading);
+  });
+  header.append(headerRow);
+  const body = document.createElement("tbody");
+  rows.slice(1, 31).forEach((row) => {
+    const tableRow = document.createElement("tr");
+    row.slice(0, 12).forEach((cell) => {
+      const item = document.createElement("td");
+      item.textContent = cell;
+      tableRow.append(item);
+    });
+    body.append(tableRow);
+  });
+  table.append(header, body);
+  container.append(table);
+  if (rows.length > 31 || rows.some((row) => row.length > 12)) {
+    const note = document.createElement("p");
+    note.className = "field-hint";
+    note.textContent = `仅预览前 ${Math.min(rows.length - 1, 30)} 行和前 12 列，下载文件可查看完整表格。`;
+    container.append(note);
+  }
+}
+
+function parseCsv(content) {
+  const rows = [];
+  let row = [];
+  let cell = "";
+  let quoted = false;
+  for (let index = 0; index < content.length; index += 1) {
+    const character = content[index];
+    if (quoted && character === '"' && content[index + 1] === '"') {
+      cell += '"';
+      index += 1;
+    } else if (character === '"') {
+      quoted = !quoted;
+    } else if (!quoted && character === ",") {
+      row.push(cell);
+      cell = "";
+    } else if (!quoted && (character === "\n" || character === "\r")) {
+      if (character === "\r" && content[index + 1] === "\n") index += 1;
+      row.push(cell);
+      rows.push(row);
+      row = [];
+      cell = "";
+    } else {
+      cell += character;
+    }
+  }
+  if (cell || row.length || content.endsWith(",")) {
+    row.push(cell);
+    rows.push(row);
+  }
+  if (rows.at(-1)?.every((value) => value === "")) rows.pop();
+  return rows;
 }
 
 function renderFileTaskStatus() {
@@ -435,33 +557,33 @@ function renderFileTaskStatus() {
   if (!task) return;
 
   const status = task.status;
-  fileTaskStatusLabel.textContent = status === "succeeded" ? "Task complete"
-    : status === "awaiting_approval" ? "Approval required"
-      : answerStatuses.has(status) ? "Your answer is needed"
-        : status === "failed" ? "Task needs attention"
-          : status === "running" ? "Task in progress" : "Task queued";
+  fileTaskStatusLabel.textContent = status === "succeeded" ? "任务已完成"
+    : status === "awaiting_approval" ? "需要审批"
+      : answerStatuses.has(status) ? "等待你的答复"
+        : status === "failed" ? "任务需要处理"
+          : status === "running" ? "任务运行中" : "任务排队中";
   fileTaskStatusMessage.textContent = status === "awaiting_approval"
-    ? task.approval_reason || "Review before the configured provider receives these files."
+    ? task.approval_reason || "在配置的服务接收这些文件前，请先完成审批。"
     : answerStatuses.has(status)
-      ? "The task is paused until you answer the question below."
+      ? "任务已暂停，请回答下方问题后继续。"
       : status === "failed"
-        ? task.error?.message || textForPreview(task.error) || "The task failed."
+        ? task.error?.message || textForPreview(task.error) || "任务运行失败。"
         : status === "succeeded"
-          ? "The finished files are available in Generated artifacts."
-          : "The attached files are being processed together.";
+          ? "已完成的文件可在本次运行成果中查看。"
+          : "正在一并处理已添加的文件。";
 
   fileTaskStatusActions.replaceChildren();
   if (status === "awaiting_approval") {
     const approve = document.createElement("button");
     approve.type = "button";
     approve.className = "text-button primary";
-    approve.textContent = state.retrying.has(task.id) ? "Approving…" : "Approve and process";
+    approve.textContent = state.retrying.has(task.id) ? "正在批准…" : "批准并处理";
     approve.disabled = state.retrying.has(task.id);
     approve.addEventListener("click", () => decideApproval(task, "approve"));
     const reject = document.createElement("button");
     reject.type = "button";
     reject.className = "text-button";
-    reject.textContent = "Reject";
+    reject.textContent = "拒绝";
     reject.disabled = state.retrying.has(task.id);
     reject.addEventListener("click", () => decideApproval(task, "reject"));
     fileTaskStatusActions.append(approve, reject);
@@ -469,7 +591,7 @@ function renderFileTaskStatus() {
     const retry = document.createElement("button");
     retry.type = "button";
     retry.className = "text-button primary";
-    retry.textContent = state.retrying.has(task.id) ? "Retrying…" : "Retry task";
+    retry.textContent = state.retrying.has(task.id) ? "正在重试…" : "重试任务";
     retry.disabled = state.retrying.has(task.id);
     retry.addEventListener("click", () => retryDocument(task));
     fileTaskStatusActions.append(retry);
@@ -497,58 +619,22 @@ function renderFileTaskStatus() {
   }
 }
 
-function updateArtifactDownloadButton() {
-  const available = new Set(state.run?.artifacts.map((artifact) => String(artifact.id)) || []);
-  const selected = [...state.selectedArtifactIds].filter((id) => available.has(id));
-  downloadSelectedButton.disabled = selected.length === 0 || Boolean(state.downloadingArtifacts);
-  downloadSelectedButton.textContent = state.downloadingArtifacts
-    ? "Preparing ZIP…"
-    : `Download selected ZIP${selected.length ? ` · ${selected.length}` : ""}`;
-}
-
 async function loadArtifactPreview(artifact) {
-  const artifactId = String(artifact.id);
+  const artifactId = String(artifact.artifact_id ?? artifact.id);
   state.artifactPreviewLoading.add(artifactId);
   try {
     const response = await fetch(artifact.preview_url, { headers: { Accept: "text/plain, application/json" } });
-    if (!response.ok) throw new Error(`Could not load preview (${response.status})`);
+    if (!response.ok) throw new Error(`预览加载失败（${response.status}）`);
     const contentType = response.headers.get("content-type") || "";
     const content = contentType.includes("application/json")
       ? textForPreview(await response.json())
       : await response.text();
     state.artifactPreviewCache.set(artifactId, content);
   } catch (error) {
-    state.artifactPreviewCache.set(artifactId, `Preview unavailable. Download the file to open it.\n\n${error.message}`);
+    state.artifactPreviewCache.set(artifactId, `预览不可用，请下载文件查看。\n\n${error.message}`);
   } finally {
     state.artifactPreviewLoading.delete(artifactId);
-    renderFileRun();
-  }
-}
-
-async function downloadSelectedArtifacts() {
-  const available = new Set(state.run?.artifacts.map((artifact) => String(artifact.id)) || []);
-  const artifactIds = [...state.selectedArtifactIds].filter((id) => available.has(id));
-  if (!artifactIds.length || state.downloadingArtifacts) return;
-  state.downloadingArtifacts = true;
-  updateArtifactDownloadButton();
-  try {
-    const response = await fetch(`/api/runs/${encodeURIComponent(state.run.run_id)}/artifacts.zip`, {
-      method: "POST",
-      headers: { Accept: "application/zip", "Content-Type": "application/json" },
-      body: JSON.stringify({ artifact_ids: artifactIds }),
-    });
-    if (!response.ok) throw new Error((await response.text()).trim() || `Request failed (${response.status})`);
-    const objectUrl = URL.createObjectURL(await response.blob());
-    const link = document.createElement("a");
-    link.href = objectUrl;
-    link.download = "task-artifacts.zip";
-    link.click();
-    URL.revokeObjectURL(objectUrl);
-  } catch (error) {
-    setMessage(`Could not download the selected outputs. ${error.message}`);
-  } finally {
-    state.downloadingArtifacts = false;
-    updateArtifactDownloadButton();
+    renderArtifacts();
   }
 }
 
@@ -561,7 +647,7 @@ function renderSourceList() {
     button.className = "source-item";
     button.setAttribute("role", "option");
     button.setAttribute("aria-selected", String(item.id === state.selectedDocumentId));
-    button.setAttribute("aria-label", `${item.path}, ${status}`);
+    button.setAttribute("aria-label", `${item.path}，${localizedStatus(status)}`);
     button.addEventListener("click", () => {
       state.selectedDocumentId = item.id;
       renderSourceList();
@@ -587,9 +673,9 @@ function renderSourceList() {
     statusDot.setAttribute("aria-hidden", "true");
     const statusLabel = document.createElement("span");
     statusLabel.textContent = status === "succeeded"
-      ? "Result ready"
-      : status === "awaiting_approval" ? "Needs approval"
-        : answerStatuses.has(status) ? "Needs your answer" : status;
+      ? "结果已就绪"
+      : status === "awaiting_approval" ? "等待审批"
+        : answerStatuses.has(status) ? "等待答复" : localizedStatus(status);
     statusLine.append(statusDot, statusLabel);
     copy.append(name, statusLine);
 
@@ -628,7 +714,7 @@ function makePreview(title, text, className = "") {
 function renderDocumentDetail() {
   const item = state.run.documents.find((document) => document.id === state.selectedDocumentId);
   if (!item) {
-    documentDetail.innerHTML = '<div class="empty-detail"><span class="empty-icon" aria-hidden="true">▤</span><h2>Select a document</h2><p>Choose a source from the list to review its individual result.</p></div>';
+    documentDetail.innerHTML = '<div class="empty-detail"><span class="empty-icon" aria-hidden="true">▤</span><h2>选择文档</h2><p>从列表中选择源文件以查看单独的运行结果。</p></div>';
     return;
   }
 
@@ -645,8 +731,10 @@ function renderDocumentDetail() {
   heading.append(title, path);
   const badge = document.createElement("span");
   badge.className = `detail-state ${status}`;
-  badge.textContent = status === "succeeded" ? "Result ready"
-    : answerStatuses.has(status) ? "Needs your answer" : status;
+  badge.textContent = status === "succeeded" ? "结果已就绪"
+    : status === "awaiting_approval" ? "等待审批"
+      : answerStatuses.has(status) ? "等待答复"
+        : status === "failed" ? "运行失败" : status;
   header.append(heading, badge);
 
   const actions = document.createElement("div");
@@ -656,11 +744,11 @@ function renderDocumentDetail() {
     download.className = "download-link";
     download.href = resultUrl(item);
     download.setAttribute("download", "");
-    download.innerHTML = '<span aria-hidden="true">↓</span> Download result';
+    download.innerHTML = '<span aria-hidden="true">↓</span> 下载结果';
     const reusable = document.createElement("button");
     reusable.type = "button";
     reusable.className = "text-button primary";
-    reusable.textContent = "Save as recipe";
+    reusable.textContent = "保存为模板";
     reusable.addEventListener("click", () => openRecipeCreate(item));
     actions.append(download, reusable);
   }
@@ -668,13 +756,13 @@ function renderDocumentDetail() {
     const approve = document.createElement("button");
     approve.type = "button";
     approve.className = "text-button primary";
-    approve.textContent = state.retrying.has(item.id) ? "Approving…" : "Approve and process";
+    approve.textContent = state.retrying.has(item.id) ? "正在批准…" : "批准并处理";
     approve.disabled = state.retrying.has(item.id);
     approve.addEventListener("click", () => decideApproval(item, "approve"));
     const reject = document.createElement("button");
     reject.type = "button";
     reject.className = "text-button";
-    reject.textContent = "Reject";
+    reject.textContent = "拒绝";
     reject.disabled = state.retrying.has(item.id);
     reject.addEventListener("click", () => decideApproval(item, "reject"));
     actions.append(approve, reject);
@@ -683,9 +771,9 @@ function renderDocumentDetail() {
     const retry = document.createElement("button");
     retry.type = "button";
     retry.className = "text-button primary";
-    retry.textContent = state.retrying.has(item.id) ? "Retrying…" : "Retry this document";
+    retry.textContent = state.retrying.has(item.id) ? "正在重试…" : "重试文档";
     retry.disabled = state.retrying.has(item.id);
-    retry.title = "Only this source will be retried. Completed documents are kept.";
+    retry.title = "仅重试此源文件，已完成的文档会保留。";
     retry.addEventListener("click", () => retryDocument(item));
     actions.append(retry);
   }
@@ -695,16 +783,16 @@ function renderDocumentDetail() {
   if (status === "succeeded") {
     const embedded = textForPreview(item.result ?? item.output ?? item.content);
     const cached = state.previewCache.get(item.id);
-    content.append(makePreview("Result", cached ?? embedded ?? ""));
+    content.append(makePreview("运行结果", cached ?? embedded ?? ""));
     if (cached === undefined && !embedded && !state.previewLoading.has(item.id)) {
       const placeholder = content.querySelector(".preview-content");
       placeholder.classList.add("preview-placeholder");
-      placeholder.textContent = "Loading result preview…";
+      placeholder.textContent = "正在加载结果预览…";
       void loadPreview(item);
     } else if (cached === undefined && !embedded && state.previewLoading.has(item.id)) {
       const placeholder = content.querySelector(".preview-content");
       placeholder.classList.add("preview-placeholder");
-      placeholder.textContent = "Loading result preview…";
+      placeholder.textContent = "正在加载结果预览…";
     }
   } else if (status === "failed") {
     const error = textForPreview(item.error);
@@ -717,23 +805,23 @@ function renderDocumentDetail() {
     if (item.retryable !== false) {
       const explanation = document.createElement("p");
       explanation.className = "field-hint";
-      explanation.textContent = "Retrying will run the instruction for this document only. Other finished results are preserved.";
+      explanation.textContent = "重试时只会重新处理此文档，其他已完成结果会保留。";
       content.append(explanation);
     }
   } else if (status === "awaiting_approval") {
     const message = document.createElement("p");
     message.className = "preview-placeholder";
-    message.textContent = item.approval_reason || "Policy requires approval before the source is sent to the configured provider.";
+    message.textContent = item.approval_reason || "根据策略，在将源文件发送给配置的服务前需要完成审批。";
     content.append(message);
   } else if (answerStatuses.has(status)) {
     const message = document.createElement("p");
     message.className = "preview-placeholder";
-    message.textContent = "This task is paused until you answer the question below. Your existing work is saved.";
+    message.textContent = "任务已暂停，请回答下方问题后继续。已有工作已保存。";
     content.append(message);
   } else {
     const message = document.createElement("p");
     message.className = "preview-placeholder";
-    message.textContent = status === "running" ? "This document is being processed." : "Waiting for this document to start.";
+    message.textContent = status === "running" ? "正在处理此文档。" : "等待开始处理此文档。";
     content.append(message);
   }
 
@@ -760,7 +848,7 @@ function renderDocumentDetail() {
     const details = document.createElement("details");
     details.className = "source-preview-block";
     const summary = document.createElement("summary");
-    summary.textContent = "View source document";
+    summary.textContent = "查看源文档";
     const source = document.createElement("pre");
     source.className = "preview-content";
     source.textContent = original.content;
@@ -775,14 +863,14 @@ async function loadPreview(item) {
   state.previewLoading.add(item.id);
   try {
     const response = await fetch(resultUrl(item), { headers: { Accept: "text/plain, application/json" } });
-    if (!response.ok) throw new Error(`Could not load preview (${response.status})`);
+    if (!response.ok) throw new Error(`预览加载失败（${response.status}）`);
     const contentType = response.headers.get("content-type") || "";
     const content = contentType.includes("application/json")
       ? textForPreview(await response.json())
       : await response.text();
     state.previewCache.set(item.id, content);
   } catch (error) {
-    state.previewCache.set(item.id, `Preview unavailable. Use Download result to open this deliverable.\n\n${error.message}`);
+    state.previewCache.set(item.id, `预览不可用，请下载结果查看。\n\n${error.message}`);
   } finally {
     state.previewLoading.delete(item.id);
     if (state.selectedDocumentId === item.id) renderDocumentDetail();
@@ -811,7 +899,7 @@ async function refreshRun() {
     renderRun();
     schedulePoll();
   } catch (error) {
-    runSummary.textContent = `Can't refresh run status. Retrying shortly. ${error.message}`;
+    runSummary.textContent = `无法刷新运行状态，将稍后重试。${error.message}`;
     schedulePoll(2500);
   }
 }
@@ -837,7 +925,7 @@ async function retryDocument(item) {
     state.retrying.delete(item.id);
     renderDocumentDetail();
     if (isFileRun()) renderFileTaskStatus();
-    setMessage(`Retry failed for ${item.path}: ${error.message}`);
+    setMessage(`重试 ${item.path} 失败：${error.message}`);
   }
 }
 
@@ -864,7 +952,7 @@ async function decideApproval(item, decision) {
     state.retrying.delete(item.id);
     renderDocumentDetail();
     if (isFileRun()) renderFileTaskStatus();
-    setMessage(`Could not record the approval for ${item.path}: ${error.message}`);
+    setMessage(`无法记录 ${item.path} 的审批结果：${error.message}`);
   }
 }
 
@@ -875,8 +963,8 @@ async function startRun() {
   setMessage("");
   runSection.hidden = false;
   runSummary.textContent = state.attachments.length
-    ? "Preparing attached files…"
-    : "Reading documents and starting the run…";
+    ? "正在准备输入文件…"
+    : "正在读取文档并启动运行…";
   try {
     const payload = state.attachments.length
       ? await startAttachmentRun()
@@ -889,20 +977,19 @@ async function startRun() {
         }),
       });
     state.run = normalizeRun(payload);
-    if (!state.run.run_id) throw new Error("The server did not return a run identifier.");
+    if (!state.run.run_id) throw new Error("服务端未返回运行编号。");
     if (!state.run.documents.length && !isFileRun(state.run)) {
-      throw new Error("The server did not return document statuses.");
+      throw new Error("服务端未返回文档状态。");
     }
     state.selectedDocumentId = state.run.documents[0]?.id || null;
     state.previewCache.clear();
     state.artifactPreviewCache.clear();
-    state.selectedArtifactIds.clear();
-    state.outputSelectionRun = null;
     renderRun();
+    history.replaceState(null, "", `?run_id=${encodeURIComponent(state.run.run_id)}`);
     schedulePoll(350);
   } catch (error) {
     runSection.hidden = true;
-    setMessage(`Could not start the task. ${error.message}`);
+    setMessage(`无法启动任务。${error.message}`);
   } finally {
     state.submitting = false;
     uploadProgress.hidden = true;
@@ -929,8 +1016,8 @@ function showRecipeApprovalMessage(message) {
 function clearPendingRecipeApproval() {
   if (!state.pendingRecipeApproval) return;
   state.pendingRecipeApproval = null;
-  recipeRun.textContent = "Launch task";
-  showRecipeApprovalMessage("Your edits cleared the pending approval. Launch again to request approval for the updated inputs.");
+  recipeRun.textContent = "启动任务";
+  showRecipeApprovalMessage("修改内容已更新，先前的审批请求已清除。请重新启动任务以审批新的输入。");
 }
 
 async function loadRecipes(selectedId = null) {
@@ -940,7 +1027,7 @@ async function loadRecipes(selectedId = null) {
     renderRecipeLibrary();
     if (selectedId) await selectRecipe(selectedId);
   } catch (error) {
-    showRecipeMessage(`Could not load the recipe gallery. ${error.message}`);
+    showRecipeMessage(`无法加载任务模板库。${error.message}`);
   }
 }
 
@@ -956,7 +1043,7 @@ function renderRecipeLibrary() {
     name.textContent = recipe.name;
     const detail = document.createElement("span");
     const count = Number(recipe.run_count || 0);
-    detail.textContent = `${count} ${count === 1 ? "run" : "runs"}`;
+    detail.textContent = `${count} 次运行`;
     button.append(name, detail);
     button.addEventListener("click", () => selectRecipe(recipe.id));
     items.append(button);
@@ -967,7 +1054,7 @@ function renderRecipeLibrary() {
 async function selectRecipe(recipeId) {
   state.pendingRecipeApproval = null;
   state.latestRecipeRun = null;
-  recipeRun.textContent = "Launch task";
+  recipeRun.textContent = "启动任务";
   recipeRun.disabled = true;
   showRecipeApprovalMessage("");
   renderRecipeResult(null);
@@ -991,18 +1078,18 @@ async function selectRecipe(recipeId) {
     showRecipeMessage("");
     updateRecipePreview();
   } catch (error) {
-    showRecipeMessage(`Could not open this recipe. ${error.message}`);
+    showRecipeMessage(`无法打开此模板。${error.message}`);
   }
 }
 
 function openRecipeCreate(item) {
   state.recipeSourceDocument = item;
   recipeCreateForm.reset();
-  recipeCreateName.value = "New task recipe";
+  recipeCreateName.value = "新建任务模板";
   recipeUseInstructions.checked = false;
   recipeUseAttachment.checked = false;
-  recipeAttachmentLabel.value = "Source text file";
-  recipeSourceLabel.textContent = `${item.path} will be used only to name a new upload field. Its path and content will not be saved.`;
+  recipeAttachmentLabel.value = "源文本文件";
+  recipeSourceLabel.textContent = `${item.path} 仅用于命名新的上传字段，其路径和内容不会保存。`;
   recipeAttachmentLabelWrap.hidden = true;
   recipeAttachmentLabel.hidden = true;
   showRecipeCreateMessage("");
@@ -1024,8 +1111,8 @@ async function saveRecipeFromRun() {
   try {
     const attachmentFields = recipeUseAttachment.checked
       ? [{
-        name: recipeFieldName(recipeAttachmentLabel.value || "Source text file"),
-        label: recipeAttachmentLabel.value.trim() || "Source text file",
+        name: recipeFieldName(recipeAttachmentLabel.value || "源文本文件"),
+        label: recipeAttachmentLabel.value.trim() || "源文本文件",
         required: true,
         kind: "attachment",
       }]
@@ -1044,10 +1131,10 @@ async function saveRecipeFromRun() {
     const recipe = payload.recipe || payload;
     recipeCreateDialog.close();
     await loadRecipes(recipe.id);
-    showRecipeMessage("Recipe saved. Add new inputs and review the full instruction before launch.", "success");
+    showRecipeMessage("模板已保存。添加新输入并检查完整指令后即可启动。", "success");
     recipeEditor.scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
-    showRecipeCreateMessage(`Could not save this recipe. ${error.message}`);
+    showRecipeCreateMessage(`无法保存此模板。${error.message}`);
     recipeCreateSave.disabled = false;
   }
 }
@@ -1062,7 +1149,7 @@ function renderRecipeFields() {
   if (!state.recipe.fields.length) {
     const empty = document.createElement("p");
     empty.className = "recipe-empty-fields";
-    empty.textContent = "This recipe has no fill-in fields yet. Add one to customize the instructions.";
+    empty.textContent = "此模板还没有填写字段。添加字段以自定义任务指令。";
     fragment.append(empty);
   }
   for (const field of state.recipe.fields) {
@@ -1071,14 +1158,14 @@ function renderRecipeFields() {
     const legend = document.createElement("legend");
     legend.textContent = field.label;
     legend.title = field.name;
-    const labelControl = recipeFieldControl(field.name, "label", "Field label", field.label);
+    const labelControl = recipeFieldControl(field.name, "label", "字段名称", field.label);
     const kindControl = document.createElement("label");
     kindControl.className = "recipe-field-label";
-    kindControl.append(document.createTextNode("Field type"));
+    kindControl.append(document.createTextNode("字段类型"));
     const kind = document.createElement("select");
     kind.dataset.fieldName = field.name;
     kind.dataset.fieldKind = "kind";
-    for (const [value, text] of [["text", "Text"], ["attachment", "Text file"]]) {
+    for (const [value, text] of [["text", "文本"], ["attachment", "文本文件"]]) {
       const option = document.createElement("option");
       option.value = value;
       option.textContent = text;
@@ -1104,11 +1191,11 @@ function renderRecipeFields() {
       clearPendingRecipeApproval();
       updateRecipePreview();
     });
-    requiredControl.append(required, document.createTextNode("Required"));
+    requiredControl.append(required, document.createTextNode("必填"));
     group.append(legend, labelControl, kindControl, requiredControl);
 
     if (kind.value === "text") {
-      const defaultControl = recipeFieldControl(field.name, "default", "Default value", field.default || "");
+      const defaultControl = recipeFieldControl(field.name, "default", "默认值", field.default || "");
       const valueControl = recipeFieldControl(field.name, "value", field.label, state.recipeValues[field.name] || "");
       valueControl.classList.add("recipe-field-value");
       group.append(defaultControl, valueControl);
@@ -1131,19 +1218,19 @@ function renderRecipeFields() {
           uploadLabel.dataset.filename = file.name;
           updateRecipePreview();
         } catch (error) {
-          showRecipeMessage(`Could not read the selected text file. ${error.message}`);
+          showRecipeMessage(`无法读取所选文本文件。${error.message}`);
         }
       });
       const selected = document.createElement("small");
       selected.className = "recipe-selected-file";
-      selected.textContent = state.recipeFileNames[field.name] || "Choose a new local text file. Its filename is not sent.";
+      selected.textContent = state.recipeFileNames[field.name] || "选择新的本地文本文件。文件名不会发送。";
       uploadLabel.append(upload, selected);
       group.append(uploadLabel);
     }
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "recipe-remove-field";
-    remove.textContent = "Remove field";
+    remove.textContent = "移除此字段";
     remove.addEventListener("click", () => removeRecipeField(field.name));
     group.append(remove);
     fragment.append(group);
@@ -1205,7 +1292,7 @@ function addRecipeField() {
   while (state.recipe.fields.some((field) => field.name === name)) {
     name = `field_${++index}`;
   }
-  const label = `Field ${index}`;
+  const label = `字段 ${index}`;
   state.recipe.fields.push({ name, label, default: "", required: true, kind: "text" });
   state.recipeValues[name] = "";
   recipeTemplate.value = `${recipeTemplate.value.trimEnd()}\n\n{{${name}}}`;
@@ -1254,7 +1341,7 @@ function updateRecipePreview() {
   const values = currentRecipeValues();
   const sequence = ++state.recipePreviewSequence;
   recipeRun.disabled = true;
-  recipePreview.textContent = "Updating preview…";
+  recipePreview.textContent = "正在更新预览…";
   state.recipePreviewTimer = setTimeout(async () => {
     try {
       const payload = await apiRequest("/api/task-recipes/preview", {
@@ -1265,7 +1352,7 @@ function updateRecipePreview() {
       if (sequence !== state.recipePreviewSequence) return;
       recipePreview.textContent = payload.request;
       recipeRun.disabled = state.recipeBusy;
-      recipeRun.textContent = state.pendingRecipeApproval ? "Approve and run" : "Launch task";
+      recipeRun.textContent = state.pendingRecipeApproval ? "批准并启动" : "启动任务";
     } catch (error) {
       if (sequence !== state.recipePreviewSequence) return;
       recipePreview.textContent = error.message;
@@ -1288,12 +1375,12 @@ async function saveRecipe() {
     });
     state.recipe = payload.recipe || payload;
     state.recipeHistory = Array.isArray(payload.history) ? payload.history : state.recipeHistory;
-    showRecipeMessage("Recipe changes saved.", "success");
+    showRecipeMessage("模板更改已保存。", "success");
     renderRecipeHistory();
     await loadRecipes();
     updateRecipePreview();
   } catch (error) {
-    showRecipeMessage(`Could not save this recipe. ${error.message}`);
+    showRecipeMessage(`无法保存此模板。${error.message}`);
   } finally {
     state.recipeBusy = false;
     recipeSave.disabled = false;
@@ -1308,7 +1395,7 @@ async function runRecipe() {
   state.recipeBusy = true;
   recipeSave.disabled = true;
   recipeRun.disabled = true;
-  recipeRun.textContent = approved ? "Approving…" : "Submitting…";
+  recipeRun.textContent = approved ? "正在批准…" : "正在提交…";
   showRecipeMessage("");
   try {
     const definition = currentRecipeDefinition();
@@ -1332,16 +1419,16 @@ async function runRecipe() {
       const reason = result.decision?.reason || result.decision?.message;
       showRecipeApprovalMessage(
         reason
-          ? `Approval is required. ${reason} Review the instruction above, then select “Approve and run” to submit this task.`
-          : "Approval is required. Review the instruction above, then select “Approve and run” to submit this task.",
+          ? `需要审批。${reason} 请检查上方指令，然后选择“批准并启动”以提交任务。`
+          : "需要审批。请检查上方指令，然后选择“批准并启动”以提交任务。",
       );
-      recipeRun.textContent = "Approve and run";
+      recipeRun.textContent = "批准并启动";
       state.recipeHistory = await refreshRecipeHistory(state.recipe.id);
       renderRecipeHistory();
       return;
     }
     if (result.status !== "completed" || !result.run_id) {
-      throw new Error(result.decision?.reason || `The task did not complete (${result.status || "unknown status"}).`);
+      throw new Error(result.decision?.reason || `任务未完成（${localizedStatus(result.status || "状态未知")}）。`);
     }
     state.pendingRecipeApproval = null;
     showRecipeApprovalMessage("");
@@ -1349,15 +1436,15 @@ async function runRecipe() {
     renderRecipeResult(result);
     state.recipeHistory = await refreshRecipeHistory(state.recipe.id);
     renderRecipeHistory();
-    showRecipeMessage(`Task ${result.run_id} completed with the new inputs.`, "success");
+    showRecipeMessage(`任务 ${result.run_id} 已使用新输入完成。`, "success");
     recipeResult.scrollIntoView({ behavior: "smooth", block: "nearest" });
     await loadRecipes();
   } catch (error) {
-    showRecipeMessage(`Could not launch this recipe. ${error.message}`);
+    showRecipeMessage(`无法启动此模板任务。${error.message}`);
   } finally {
     state.recipeBusy = false;
     recipeSave.disabled = false;
-    recipeRun.textContent = state.pendingRecipeApproval ? "Approve and run" : "Launch task";
+    recipeRun.textContent = state.pendingRecipeApproval ? "批准并启动" : "启动任务";
     updateRecipePreview();
   }
 }
@@ -1378,12 +1465,12 @@ function renderRecipeHistory() {
     const main = document.createElement("div");
     main.className = "recipe-history-row-main";
     const description = document.createElement("span");
-    description.textContent = `${record.run_id} · ${record.status || "completed"}`;
+    description.textContent = `${record.run_id} · ${localizedStatus(record.status || "completed")}`;
     main.append(description);
     if (record.artifact_url) {
       const link = document.createElement("a");
       link.href = record.artifact_url;
-      link.textContent = "Open output";
+      link.textContent = "下载产物";
       link.setAttribute("download", "");
       main.append(link);
     }
@@ -1391,7 +1478,7 @@ function renderRecipeHistory() {
     if (state.latestRecipeRun?.run_id === record.run_id && state.latestRecipeRun.output != null) {
       const details = document.createElement("details");
       const summary = document.createElement("summary");
-      summary.textContent = "View output";
+      summary.textContent = "查看结果";
       const output = document.createElement("pre");
       output.className = "recipe-history-output";
       output.textContent = recipeOutputText(state.latestRecipeRun.output);
@@ -1405,7 +1492,7 @@ function renderRecipeHistory() {
 
 function recipeOutputText(value) {
   if (typeof value === "string") return value;
-  if (value == null) return "No output was returned.";
+  if (value == null) return "没有返回结果。";
   return JSON.stringify(value, null, 2);
 }
 
@@ -1413,7 +1500,7 @@ function renderRecipeResult(result) {
   state.latestRecipeRun = result;
   recipeResult.hidden = !result;
   if (!result) return;
-  recipeResultRun.textContent = `Run ${result.run_id} · ${result.status}`;
+  recipeResultRun.textContent = `运行编号 ${result.run_id} · ${localizedStatus(result.status || "状态未知")}`;
   recipeResultOutput.textContent = recipeOutputText(result.output);
   if (result.artifact_url) {
     recipeResultArtifact.href = result.artifact_url;
@@ -1461,11 +1548,11 @@ folderInput.addEventListener("change", async () => {
     })));
     state.files.sort((left, right) => left.path.localeCompare(right.path));
     renderSelectedFiles();
-    setMessage(selected.length && !supported.length ? "No Markdown or text documents were found in this folder." : "");
+    setMessage(selected.length && !supported.length ? "此文件夹中没有找到 Markdown 或文本文件。" : "");
   } catch (error) {
     state.files = [];
     renderSelectedFiles();
-    setMessage(`Could not read the selected folder. ${error.message}`);
+    setMessage(`无法读取所选文件夹。${error.message}`);
   }
 });
 
@@ -1493,7 +1580,7 @@ attachmentInput.addEventListener("change", async () => {
   } catch (error) {
     state.attachments = [];
     renderAttachments();
-    setMessage(`Could not read the selected files. ${error.message}`);
+    setMessage(`无法读取所选文件。${error.message}`);
   } finally {
     attachmentInput.value = "";
   }
@@ -1507,11 +1594,15 @@ function isTextAttachment(file) {
 attachmentExecution.addEventListener("change", () => {
   state.executionManuallyChosen = true;
   executionHint.textContent = attachmentExecution.value === "local"
-    ? "Runs in this workspace without a model call. Select exactly two CSV files to merge their rows and produce a summary."
-    : "Sends the selected files and instruction to the configured model through the existing approval policy.";
+    ? "在本工作区本地运行，不调用模型。选择两个 CSV 文件即可合并表格并生成摘要。"
+    : "通过现有审批策略将所选文件和指令发送给已配置的模型。";
 });
 
-downloadSelectedButton.addEventListener("click", downloadSelectedArtifacts);
+artifactFilter.addEventListener("change", renderArtifacts);
+openRunForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await openRun(openRunId.value);
+});
 
 instructionInput.addEventListener("input", () => {
   characterCount.textContent = instructionInput.value.length.toLocaleString();
@@ -1520,23 +1611,40 @@ instructionInput.addEventListener("input", () => {
 runButton.addEventListener("click", startRun);
 renderAttachments();
 
+async function openRun(runId, documentId = null) {
+  const selectedRunId = String(runId || "").trim();
+  if (!selectedRunId) {
+    setMessage("请输入运行编号。", "error");
+    return;
+  }
+  try {
+    const updated = normalizeRun(await apiRequest(`/api/runs/${encodeURIComponent(selectedRunId)}`));
+    if (!updated.run_id) throw new Error("未找到此运行。");
+    state.run = updated;
+    openRunId.value = updated.run_id;
+    state.selectedDocumentId = documentId || updated.documents[0]?.id || null;
+    if (!updated.documents.some((document) => document.id === state.selectedDocumentId)) {
+      state.selectedDocumentId = updated.documents[0]?.id || null;
+    }
+    state.previewCache.clear();
+    state.artifactPreviewCache.clear();
+    const query = new URLSearchParams({ run_id: updated.run_id });
+    if (state.selectedDocumentId) query.set("document_id", state.selectedDocumentId);
+    history.replaceState(null, "", `?${query.toString()}`);
+    setMessage("");
+    renderRun();
+    schedulePoll(350);
+  } catch (error) {
+    setMessage(`无法打开此运行。${error.message}`);
+  }
+}
+
 async function restoreRunFromQuery() {
   const query = new URLSearchParams(window.location.search);
   const runId = query.get("run_id");
   if (!runId) return;
-  try {
-    const updated = normalizeRun(await apiRequest(`/api/runs/${encodeURIComponent(runId)}`));
-    if (!updated.run_id || !updated.documents.length) return;
-    state.run = updated;
-    state.selectedDocumentId = query.get("document_id") || updated.documents[0].id;
-    if (!updated.documents.some((document) => document.id === state.selectedDocumentId)) {
-      state.selectedDocumentId = updated.documents[0].id;
-    }
-    renderRun();
-    schedulePoll(350);
-  } catch (error) {
-    setMessage(`Could not open this task. ${error.message}`);
-  }
+  openRunId.value = runId;
+  await openRun(runId, query.get("document_id"));
 }
 
 void restoreRunFromQuery();

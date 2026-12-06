@@ -8,6 +8,7 @@ import time
 import zipfile
 from pathlib import Path, PurePosixPath
 
+from ..artifact_viewer import ArtifactViewer
 from ..clarifications import ClarificationStore
 from .manager import FolderTaskManager
 from .runner import load_policy, scan_documents
@@ -115,24 +116,36 @@ def _run_folder_with_manager(documents, instruction, instruction_path, output, p
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="python -m omniagent.folder_tasks")
+    parser = argparse.ArgumentParser(
+        prog="python -m omniagent.folder_tasks",
+        description="运行文件任务、查看产物或导出运行成果包。",
+    )
     commands = parser.add_subparsers(dest="command", required=True)
-    run = commands.add_parser("run", help="apply one instruction to every Markdown/text file")
-    run.add_argument("--input", required=True, help="source folder")
-    run.add_argument("--instruction-file", required=True, help="text file with the instruction")
-    run.add_argument("--out", required=True, help="directory for source-associated outputs and ZIP")
-    run.add_argument("--policy", help="existing OmniAgent policy JSON")
-    web = commands.add_parser("web", help="serve the local folder-task application")
+    run = commands.add_parser("run", help="将一条指令应用于 Markdown 或文本文件")
+    run.add_argument("--input", required=True, help="源文件夹")
+    run.add_argument("--instruction-file", required=True, help="包含任务指令的文本文件")
+    run.add_argument("--out", required=True, help="保存结果文件和 ZIP 的目录")
+    run.add_argument("--policy", help="OmniAgent 策略 JSON 文件")
+    web = commands.add_parser("web", help="启动本地文件任务界面")
     web.add_argument("--host", default="127.0.0.1")
     web.add_argument("--port", default=8765, type=int)
-    web.add_argument("--data-dir", default=".folder_tasks")
-    web.add_argument("--policy", help="existing OmniAgent policy JSON")
-    questions = commands.add_parser("questions", help="list pending user questions")
-    questions.add_argument("--data-dir", default=".folder_tasks")
-    answer = commands.add_parser("answer", help="answer a pending question and resume its task")
+    web.add_argument("--data-dir", default=".folder_tasks", help="运行数据目录")
+    web.add_argument("--policy", help="OmniAgent 策略 JSON 文件")
+    questions = commands.add_parser("questions", help="列出等待答复的问题")
+    questions.add_argument("--data-dir", default=".folder_tasks", help="运行数据目录")
+    answer = commands.add_parser("answer", help="回答问题并继续运行任务")
     answer.add_argument("question_id")
     answer.add_argument("answer")
-    answer.add_argument("--data-dir", default=".folder_tasks")
+    answer.add_argument("--data-dir", default=".folder_tasks", help="运行数据目录")
+    artifacts = commands.add_parser("artifacts", help="列举或导出本次运行的成果")
+    artifact_actions = artifacts.add_subparsers(dest="artifact_command", required=True)
+    listing = artifact_actions.add_parser("list", help="列出已登记且存在的运行产物")
+    listing.add_argument("run_id", help="运行编号")
+    listing.add_argument("--data-dir", default=".folder_tasks", help="运行数据目录")
+    export = artifact_actions.add_parser("export", help="导出包含目录和运行摘要的成果包")
+    export.add_argument("run_id", help="运行编号")
+    export.add_argument("output", type=Path, help="成果 ZIP 保存路径")
+    export.add_argument("--data-dir", default=".folder_tasks", help="运行数据目录")
     args = parser.parse_args(argv)
     if args.command == "run":
         return run_folder(args.input, args.instruction_file, args.out, args.policy)
@@ -147,6 +160,23 @@ def main(argv: list[str] | None = None) -> int:
         except (KeyError, ValueError) as error:
             raise SystemExit(str(error)) from error
         print(json.dumps(record, ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "artifacts":
+        viewer = ArtifactViewer(FolderTaskManager(args.data_dir))
+        try:
+            if args.artifact_command == "list":
+                print(
+                    json.dumps(
+                        viewer.list_artifacts(args.run_id),
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                )
+                return 0
+            output = viewer.export_run(args.run_id, args.output)
+        except (KeyError, OSError, ValueError) as error:
+            raise SystemExit(str(error)) from error
+        print(f"成果包已导出：{output}")
         return 0
     serve(args.host, args.port, args.data_dir, policy=load_policy(args.policy))
     return 0

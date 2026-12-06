@@ -17,7 +17,7 @@
       body: JSON.stringify({ answer }),
     });
     const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload.error || `Could not submit answer (${response.status})`);
+    if (!response.ok) throw new Error(payload.error || `提交答复失败（${response.status}）`);
     return payload;
   }
 
@@ -40,10 +40,10 @@
     const heading = document.createElement("div");
     heading.className = "clarification-heading";
     const title = document.createElement("h3");
-    title.textContent = String(question.question ?? question.prompt ?? "The agent needs more information");
+    title.textContent = String(question.question ?? question.prompt ?? "代理需要补充信息");
     const status = document.createElement("span");
     status.className = `question-state${isPending ? " pending" : " answered"}`;
-    status.textContent = isPending ? "Needs your answer" : "Answered";
+    status.textContent = isPending ? "等待答复" : "已答复";
     heading.append(title, status);
     card.append(heading);
 
@@ -70,12 +70,12 @@
       if (choices.length) {
         const label = document.createElement("label");
         label.className = "field-label";
-        label.textContent = "Choose an option";
+        label.textContent = "选择一个选项";
         choiceSelect = document.createElement("select");
         choiceSelect.className = "answer-choice";
         const placeholder = document.createElement("option");
         placeholder.value = "";
-        placeholder.textContent = "Select an answer";
+        placeholder.textContent = "请选择答复";
         choiceSelect.append(placeholder);
         choices.forEach((choice) => {
           const option = document.createElement("option");
@@ -89,10 +89,10 @@
 
       const answerLabel = document.createElement("label");
       answerLabel.className = "field-label answer-label";
-      answerLabel.textContent = choices.length ? "Or add a different answer" : "Your answer";
+      answerLabel.textContent = choices.length ? "或填写其他答复" : "你的答复";
       const answerInput = document.createElement("textarea");
       answerInput.rows = 2;
-      answerInput.placeholder = choices.length ? "Optional details or another answer" : "Type your answer";
+      answerInput.placeholder = choices.length ? "可补充说明或填写其他答复" : "输入你的答复";
       answerLabel.append(answerInput);
       form.append(answerLabel);
 
@@ -104,7 +104,7 @@
       const submit = document.createElement("button");
       submit.type = "submit";
       submit.className = "text-button primary";
-      submit.textContent = "Send answer and resume task";
+      submit.textContent = "提交答复并继续任务";
       footer.append(feedback, submit);
       form.append(footer);
       const updateSubmit = () => {
@@ -120,7 +120,7 @@
         const answer = freeText && selectedChoice ? `${selectedChoice}\n${freeText}` : freeText || selectedChoice;
         if (!answer) return;
         submit.disabled = true;
-        submit.textContent = "Sending…";
+        submit.textContent = "正在提交…";
         feedback.textContent = "";
         try {
           const result = await submitAnswer(question, answer);
@@ -129,7 +129,7 @@
           options.onAnswered?.(result);
         } catch (error) {
           submit.disabled = false;
-          submit.textContent = "Send answer and resume task";
+          submit.textContent = "提交答复并继续任务";
           feedback.textContent = error.message;
           feedback.classList.add("error");
         }
@@ -138,10 +138,10 @@
     } else {
       const transcript = document.createElement("p");
       transcript.className = "answer-transcript";
-      transcript.textContent = String(question.answer ?? "Your answer was recorded.");
+      transcript.textContent = String(question.answer ?? "已记录你的答复。");
       const transcriptLabel = document.createElement("span");
       transcriptLabel.className = "transcript-label";
-      transcriptLabel.textContent = "Your answer";
+      transcriptLabel.textContent = "你的答复";
       card.append(transcriptLabel, transcript);
     }
 
@@ -149,7 +149,7 @@
       const link = document.createElement("a");
       link.className = "open-task-link";
       link.href = taskUrl(question);
-      link.textContent = "Open task";
+      link.textContent = "打开任务";
       card.append(link);
     }
     return card;
