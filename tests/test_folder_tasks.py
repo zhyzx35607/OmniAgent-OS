@@ -133,6 +133,63 @@ def test_retry_keeps_completed_result_and_packages_current_outcomes(tmp_path, mo
         assert len([name for name in bundle.namelist() if name.endswith(".result.md")]) == 2
 
 
+def test_completed_document_is_persisted_before_other_documents_finish(
+    tmp_path, monkeypatch
+):
+    import threading
+    import time
+
+    import omniagent.folder_tasks.manager as manager_module
+
+    slow_started = threading.Event()
+    finish_slow = threading.Event()
+
+    def run_selected(documents, instruction, *, status_callback, **kwargs):
+        document = documents[0]
+        status_callback(document.document_id, "running", None)
+        if document.path == "slow.md":
+            slow_started.set()
+            assert finish_slow.wait(timeout=3)
+            return {"documents": {document.document_id: {
+                "status": "cancelled", "error": {"type": "cancelled"}
+            }}}
+        return {"documents": {document.document_id: {
+            "status": "succeeded", "text": "completed result"
+        }}}
+
+    monkeypatch.setattr(manager_module, "run_documents", run_selected)
+    manager = FolderTaskManager(tmp_path / "data")
+    run = manager.start_run("Extract actions", [
+        {"path": "slow.md", "content": "Slow source"},
+        {"path": "fast.md", "content": "Fast source"},
+    ])
+    slow_started.wait(timeout=3)
+    fast_id = next(document["id"] for document in run["documents"]
+                   if document["path"] == "fast.md")
+    deadline = time.monotonic() + 3
+    while manager.get_run(run["run_id"])["documents"][1]["status"] != "succeeded":
+        if time.monotonic() >= deadline:
+            finish_slow.set()
+            manager.wait(run["run_id"])
+            raise AssertionError("completed document was not persisted while another ran")
+        time.sleep(0.01)
+
+    paused = manager.control_run(run["run_id"], "pause")
+    assert paused["control_log"][-1]["action"] == "pause"
+    manager.control_run(run["run_id"], "resume")
+    cancelled = manager.control_run(run["run_id"], "cancel")
+    assert cancelled["status"] == "cancelling"
+    finish_slow.set()
+    manager.wait(run["run_id"])
+
+    result = manager.get_run(run["run_id"])
+    assert result["status"] == "cancelled"
+    assert result["documents"][1]["status"] == "succeeded"
+    assert manager.result_text(run["run_id"], fast_id)[0] == "completed result"
+    with zipfile.ZipFile(io.BytesIO(manager.results_zip(run["run_id"]))) as bundle:
+        assert "results/fast.md.result.md" in bundle.namelist()
+
+
 def test_policy_review_uses_approval_inbox_before_provider_dispatch(tmp_path, monkeypatch):
     import omniagent.folder_tasks.manager as manager_module
 

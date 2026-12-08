@@ -12,7 +12,7 @@ import threading
 import time
 import uuid
 import zipfile
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import replace
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -523,29 +523,34 @@ class FolderTaskManager:
                 }
 
         with ThreadPoolExecutor(max_workers=min(4, len(selected))) as pool:
-            outcomes = list(pool.map(execute_document, selected))
-        for document_id, result in outcomes:
-            with self._lock:
-                state = self._runs[run_id]
-                current = self._document_record(state, document_id)
-                if state.get("control_status") == "cancelled":
-                    if current["status"] not in {"succeeded", "failed", "cancelled"}:
+            futures = [pool.submit(execute_document, document) for document in selected]
+            for future in as_completed(futures):
+                document_id, result = future.result()
+                path = self._run_dir(run_id) / "results" / f"{document_id}.md"
+                with self._lock:
+                    state = self._runs[run_id]
+                    current = self._document_record(state, document_id)
+                    if result["status"] == "succeeded":
+                        path.write_text(result["text"], encoding="utf-8")
+                        current["result_file"] = path.name
+                        current["status"] = "succeeded"
+                        current["error"] = None
+                    elif state.get("control_status") == "cancelled":
+                        if current["status"] not in {
+                            "succeeded", "failed", "cancelled"
+                        }:
+                            current["status"] = "cancelled"
+                            current["error"] = result.get("error") or {
+                                "type": "cancelled"
+                            }
+                    elif result["status"] == "cancelled":
                         current["status"] = "cancelled"
-                        current["error"] = result.get("error") or {"type": "cancelled"}
-                elif result["status"] == "succeeded":
-                    path = self._run_dir(run_id) / "results" / f"{document_id}.md"
-                    path.write_text(result["text"], encoding="utf-8")
-                    current["result_file"] = path.name
-                    current["status"] = "succeeded"
-                    current["error"] = None
-                elif result["status"] == "cancelled":
-                    current["status"] = "cancelled"
-                    current["error"] = result.get("error")
-                else:
-                    current["status"] = "failed"
-                    current["error"] = result["error"]
-                self._refresh_run_status(state)
-                self._save(state)
+                        current["error"] = result.get("error")
+                    else:
+                        current["status"] = "failed"
+                        current["error"] = result["error"]
+                    self._refresh_run_status(state)
+                    self._save(state)
 
     def _execute_file_task(
         self,
