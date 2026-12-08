@@ -222,6 +222,17 @@ def main() -> None:
     file_tasks.add_argument("args", nargs=argparse.REMAINDER)
     batch = sub.add_parser("batch", help="预览 CSV、映射工作流输入并批量启动任务")
     batch.add_argument("args", nargs=argparse.REMAINDER, help="批次子命令及其参数")
+    table_runs = sub.add_parser(
+        "table-runs",
+        help="启动 CSV 表格工作流运行界面",
+        description="上传 CSV、映射已有工作流输入，并逐行运行表格记录。",
+    )
+    table_runs_sub = table_runs.add_subparsers(dest="table_runs_command", required=True)
+    table_web = table_runs_sub.add_parser("web", help="启动本地表格运行界面")
+    table_web.add_argument("--host", default="127.0.0.1", help="本地监听地址")
+    table_web.add_argument("--port", default=8765, type=int, help="本地监听端口")
+    table_web.add_argument("--data-dir", default=".folder_tasks", help="运行数据目录")
+    table_web.add_argument("--policy", help="工作流执行策略文件")
     compare = sub.add_parser("compare", help="compare two completed saved runs")
     compare.add_argument("args", nargs=argparse.REMAINDER)
     run.add_argument("--scheduler", default="scheduler.jsonl")
@@ -533,6 +544,21 @@ def main() -> None:
         from .batch_jobs.cli import main as batch_jobs_main
 
         raise SystemExit(batch_jobs_main(args.args))
+    elif args.command == "table-runs":
+        from .table_runs_ui.cli import main as table_runs_main
+
+        forwarded = [
+            "web",
+            "--host",
+            args.host,
+            "--port",
+            str(args.port),
+            "--data-dir",
+            args.data_dir,
+        ]
+        if args.policy:
+            forwarded.extend(["--policy", args.policy])
+        raise SystemExit(table_runs_main(forwarded))
     elif args.command == "file-tasks":
         from .file_tasks.cli import main as file_tasks_main
 

@@ -82,6 +82,26 @@ python3 -m omniagent.cli batch run \
 python3 scripts/smoke_batch_jobs.py
 ```
 
+## CSV 表格运行
+
+表格运行页可将 CSV 每一行映射到已有工作流。先预览列内容，勾选少量行通过真实运行引擎试跑，再提交整张表。每行都会保存实际运行编号和详情链接，工作流输出可按字段选择后导出为 CSV。失败或停止的行可以修改输入并创建新运行，之前的尝试仍保留在行历史中。
+
+仓库提供无需模型密钥的本地文本整理工作流，以及五行示例数据。导入工作流并启动本地界面：
+
+```sh
+python3 -m omniagent.cli recipe import examples/batch_jobs/local-text.json \
+  --store .table-runs/task-recipes
+omniagent table-runs web --data-dir .table-runs
+```
+
+打开 <http://127.0.0.1:8765/table-runs>，上传 `examples/table_runs/records.csv`，将 `text` 映射到“待整理文本”，并选择 `id` 作为行标识。选择本地文本处理服务商后，可先勾选一行试跑，再提交整批记录；此方式不需要模型密钥。需要使用其他服务商时，选择环境变量中配置的模型。示例中 `样例-003` 带有故意设置的失败标记，删除该标记后重试即可查看新的运行和仍可打开的旧运行。选择“工作流输出”后下载结果表，其中保留五行标识、最新实际运行编号、详情链接和对应文本结果。
+
+实跑冒烟脚本通过 HTTP 启动此界面，导入五行 CSV，完成列映射和真实单行试跑，再执行整批、打开逐行运行详情、修正失败行并核对结果下载：
+
+```sh
+python3 scripts/smoke_table_runs.py
+```
+
 ## 命令行
 
 ```sh

@@ -15,6 +15,7 @@ dev = ["pytest>=8", "ruff>=0.6"]
 [project.scripts]
 omniagent = "omniagent.cli:main"
 omniagent-batch = "omniagent.batch_jobs.cli:main"
+omniagent-table-runs = "omniagent.table_runs_ui.cli:main"
 omniagent-sandbox-broker = "omniagent.sandbox_broker.demo:main"
 omniagent-syscalls = "omniagent.sandbox_syscalls.cli:main"
 omniagent-deadline-scenario = "omniagent.deadline_runtime.scenario:main"

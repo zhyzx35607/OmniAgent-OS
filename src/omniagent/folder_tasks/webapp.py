@@ -16,6 +16,8 @@ from ..policy import Policy
 from ..result_compare.core import ComparisonStore
 from ..result_compare.report import render_html
 from ..submission import open_artifact
+from ..table_runs import TableRunService
+from ..table_runs_ui import WEB_ROOT as TABLE_RUNS_WEB_ROOT
 from ..task_apps import TaskApp, TaskAppStore
 from ..task_recipes import RecipeField, TaskRecipe, TaskRecipeStore, submit_recipe
 from ..trace import EventLedger
@@ -28,6 +30,7 @@ MAX_REQUEST_BYTES = 36 * 1024 * 1024
 class FolderTaskHandler(BaseHTTPRequestHandler):
     manager: FolderTaskManager
     batch_jobs: BatchJobService
+    table_runs: TableRunService
 
     def _json(self, value: object, status: int = 200) -> None:
         body = json.dumps(value, ensure_ascii=False).encode("utf-8")
@@ -238,6 +241,14 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             file_path = WEB_ROOT / "batch.js"
         elif path == "/batch-jobs/assets/batch.css":
             file_path = WEB_ROOT / "batch.css"
+        elif path in {"/table-runs", "/table-runs/"}:
+            file_path = TABLE_RUNS_WEB_ROOT / "index.html"
+        elif path.startswith("/table-runs/assets/"):
+            name = path.removeprefix("/table-runs/assets/")
+            if name not in {"table-runs.js", "table-runs.css"}:
+                self._error("未找到请求的界面资源。", 404)
+                return
+            file_path = TABLE_RUNS_WEB_ROOT / name
         elif path.startswith("/folder-tasks/assets/"):
             name = path.removeprefix("/folder-tasks/assets/")
             if name not in {"app.js", "clarifications.js", "inbox.js", "styles.css"}:
@@ -279,6 +290,49 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/batch-jobs/workflows":
             self._json({"workflows": self._batch_service().workflows()})
+            return
+        if path == "/api/table-runs/workflows":
+            self._json({"workflows": self.table_runs.workflows()})
+            return
+        if path == "/api/table-runs/batches":
+            self._json({"batches": self.table_runs.list()})
+            return
+        table_export_match = re.fullmatch(
+            r"/api/table-runs/batches/([a-f0-9]{32})/export\.csv", path
+        )
+        if table_export_match:
+            from urllib.parse import parse_qs
+
+            query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
+            fields = query.get("fields")
+            if fields is not None:
+                fields = [field for field in fields if field]
+            try:
+                body = self.table_runs.export_csv(table_export_match.group(1), fields)
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此表格运行。", 404)
+                return
+            except ValueError as error:
+                self._error(str(error), 400)
+                return
+            body = body.encode("utf-8-sig")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header(
+                "Content-Disposition",
+                "attachment; filename*=UTF-8''"
+                + quote(f"table-runs-{table_export_match.group(1)}.csv", safe=""),
+            )
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        table_batch_match = re.fullmatch(r"/api/table-runs/batches/([a-f0-9]{32})", path)
+        if table_batch_match:
+            try:
+                self._json(self.table_runs.get(table_batch_match.group(1)))
+            except (FileNotFoundError, KeyError, ValueError):
+                self._error("未找到此表格运行。", 404)
             return
         if path == "/api/batch-jobs":
             self._json({"batches": self._batch_service().list()})
@@ -503,6 +557,94 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/table-runs/preview":
+            try:
+                request = self._body()
+                if not isinstance(request, dict):
+                    raise ValueError("请求必须是 JSON 对象。")
+                preview = self.table_runs.preview(
+                    request.get("workflow_id"),
+                    request.get("csv_text"),
+                    request.get("mapping", {}),
+                    request.get("id_column"),
+                )
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此工作流。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json(preview)
+            return
+        if path == "/api/table-runs/trial":
+            try:
+                request = self._body()
+                if not isinstance(request, dict):
+                    raise ValueError("请求必须是 JSON 对象。")
+                result = self.table_runs.trial(
+                    request.get("workflow_id"),
+                    request.get("csv_text"),
+                    request.get("mapping", {}),
+                    request.get("row_numbers", []),
+                    id_column=request.get("id_column"),
+                    provider=request.get("provider", "local-text"),
+                )
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此工作流。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json(result)
+            return
+        if path == "/api/table-runs/batches":
+            try:
+                request = self._body()
+                if not isinstance(request, dict):
+                    raise ValueError("请求必须是 JSON 对象。")
+                batch = self.table_runs.create(
+                    request.get("workflow_id"),
+                    request.get("csv_text"),
+                    request.get("mapping", {}),
+                    id_column=request.get("id_column"),
+                    source_name=request.get("source_name", "导入的 CSV"),
+                )
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此工作流。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json(batch, 201)
+            return
+        table_batch_action = re.fullmatch(
+            r"/api/table-runs/batches/([a-f0-9]{32})/(start|retry)", path
+        )
+        if table_batch_action:
+            batch_id, action = table_batch_action.groups()
+            try:
+                request = self._body()
+                if not isinstance(request, dict):
+                    raise ValueError("请求必须是 JSON 对象。")
+                if action == "start":
+                    batch = self.table_runs.start(
+                        batch_id, request.get("provider", "local-text")
+                    )
+                else:
+                    batch = self.table_runs.retry(
+                        batch_id,
+                        request.get("row_numbers"),
+                        row_updates=request.get("row_updates"),
+                        provider=request.get("provider", "local-text"),
+                    )
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此表格运行。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 409)
+                return
+            self._json(batch, 202)
+            return
         if path == "/api/workflow-schedules":
             try:
                 request = self._body()
@@ -959,7 +1101,7 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
 def serve(
     host: str = "127.0.0.1", port: int = 8765, data_dir: str | Path = ".folder_tasks",
-    *, policy: Policy | None = None,
+    *, policy: Policy | None = None, landing_path: str = "folder-tasks",
 ) -> None:
     if host not in {"127.0.0.1", "localhost", "::1"}:
         raise ValueError("the folder-task web app can only bind to a loopback address")
@@ -967,10 +1109,14 @@ def serve(
     handler = type(
         "ConfiguredFolderTaskHandler",
         (FolderTaskHandler,),
-        {"manager": manager, "batch_jobs": BatchJobService(manager.root)},
+        {
+            "manager": manager,
+            "batch_jobs": BatchJobService(manager.root),
+            "table_runs": TableRunService(manager.root),
+        },
     )
     server = ThreadingHTTPServer((host, port), handler)
-    print(f"文件任务和定时工作流已启动：http://{host}:{server.server_port}/folder-tasks")
+    print(f"文件任务和定时工作流已启动：http://{host}:{server.server_port}/{landing_path}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>表格运行 · OmniAgent</title>
+    <link rel="stylesheet" href="/table-runs/assets/table-runs.css" />
+    <script src="/table-runs/assets/table-runs.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/">OmniAgent</a>
+      <nav aria-label="主导航">
+        <a href="/">首页</a>
+        <a href="/folder-tasks">文件任务</a>
+        <a href="/table-runs" aria-current="page">表格运行</a>
+        <a href="/workflow-schedules">定时工作流</a>
+      </nav>
+      <span>本地工作区</span>
+    </header>
+    <main class="shell">
+      <header class="page-heading">
+        <p class="eyebrow">已有工作流 · 逐行真实运行</p>
+        <h1>CSV 表格运行</h1>
+        <p>上传表格、映射工作流输入，先试跑所选行，再处理其余记录。</p>
+      </header>
+
+      <section class="card" aria-labelledby="prepare-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">导入与映射</p><h2 id="prepare-title">准备运行</h2></div>
+        </div>
+        <div class="form-grid">
+          <label for="workflow">工作流
+            <select id="workflow"><option value="">正在加载工作流…</option></select>
+          </label>
+          <label for="csv-file">CSV 文件
+            <input id="csv-file" type="file" accept=".csv,text/csv" />
+          </label>
+          <label for="id-column">输入行标识
+            <select id="id-column"><option value="">使用 CSV 行号</option></select>
+          </label>
+          <label for="provider">执行服务商
+            <select id="provider">
+              <option value="local-text">本地文本处理（无需模型密钥）</option>
+              <option value="">使用环境变量配置的模型</option>
+            </select>
+          </label>
+        </div>
+        <div id="mapping-fields" class="mapping-fields" hidden>
+          <h3>工作流输入列</h3>
+          <div id="mapping-list"></div>
+        </div>
+        <div id="preview-section" class="preview-section" hidden>
+          <div class="preview-heading">
+            <h3>CSV 预览</h3>
+            <span id="preview-summary"></span>
+          </div>
+          <p class="field-hint">勾选少量记录进行试跑。试跑会创建独立的真实运行，整批提交时仍会逐行处理所有记录。</p>
+          <div class="table-scroll"><table><thead id="preview-head"></thead><tbody id="preview-body"></tbody></table></div>
+        </div>
+        <div id="trial-results" class="trial-results" hidden aria-live="polite"></div>
+        <div class="actions">
+          <button id="preview-button" class="button secondary" type="button" disabled>预览 CSV</button>
+          <button id="trial-button" class="button secondary" type="button" disabled>试跑所选行</button>
+          <button id="start-button" class="button primary" type="button" disabled>提交整批任务</button>
+        </div>
+        <p id="form-message" class="message" role="status" aria-live="polite" hidden></p>
+      </section>
+
+      <section class="card" aria-labelledby="runs-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">运行记录</p><h2 id="runs-title">批次与逐行结果</h2></div>
+          <button id="refresh-button" class="button secondary" type="button">刷新</button>
+        </div>
+        <div id="batch-list" class="batch-list"><p class="empty-state">还没有表格运行。</p></div>
+      </section>
+    </main>
+    <footer>每行创建独立运行，重试会保留此前的运行记录</footer>
+  </body>
+</html>

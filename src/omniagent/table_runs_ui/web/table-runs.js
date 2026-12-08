@@ -1,0 +1,471 @@
+const workflowSelect = document.querySelector("#workflow");
+const csvInput = document.querySelector("#csv-file");
+const idColumnSelect = document.querySelector("#id-column");
+const providerSelect = document.querySelector("#provider");
+const mappingFields = document.querySelector("#mapping-fields");
+const mappingList = document.querySelector("#mapping-list");
+const previewSection = document.querySelector("#preview-section");
+const previewButton = document.querySelector("#preview-button");
+const trialButton = document.querySelector("#trial-button");
+const startButton = document.querySelector("#start-button");
+const formMessage = document.querySelector("#form-message");
+const batchList = document.querySelector("#batch-list");
+let csvText = "";
+let currentPreview = null;
+let currentBatchId = null;
+
+async function api(path, payload) {
+  const response = await fetch(path, {
+    method: payload === undefined ? "GET" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: payload === undefined ? undefined : JSON.stringify(payload),
+  });
+  const value = await response.json();
+  if (!response.ok) throw new Error(value.error || `请求失败（${response.status}）`);
+  return value;
+}
+
+function message(text, success = false) {
+  formMessage.textContent = text;
+  formMessage.hidden = !text;
+  formMessage.classList.toggle("success", success);
+}
+
+function selectedMapping() {
+  return Object.fromEntries(
+    [...mappingList.querySelectorAll("select[data-field]")]
+      .filter((select) => select.value)
+      .map((select) => [select.dataset.field, select.value]),
+  );
+}
+
+async function selectedCsv() {
+  if (!csvInput.files?.[0]) throw new Error("请选择 CSV 文件。");
+  if (!workflowSelect.value) throw new Error("请选择工作流。");
+  if (!csvText) csvText = (await csvInput.files[0].text()).replace(/^\uFEFF/, "");
+  return csvText;
+}
+
+async function loadWorkflows() {
+  const { workflows } = await api("/api/table-runs/workflows");
+  workflowSelect.replaceChildren(new Option("选择已有工作流", ""));
+  for (const workflow of workflows) {
+    workflowSelect.add(new Option(`${workflow.name} · ${workflow.id}`, workflow.id));
+  }
+  if (workflows.length === 0) {
+    message("请先导入一个已有工作流，再返回这里。可运行 `omniagent recipe import 工作流文件 --store .folder_tasks/task-recipes`。");
+  }
+}
+
+function renderPreview(data) {
+  currentPreview = data;
+  mappingFields.hidden = false;
+  mappingList.replaceChildren();
+  for (const field of data.fields) {
+    const label = document.createElement("label");
+    label.textContent = `${field.label}${field.required ? "（必填）" : "（可选）"}`;
+    const select = document.createElement("select");
+    select.dataset.field = field.name;
+    select.add(new Option("不映射", ""));
+    for (const column of data.columns) select.add(new Option(column, column));
+    select.value = data.mapping[field.name] || "";
+    select.addEventListener("change", () => {
+      currentBatchId = null;
+      currentPreview.mapping = selectedMapping();
+      updateRunButtons();
+    });
+    label.append(select);
+    mappingList.append(label);
+  }
+  idColumnSelect.replaceChildren(new Option("使用 CSV 行号", ""));
+  for (const column of data.columns) idColumnSelect.add(new Option(column, column));
+  idColumnSelect.value = data.id_column || "";
+
+  const head = document.querySelector("#preview-head");
+  const body = document.querySelector("#preview-body");
+  head.replaceChildren();
+  body.replaceChildren();
+  const header = document.createElement("tr");
+  for (const column of ["试跑", ...data.columns]) {
+    const cell = document.createElement("th");
+    cell.textContent = column;
+    header.append(cell);
+  }
+  head.append(header);
+  for (const row of data.rows) {
+    const tr = document.createElement("tr");
+    const selection = document.createElement("td");
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.dataset.rowNumber = row.row_number;
+    checkbox.checked = body.children.length === 0;
+    checkbox.setAttribute("aria-label", `试跑第 ${row.row_number} 行`);
+    selection.append(checkbox);
+    tr.append(selection);
+    for (const column of data.columns) {
+      const cell = document.createElement("td");
+      cell.textContent = row.values[column] || "";
+      tr.append(cell);
+    }
+    body.append(tr);
+  }
+  document.querySelector("#preview-summary").textContent = `共 ${data.row_count} 行，显示前 ${data.rows.length} 行`;
+  previewSection.hidden = false;
+  updateRunButtons();
+}
+
+function updateRunButtons() {
+  const requiredMapped = currentPreview?.fields
+    .filter((field) => field.required)
+    .every((field) => selectedMapping()[field.name]);
+  trialButton.disabled = !requiredMapped;
+  startButton.disabled = !requiredMapped;
+}
+
+async function preview() {
+  const data = await api("/api/table-runs/preview", {
+    workflow_id: workflowSelect.value,
+    csv_text: await selectedCsv(),
+    mapping: selectedMapping(),
+    id_column: idColumnSelect.value || null,
+  });
+  currentBatchId = null;
+  renderPreview(data);
+  document.querySelector("#trial-results").hidden = true;
+  message(`已读取 ${data.row_count} 行。确认输入列后，可先试跑所选记录。`, true);
+}
+
+async function ensureBatch() {
+  if (currentBatchId) return currentBatchId;
+  if (!currentPreview) throw new Error("请先预览 CSV 并确认字段映射。");
+  const file = csvInput.files[0];
+  const batch = await api("/api/table-runs/batches", {
+    workflow_id: workflowSelect.value,
+    csv_text: await selectedCsv(),
+    source_name: file.name,
+    mapping: selectedMapping(),
+    id_column: idColumnSelect.value || null,
+  });
+  currentBatchId = batch.id;
+  return currentBatchId;
+}
+
+async function trialSelected() {
+  const rowNumbers = [...document.querySelectorAll("#preview-body input[type=checkbox]:checked")]
+    .map((checkbox) => Number(checkbox.dataset.rowNumber));
+  if (!rowNumbers.length) throw new Error("请至少勾选一行进行试跑。");
+  const result = await api("/api/table-runs/trial", {
+    workflow_id: workflowSelect.value,
+    csv_text: await selectedCsv(),
+    mapping: selectedMapping(),
+    id_column: idColumnSelect.value || null,
+    row_numbers: rowNumbers,
+    provider: providerSelect.value || null,
+  });
+  renderTrials(result.rows || []);
+  message(`已试跑 ${rowNumbers.length} 行。每条试跑都是真实运行，可打开详情查看。`, true);
+}
+
+async function startRemaining() {
+  const batchId = await ensureBatch();
+  await api(`/api/table-runs/batches/${batchId}/start`, {
+    provider: providerSelect.value || null,
+  });
+  message("已提交待运行记录，页面会持续更新逐行状态。", true);
+  await refreshBatches(batchId);
+}
+
+function renderTrials(rows) {
+  const section = document.querySelector("#trial-results");
+  section.replaceChildren();
+  const title = document.createElement("h3");
+  title.textContent = "试跑结果";
+  section.append(title);
+  const list = document.createElement("ul");
+  for (const row of rows) {
+    const item = document.createElement("li");
+    item.append(document.createTextNode(`${row.row_id} · `), makeStatus(row.status), document.createTextNode(" · "));
+    if (row.run_id) item.append(linkToRun(row.run_id, "打开真实运行详情"));
+    if (row.error?.message) item.append(document.createTextNode(` · ${row.error.message}`));
+    list.append(item);
+  }
+  section.append(list);
+  section.hidden = false;
+}
+
+function makeStatus(status) {
+  const badge = document.createElement("span");
+  badge.className = `status ${status}`;
+  badge.textContent = ({
+    waiting: "等待中", running: "运行中", completed: "已完成", failed: "失败",
+    stopped: "已停止", completed_with_errors: "部分失败",
+  })[status] || status;
+  return badge;
+}
+
+function linkToRun(runId, label) {
+  const link = document.createElement("a");
+  link.href = `/api/runs/${runId}`;
+  link.target = "_blank";
+  link.rel = "noreferrer";
+  link.textContent = label || runId;
+  return link;
+}
+
+function valueForOutput(row, field) {
+  const values = row.outputs || row.output_fields || {};
+  if (field in values) return values[field] ?? "";
+  return field === "输出" ? row.output || "" : "";
+}
+
+function renderOutputFieldChoices(batch, holder) {
+  const label = document.createElement("label");
+  label.className = "field-hint";
+  label.textContent = "导出字段";
+  const fields = document.createElement("span");
+  fields.className = "batch-tools";
+  for (const field of batch.output_fields || []) {
+    const choice = document.createElement("label");
+    choice.className = "inline-choice";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.dataset.outputField = field;
+    checkbox.checked = true;
+    const name = document.createElement("span");
+    name.textContent = field === "输出" ? "工作流输出" : field;
+    choice.append(checkbox, name);
+    fields.append(choice);
+  }
+  label.append(fields);
+  holder.append(label);
+}
+
+function rowEditor(batch, row) {
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.textContent = "修正本行输入";
+  details.append(summary);
+  const editor = document.createElement("div");
+  editor.className = "row-edit";
+  const mapping = batch.mapping || {};
+  for (const [field, column] of Object.entries(mapping)) {
+    if (column === batch.id_column) continue;
+    const label = document.createElement("label");
+    label.textContent = field;
+    const input = document.createElement("input");
+    input.dataset.column = column;
+    input.value = row.original?.[column] || "";
+    label.append(input);
+    editor.append(label);
+  }
+  details.append(editor);
+  return details;
+}
+
+function renderBatch(batch) {
+  const card = document.createElement("article");
+  card.className = "batch-item";
+  const heading = document.createElement("div");
+  heading.className = "batch-heading";
+  const title = document.createElement("div");
+  const name = document.createElement("h3");
+  name.textContent = `${batch.workflow_name} · ${batch.source_name}`;
+  const identity = document.createElement("p");
+  identity.textContent = `批次 ${batch.id} · ${new Date(batch.created_at).toLocaleString("zh-CN")}`;
+  title.append(name, identity);
+  const tools = document.createElement("div");
+  tools.className = "batch-tools";
+  const exportLink = document.createElement("a");
+  const selectedFields = () => [...card.querySelectorAll("input[data-output-field]:checked")]
+    .map((checkbox) => checkbox.dataset.outputField);
+  const setExportUrl = () => {
+    const fields = selectedFields();
+    if (!fields.length) {
+      exportLink.removeAttribute("href");
+      exportLink.setAttribute("aria-disabled", "true");
+      return;
+    }
+    const query = new URLSearchParams();
+    for (const field of fields) query.append("fields", field);
+    exportLink.href = `/api/table-runs/batches/${batch.id}/export.csv?${query}`;
+    exportLink.removeAttribute("aria-disabled");
+  };
+  exportLink.textContent = "下载结果 CSV";
+  exportLink.addEventListener("click", (event) => {
+    setExportUrl();
+    if (!selectedFields().length) {
+      event.preventDefault();
+      message("请至少勾选一个工作流输出字段。");
+    }
+  });
+  tools.append(exportLink, makeStatus(batch.status));
+  heading.append(title, tools);
+  const rows = batch.rows || [];
+  const ended = rows.filter((row) => ["completed", "failed", "stopped"].includes(row.status)).length;
+  const summary = document.createElement("p");
+  summary.className = "batch-summary";
+  summary.textContent = `${ended} / ${rows.length} 行已结束`;
+  card.append(heading, summary);
+  renderOutputFieldChoices(batch, card);
+  card.addEventListener("change", (event) => {
+    if (event.target.matches("input[data-output-field]")) setExportUrl();
+  });
+  setExportUrl();
+
+  const table = document.createElement("table");
+  const head = document.createElement("thead");
+  const header = document.createElement("tr");
+  for (const text of ["重试", "原始标识", "状态", "运行详情", "工作流输出", "重试操作"]) {
+    const cell = document.createElement("th");
+    cell.textContent = text;
+    header.append(cell);
+  }
+  head.append(header);
+  const body = document.createElement("tbody");
+  for (const row of rows) {
+    const tr = document.createElement("tr");
+    const selectCell = document.createElement("td");
+    const select = document.createElement("input");
+    select.type = "checkbox";
+    select.dataset.retryRow = row.row_number;
+    select.disabled = !["failed", "stopped"].includes(row.status);
+    select.setAttribute("aria-label", `选择重试 ${row.row_id}`);
+    selectCell.append(select);
+    const rowId = document.createElement("td");
+    rowId.textContent = row.row_id;
+    const status = document.createElement("td");
+    status.append(makeStatus(row.status));
+    if (row.error?.message) {
+      const error = document.createElement("small");
+      error.className = "row-error";
+      error.textContent = row.error.message;
+      status.append(error);
+    }
+    const detail = document.createElement("td");
+    const latestRunId = row.run_id || row.attempts?.at(-1)?.run_id;
+    if (latestRunId) detail.append(linkToRun(latestRunId, latestRunId));
+    const output = document.createElement("td");
+    output.className = "row-result";
+    const fields = batch.output_fields || [];
+    output.textContent = fields.map((field) => String(valueForOutput(row, field))).filter(Boolean).join("\n");
+    const operation = document.createElement("td");
+    operation.className = "row-actions";
+    if (["failed", "stopped"].includes(row.status)) {
+      operation.append(rowEditor(batch, row));
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "button secondary";
+      retry.textContent = "修正后重试";
+      retry.addEventListener("click", async () => {
+        try {
+          const updates = Object.fromEntries(
+            [...operation.querySelectorAll("input[data-column]")]
+              .map((input) => [input.dataset.column, input.value]),
+          );
+          await api(`/api/table-runs/batches/${batch.id}/retry`, {
+            row_numbers: [row.row_number],
+            row_updates: { [row.row_number]: updates },
+            provider: batch.provider || "local-text",
+          });
+          await refreshBatches(batch.id);
+        } catch (error) { message(error.message); }
+      });
+      operation.append(retry);
+    }
+    tr.append(selectCell, rowId, status, detail, output, operation);
+    body.append(tr);
+
+    if (row.attempts?.length > 1) {
+      const historyRow = document.createElement("tr");
+      const historyCell = document.createElement("td");
+      historyCell.colSpan = 6;
+      const list = document.createElement("ul");
+      list.className = "attempt-history";
+      for (const attempt of row.attempts) {
+        const item = document.createElement("li");
+        item.append(makeStatus(attempt.status), document.createTextNode(" "));
+        if (attempt.run_id) item.append(linkToRun(attempt.run_id, attempt.run_id));
+        list.append(item);
+      }
+      historyCell.append(list);
+      historyRow.append(historyCell);
+      body.append(historyRow);
+    }
+  }
+  table.append(head, body);
+  const scroll = document.createElement("div");
+  scroll.className = "table-scroll";
+  scroll.append(table);
+  card.append(scroll);
+
+  const retrySelected = document.createElement("button");
+  retrySelected.type = "button";
+  retrySelected.className = "button secondary";
+  retrySelected.textContent = "重试所选未成功行";
+  retrySelected.disabled = !rows.some((row) => ["failed", "stopped"].includes(row.status));
+  retrySelected.addEventListener("click", async () => {
+    const rowNumbers = [...card.querySelectorAll("input[data-retry-row]:checked")]
+      .map((checkbox) => Number(checkbox.dataset.retryRow));
+    if (!rowNumbers.length) return;
+    try {
+      await api(`/api/table-runs/batches/${batch.id}/retry`, {
+        row_numbers: rowNumbers,
+        provider: batch.provider || "local-text",
+      });
+      await refreshBatches(batch.id);
+    } catch (error) { message(error.message); }
+  });
+  card.append(retrySelected);
+  return card;
+}
+
+async function refreshBatches(preferredId) {
+  const { batches } = await api("/api/table-runs/batches");
+  batchList.replaceChildren();
+  if (!batches.length) {
+    const empty = document.createElement("p");
+    empty.className = "empty-state";
+    empty.textContent = "还没有表格运行。";
+    batchList.append(empty);
+  }
+  for (const batch of batches.slice().reverse()) batchList.append(renderBatch(batch));
+  const active = batches.find((batch) => batch.id === preferredId);
+  if (active) currentBatchId = active.id;
+  if (batches.some((batch) => ["waiting", "running"].includes(batch.status))) {
+    window.setTimeout(() => refreshBatches(preferredId), 1000);
+  }
+}
+
+function resetImport() {
+  csvText = "";
+  currentPreview = null;
+  currentBatchId = null;
+  previewSection.hidden = true;
+  document.querySelector("#trial-results").hidden = true;
+  mappingFields.hidden = true;
+  mappingList.replaceChildren();
+  idColumnSelect.replaceChildren(new Option("使用 CSV 行号", ""));
+  previewButton.disabled = !workflowSelect.value || !csvInput.files?.[0];
+  trialButton.disabled = true;
+  startButton.disabled = true;
+}
+workflowSelect.addEventListener("change", resetImport);
+csvInput.addEventListener("change", resetImport);
+idColumnSelect.addEventListener("change", () => {
+  currentBatchId = null;
+  document.querySelector("#trial-results").hidden = true;
+});
+previewButton.addEventListener("click", async () => {
+  try { await preview(); } catch (error) { message(error.message); }
+});
+trialButton.addEventListener("click", async () => {
+  trialButton.disabled = true;
+  try { await trialSelected(); } catch (error) { message(error.message); }
+  finally { trialButton.disabled = false; }
+});
+startButton.addEventListener("click", async () => {
+  startButton.disabled = true;
+  try { await startRemaining(); } catch (error) { message(error.message); }
+});
+document.querySelector("#refresh-button").addEventListener("click", () => refreshBatches());
+loadWorkflows().then(() => refreshBatches()).catch((error) => message(error.message));
