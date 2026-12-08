@@ -12,49 +12,66 @@ from . import TaskRecipeStore, submit_recipe
 
 
 def add_recipe_parser(commands: argparse._SubParsersAction) -> None:
-    parser = commands.add_parser("recipe", help="preview and run reusable task recipes")
+    parser = commands.add_parser("recipe", help="预览并运行可重复使用的任务配方")
+    _localize_parser(parser)
     actions = parser.add_subparsers(dest="recipe_command", required=True)
 
-    listing = actions.add_parser("list", help="show saved recipes")
+    listing = actions.add_parser("list", help="列出已保存的配方")
+    _localize_parser(listing)
     _add_store(listing)
 
-    show = actions.add_parser("show", help="show a recipe and its run statuses")
-    show.add_argument("recipe_id")
+    show = actions.add_parser("show", help="查看配方及其运行状态")
+    _localize_parser(show)
+    show.add_argument("recipe_id", metavar="配方ID", help="配方 ID")
     _add_store(show)
 
-    imported = actions.add_parser("import", help="add a portable recipe definition")
-    imported.add_argument("file")
+    imported = actions.add_parser("import", help="导入可移植的配方定义")
+    _localize_parser(imported)
+    imported.add_argument("file", metavar="文件", help="配方 JSON 定义文件")
     _add_store(imported)
 
-    preview = actions.add_parser("preview", help="preview full instructions with new values")
-    preview.add_argument("recipe_id")
+    preview = actions.add_parser("preview", help="填入新值并预览完整指令")
+    _localize_parser(preview)
+    preview.add_argument("recipe_id", metavar="配方ID", help="配方 ID")
     _add_inputs(preview)
     _add_store(preview)
 
-    run = actions.add_parser("run", help="submit a fresh task from a recipe")
-    run.add_argument("recipe_id")
+    run = actions.add_parser("run", help="根据配方提交新任务")
+    _localize_parser(run)
+    run.add_argument("recipe_id", metavar="配方ID", help="配方 ID")
     _add_inputs(run)
-    run.add_argument("--trace", default="omniagent.sqlite")
-    run.add_argument("--scheduler", default="scheduler.jsonl")
-    run.add_argument("--artifacts", default="omniagent-artifacts")
-    run.add_argument("--policy", help="capability policy document")
-    run.add_argument("--approve", action="store_true", help="approve a policy-gated submission")
-    run.add_argument("--offline", action="store_true", help="use the deterministic mock provider")
+    run.add_argument("--trace", default="omniagent.sqlite", metavar="文件", help="运行跟踪数据库")
+    run.add_argument("--scheduler", default="scheduler.jsonl", metavar="文件", help="调度记录文件")
+    run.add_argument("--artifacts", default="omniagent-artifacts", metavar="目录", help="产物目录")
+    run.add_argument("--policy", metavar="文件", help="能力策略文件")
+    run.add_argument("--approve", action="store_true", help="批准受策略控制的任务提交")
+    run.add_argument("--offline", action="store_true", help="使用确定性模拟提供方")
     _add_store(run)
 
 
 def _add_store(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
-        "--store", default=str(Path.home() / ".local/share/omniagent/task-recipes")
+        "--store",
+        default=str(Path.home() / ".local/share/omniagent/task-recipes"),
+        metavar="目录",
+        help="配方存储目录",
     )
 
 
 def _add_inputs(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--input", action="append", default=[], metavar="NAME=VALUE")
     parser.add_argument(
-        "--file", action="append", default=[], metavar="NAME=PATH",
-        help="read a UTF-8 text file into an attachment field",
+        "--input", action="append", default=[], metavar="名称=值", help="设置配方输入字段的值"
     )
+    parser.add_argument(
+        "--file", action="append", default=[], metavar="名称=路径",
+        help="将 UTF-8 文本文件读入附件字段",
+    )
+
+
+def _localize_parser(parser: argparse.ArgumentParser) -> None:
+    parser._positionals.title = "位置参数"
+    parser._optionals.title = "选项"
+    parser._option_string_actions["--help"].help = "显示此帮助信息并退出"
 
 
 def _assignments(items: list[str], option: str) -> dict[str, str]:
@@ -166,6 +183,7 @@ def run_recipe_command(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m omniagent.task_recipes")
+    _localize_parser(parser)
     commands = parser.add_subparsers(dest="command")
     add_recipe_parser(commands)
     args = parser.parse_args(["recipe", *(sys.argv[1:] if argv is None else argv)])

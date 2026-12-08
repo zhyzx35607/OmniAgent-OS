@@ -7,3 +7,7 @@ __pycache__/
 .smoke/
 .test-tmp/
 .tmp/
+.factory-acceptance/
+pytest-results.xml
+.agent-clones/
+.worktrees/

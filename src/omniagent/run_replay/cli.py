@@ -20,42 +20,67 @@ from .runner import (
 
 
 def add_subcommands(commands: argparse._SubParsersAction) -> None:
-    create = commands.add_parser("create", help="execute and save a workflow run")
-    create.add_argument("--workflow", required=True, type=Path)
+    create = commands.add_parser("create", help="执行工作流并保存运行记录")
+    _localize_groups(create)
+    create.add_argument(
+        "--workflow", required=True, type=Path, metavar="工作流文件", help="工作流定义文件"
+    )
     _stores(create)
 
-    list_parser = commands.add_parser("list", help="list the replayable steps in a saved run")
-    list_parser.add_argument("run_id")
-    list_parser.add_argument("--runs", type=Path, default=Path("omniagent-runs"))
+    list_parser = commands.add_parser("list", help="列出已保存运行中可重放的步骤")
+    _localize_groups(list_parser)
+    list_parser.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
+    list_parser.add_argument(
+        "--runs", type=Path, default=Path("omniagent-runs"), metavar="目录", help="运行记录目录"
+    )
 
-    plan = commands.add_parser("plan", help="review a saved-run replay before execution")
-    plan.add_argument("run_id")
-    plan.add_argument("--step", help="replay from this step using the legacy boundary mode")
+    plan = commands.add_parser("plan", help="执行前预览已保存运行的重放计划")
+    _localize_groups(plan)
+    plan.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
+    plan.add_argument("--step", metavar="步骤ID", help="从此步骤开始重放（兼容边界模式）")
     plan.add_argument(
         "--input",
         action="append",
-        help="JSON input value; use TASK=JSON for a full-run replay, or one JSON value with --step",
+        metavar="JSON值",
+        help="JSON 输入值；完整运行重放使用 TASK=JSON，指定 --step 时仅传入一个 JSON 值",
     )
     _stores(plan)
 
-    show = commands.add_parser("show", help="show saved step inputs, results, and artifacts")
-    show.add_argument("run_id")
+    show = commands.add_parser("show", help="查看已保存的步骤输入、结果和产物")
+    _localize_groups(show)
+    show.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
     _stores(show)
 
-    replay = commands.add_parser("replay", help="replay a saved run with edited inputs")
-    replay.add_argument("run_id")
-    replay.add_argument("--step", help="replay from this step using the legacy boundary mode")
+    replay = commands.add_parser("replay", help="使用修改后的输入重放已保存的运行")
+    _localize_groups(replay)
+    replay.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
+    replay.add_argument("--step", metavar="步骤ID", help="从此步骤开始重放（兼容边界模式）")
     replay.add_argument(
         "--input",
         action="append",
-        help="JSON input value; use TASK=JSON for a full-run replay, or one JSON value with --step",
+        metavar="JSON值",
+        help="JSON 输入值；完整运行重放使用 TASK=JSON，指定 --step 时仅传入一个 JSON 值",
     )
     _stores(replay)
 
 
+def _localize_groups(parser: argparse.ArgumentParser) -> None:
+    parser._positionals.title = "位置参数"
+    parser._optionals.title = "选项"
+    parser._option_string_actions["--help"].help = "显示此帮助信息并退出"
+
+
 def _stores(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--runs", type=Path, default=Path("omniagent-runs"))
-    parser.add_argument("--artifacts", type=Path, default=Path("omniagent-artifacts"))
+    parser.add_argument(
+        "--runs", type=Path, default=Path("omniagent-runs"), metavar="目录", help="运行记录目录"
+    )
+    parser.add_argument(
+        "--artifacts",
+        type=Path,
+        default=Path("omniagent-artifacts"),
+        metavar="目录",
+        help="产物目录",
+    )
 
 
 def _input_overrides(items: list[str] | None) -> dict[str, Any]:
@@ -131,13 +156,15 @@ def run_command(args: argparse.Namespace) -> None:
 
 
 def add_run_replay_parser(commands: argparse._SubParsersAction) -> None:
-    parser = commands.add_parser("run-replay", help="replay a saved run from an edited step")
+    parser = commands.add_parser("run-replay", help="从指定步骤重放已保存的工作流运行")
+    _localize_groups(parser)
     subcommands = parser.add_subparsers(dest="run_replay_command", required=True)
     add_subcommands(subcommands)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="omniagent run-replay")
+    _localize_groups(parser)
     commands = parser.add_subparsers(dest="run_replay_command", required=True)
     add_subcommands(commands)
     args = parser.parse_args(argv)

@@ -267,16 +267,36 @@ def _delivery_command(args: argparse.Namespace) -> int:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="omniagent", description="OmniAgent OS 命令行工具。")
+    parser = argparse.ArgumentParser(
+        prog="omniagent",
+        description="OmniAgent OS 命令行工具。",
+        add_help=False,
+    )
+    parser._positionals.title = "位置参数"
+    parser._optionals.title = "选项"
+    parser.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
     sub = parser.add_subparsers(dest="command", required=True)
     from .run_replay.cli import add_run_replay_parser
 
     add_run_replay_parser(sub)
+    next(action for action in sub._choices_actions if action.dest == "run-replay").help = (
+        "从指定步骤重新运行已保存的工作流"
+    )
     run = sub.add_parser("run")
     run.add_argument("prompt")
     run.add_argument("--trace", default="omniagent.sqlite")
-    folder_tasks = sub.add_parser("folder-tasks", help="run or serve the folder-task workflow")
-    folder_tasks.add_argument("args", nargs=argparse.REMAINDER)
+    folder_tasks = sub.add_parser(
+        "folder-tasks", help="运行或启动文件任务工作流", add_help=False
+    )
+    folder_tasks._positionals.title = "位置参数"
+    folder_tasks._optionals.title = "选项"
+    folder_tasks.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
+    folder_tasks.add_argument(
+        "args",
+        nargs=argparse.REMAINDER,
+        metavar="子命令及其参数",
+        help="文件任务子命令及其参数",
+    )
     file_tasks = sub.add_parser("file-tasks", help="启动带本地附件的代理任务")
     file_tasks.add_argument("args", nargs=argparse.REMAINDER)
     delivery = sub.add_parser(
@@ -332,14 +352,14 @@ def main() -> None:
     table_web.add_argument("--port", default=8765, type=int, help="本地监听端口")
     table_web.add_argument("--data-dir", default=".folder_tasks", help="运行数据目录")
     table_web.add_argument("--policy", help="工作流执行策略文件")
-    compare = sub.add_parser("compare", help="compare two completed saved runs")
+    compare = sub.add_parser("compare", help="比较两个已完成并保存的运行")
     compare.add_argument("args", nargs=argparse.REMAINDER)
     run.add_argument("--scheduler", default="scheduler.jsonl")
     run.add_argument("--artifacts", default="omniagent-artifacts")
     run.add_argument("--provider")
     run.add_argument("--model")
     run.add_argument("--offline", action="store_true", help="use the deterministic mock provider")
-    task_apps = sub.add_parser("task-app", help="save and run reusable task forms")
+    task_apps = sub.add_parser("task-app", help="保存并运行可重复使用的任务表单")
     task_apps_sub = task_apps.add_subparsers(dest="task_app_command", required=True)
 
     def app_store(command: argparse.ArgumentParser) -> None:
@@ -401,6 +421,9 @@ def main() -> None:
     from .task_recipes.cli import add_recipe_parser
 
     add_recipe_parser(sub)
+    next(action for action in sub._choices_actions if action.dest == "recipe").help = (
+        "预览并运行可重复使用的任务配方"
+    )
     workflow_schedules = sub.add_parser(
         "workflow-schedules", help="创建、查看和管理工作流定时任务"
     )
@@ -441,7 +464,7 @@ def main() -> None:
     run_state.add_argument("events", help="versioned event JSONL")
     run_state.add_argument("--snapshot", help="load or write a projection snapshot")
     run_state.add_argument("--task", help="return one task projection")
-    contracts = sub.add_parser("tool-contracts", help="compare provider tool contracts")
+    contracts = sub.add_parser("tool-contracts", help="比较各提供方的工具契约")
     contracts.add_argument("--consumer", required=True, help="consumer contract JSON")
     contracts.add_argument("--providers", required=True, help="JSON array of provider contracts")
     evaluate = sub.add_parser("eval")
@@ -508,7 +531,7 @@ def main() -> None:
     orchestration_run = orchestration_sub.add_parser("run")
     orchestration_run.add_argument("--plan", required=True)
     orchestration_run.add_argument("--store", required=True)
-    approval_inbox = sub.add_parser("approval-inbox", help="review proposed agent actions")
+    approval_inbox = sub.add_parser("approval-inbox", help="审查代理提出的操作")
     approval_inbox_sub = approval_inbox.add_subparsers(
         dest="approval_inbox_action", required=True
     )

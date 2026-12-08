@@ -121,7 +121,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m omniagent.folder_tasks",
         description="运行文件任务、查看产物或导出运行成果包。",
+        add_help=False,
     )
+    parser._positionals.title = "位置参数"
+    parser._optionals.title = "选项"
+    parser.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("run", help="将一条指令应用于 Markdown 或文本文件")
     run.add_argument("--input", required=True, help="源文件夹")
@@ -129,8 +133,13 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--out", required=True, help="保存结果文件和 ZIP 的目录")
     run.add_argument("--policy", help="OmniAgent 策略 JSON 文件")
     web = commands.add_parser("web", help="启动本地文件任务界面")
-    web.add_argument("--host", default="127.0.0.1")
-    web.add_argument("--port", default=8765, type=int)
+    web._positionals.title = "位置参数"
+    web._optionals.title = "选项"
+    next(action for action in web._actions if isinstance(action, argparse._HelpAction)).help = (
+        "显示此帮助信息并退出"
+    )
+    web.add_argument("--host", default="127.0.0.1", help="本地监听地址")
+    web.add_argument("--port", default=8765, type=int, help="本地监听端口")
     web.add_argument("--data-dir", default=".folder_tasks", help="运行数据目录")
     web.add_argument("--policy", help="OmniAgent 策略 JSON 文件")
     questions = commands.add_parser("questions", help="列出等待答复的问题")
