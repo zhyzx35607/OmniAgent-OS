@@ -23,7 +23,12 @@ class LocalTextProvider:
     """Deterministic local text cleanup used by the no-key example workflow."""
 
     def generate(self, prompt: str, **options: Any) -> str:
-        text = prompt.split("待整理文本：", 1)[-1].strip()
+        source_start = "----- BEGIN SOURCE DOCUMENT -----\n"
+        source_end = "\n----- END SOURCE DOCUMENT -----"
+        if source_start in prompt and source_end in prompt:
+            text = prompt.split(source_start, 1)[1].rsplit(source_end, 1)[0].strip()
+        else:
+            text = prompt.split("待整理文本：", 1)[-1].strip()
         if "[[业务失败]]" in text:
             raise ValueError("示例工作流拒绝处理含有 [[业务失败]] 标记的文本")
         cleaned = re.sub(r"[ \t\u3000]+", " ", text)
@@ -95,6 +100,8 @@ class LLMRouter:
 def configured_router_from_environment() -> LLMRouter:
     """Build an LLM router from the application's provider environment settings."""
     provider_name = os.environ.get("OMNIAGENT_PROVIDER", "openai-responses").strip().lower()
+    if provider_name == "local-text":
+        return LLMRouter({"local-text": LocalTextProvider()})
     model_defaults = {
         "openai-responses": "gpt-4.1-mini",
         "openai-chat": "gpt-4.1-mini",
@@ -103,7 +110,7 @@ def configured_router_from_environment() -> LLMRouter:
     }
     if provider_name not in model_defaults:
         raise ValueError(
-            "OMNIAGENT_PROVIDER must be openai-responses, openai-chat, anthropic, or gemini"
+            "OMNIAGENT_PROVIDER 可选 local-text、openai-responses、openai-chat、anthropic 或 gemini"
         )
     model = os.environ.get("OMNIAGENT_MODEL", model_defaults[provider_name]).strip()
     if not model:

@@ -7,7 +7,7 @@ import io
 import mimetypes
 import re
 import zipfile
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from ..folder_tasks.manager import FolderTaskManager
@@ -134,6 +134,11 @@ class ArtifactViewer:
 
 def _relative_path(value: object) -> str | None:
     if not isinstance(value, str) or not value or "\\" in value:
+        return None
+    # ZIP truncates names at NUL; Windows drive paths are not portable relative paths.
+    if any(ord(character) < 32 or ord(character) == 127 for character in value):
+        return None
+    if PureWindowsPath(value).drive:
         return None
     parts = value.split("/")
     if any(part in {"", ".", ".."} for part in parts):

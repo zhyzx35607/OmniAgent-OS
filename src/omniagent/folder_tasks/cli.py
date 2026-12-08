@@ -139,31 +139,65 @@ def main(argv: list[str] | None = None) -> int:
     answer.add_argument("question_id")
     answer.add_argument("answer")
     answer.add_argument("--data-dir", default=".folder_tasks", help="运行数据目录")
-    artifacts = commands.add_parser("artifacts", help="查看或导出本次运行的成果")
-    artifact_actions = artifacts.add_subparsers(dest="artifact_command", required=True)
-    listing = artifact_actions.add_parser("list", help="列出已登记且存在的运行产物")
-    listing.add_argument("run_id", help="运行编号")
-    listing.add_argument("--data-dir", default=".folder_tasks", help="运行数据目录")
-    preview = artifact_actions.add_parser("preview", help="在终端预览文本类运行产物")
-    preview.add_argument("run_id", help="运行编号")
-    preview.add_argument("artifact_id", help="产物编号，可从 list 输出中获取")
-    preview.add_argument("--data-dir", default=".folder_tasks", help="运行数据目录")
-    download = artifact_actions.add_parser("download", help="下载单个运行产物")
-    download.add_argument("run_id", help="运行编号")
-    download.add_argument("artifact_id", help="产物编号，可从 list 输出中获取")
-    download.add_argument("output", type=Path, help="产物保存路径")
-    download.add_argument("--data-dir", default=".folder_tasks", help="运行数据目录")
-    export = artifact_actions.add_parser("export", help="导出所选成果和中文说明为 ZIP 交付包")
-    export.add_argument("run_id", help="运行编号")
-    export.add_argument("output", type=Path, help="成果 ZIP 保存路径")
-    export.add_argument(
-        "--artifact-id", action="append", required=True, help="要交付的成果编号，可重复指定"
+    artifacts = commands.add_parser(
+        "artifacts",
+        help="查看或导出本次运行的成果",
+        description="从运行登记中列出、预览、下载或导出实际成果文件。",
     )
-    export.add_argument("--package-name", default="任务成果包", help="交付包名称")
+    artifact_actions = artifacts.add_subparsers(dest="artifact_command", required=True)
+    listing = artifact_actions.add_parser(
+        "list",
+        help="列出已登记且存在的运行产物",
+        description="列出指定运行中登记且仍可读取的成果文件。",
+    )
+    listing.add_argument("run_id", metavar="运行编号", help="要查询的运行编号")
+    listing.add_argument(
+        "--data-dir", default=".folder_tasks", metavar="数据目录", help="运行数据目录"
+    )
+    preview = artifact_actions.add_parser(
+        "preview",
+        help="在终端预览文本类运行产物",
+        description="在终端预览 UTF-8 文本、JSON 或 SVG 成果。",
+    )
+    preview.add_argument("run_id", metavar="运行编号", help="要查询的运行编号")
+    preview.add_argument("artifact_id", metavar="成果编号", help="可从 list 输出中获取")
+    preview.add_argument(
+        "--data-dir", default=".folder_tasks", metavar="数据目录", help="运行数据目录"
+    )
+    download = artifact_actions.add_parser(
+        "download",
+        help="下载单个运行产物",
+        description="把指定运行产物保存到本地文件。",
+    )
+    download.add_argument("run_id", metavar="运行编号", help="要查询的运行编号")
+    download.add_argument("artifact_id", metavar="成果编号", help="可从 list 输出中获取")
+    download.add_argument("output", metavar="保存路径", type=Path, help="产物保存路径")
+    download.add_argument(
+        "--data-dir", default=".folder_tasks", metavar="数据目录", help="运行数据目录"
+    )
+    export = artifact_actions.add_parser(
+        "export",
+        help="导出所选成果和中文说明为 ZIP 交付包",
+        description="按成果编号打包文件，并写入中文交付说明和文件清单。",
+    )
+    export.add_argument("run_id", metavar="运行编号", help="要导出的运行编号")
+    export.add_argument("output", metavar="ZIP路径", type=Path, help="成果 ZIP 保存路径")
+    export.add_argument(
+        "--artifact-id",
+        action="append",
+        required=True,
+        metavar="成果编号",
+        help="要交付的成果编号，可重复指定",
+    )
+    export.add_argument("--package-name", default="任务成果包", metavar="包名", help="交付包名称")
     export_note = export.add_mutually_exclusive_group()
-    export_note.add_argument("--note", help="填写简体中文交付说明")
-    export_note.add_argument("--note-file", help="从 UTF-8 文本文件读取交付说明")
-    export.add_argument("--data-dir", default=".folder_tasks", help="运行数据目录")
+    export_note.add_argument("--note", metavar="说明", help="填写简体中文交付说明")
+    export_note.add_argument(
+        "--note-file", metavar="说明文件", help="从 UTF-8 文本文件读取交付说明"
+    )
+    export.add_argument(
+        "--data-dir", default=".folder_tasks", metavar="数据目录", help="运行数据目录"
+    )
     args = parser.parse_args(argv)
     if args.command == "run":
         return run_folder(args.input, args.instruction_file, args.out, args.policy)
@@ -180,8 +214,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(record, ensure_ascii=False, indent=2))
         return 0
     if args.command == "artifacts":
-        viewer = ArtifactViewer(FolderTaskManager(args.data_dir))
         try:
+            viewer = ArtifactViewer(FolderTaskManager(args.data_dir))
             if args.artifact_command == "list":
                 print(
                     json.dumps(
@@ -215,7 +249,10 @@ def main(argv: list[str] | None = None) -> int:
 
             note = args.note or ""
             if args.note_file:
-                note = Path(args.note_file).expanduser().read_text(encoding="utf-8")
+                try:
+                    note = Path(args.note_file).expanduser().read_text(encoding="utf-8")
+                except (OSError, UnicodeError) as error:
+                    raise SystemExit(f"无法读取交付说明文件：{error}") from error
             content = create_delivery_bundle(
                 viewer.manager,
                 args.run_id,
@@ -226,7 +263,17 @@ def main(argv: list[str] | None = None) -> int:
             output = args.output.expanduser()
             output.parent.mkdir(parents=True, exist_ok=True)
             output.write_bytes(content)
-        except (KeyError, OSError, ValueError) as error:
+        except KeyError as error:
+            if error.args and error.args[0] == args.run_id:
+                message = f"未找到运行记录：{args.run_id}。请先使用 artifacts list 查看可交付成果。"
+            elif error.args and error.args[0] == "run artifact not found":
+                message = "未找到运行产物，请先使用 artifacts list 查看可交付成果。"
+            else:
+                message = str(error)
+            raise SystemExit(message) from error
+        except OSError as error:
+            raise SystemExit("无法读写成果或交付包，请检查数据目录和输出路径。") from error
+        except ValueError as error:
             raise SystemExit(str(error)) from error
         print(f"成果包已导出：{output}")
         return 0

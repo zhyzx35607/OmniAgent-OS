@@ -43,6 +43,7 @@ const deliverySelectAll = document.querySelector("#delivery-select-all");
 const deliveryClearSelection = document.querySelector("#delivery-clear-selection");
 const deliveryPackageName = document.querySelector("#delivery-package-name");
 const deliveryNote = document.querySelector("#delivery-note");
+const deliveryFileList = document.querySelector("#delivery-file-list");
 const deliveryMessage = document.querySelector("#delivery-message");
 const deliverySubmit = document.querySelector("#delivery-submit");
 const inputFileCount = document.querySelector("#input-file-count");
@@ -88,6 +89,7 @@ const state = {
   run: null,
   selectedDocumentId: null,
   selectedArtifactIds: new Set(),
+  deliveryExporting: false,
   submitting: false,
   retrying: new Set(),
   previewCache: new Map(),
@@ -550,7 +552,7 @@ function renderArtifacts() {
     selection.className = "artifact-select";
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
-    checkbox.disabled = isRunActive();
+    checkbox.disabled = isRunActive() || state.deliveryExporting;
     checkbox.checked = state.selectedArtifactIds.has(artifactId);
     checkbox.setAttribute("aria-label", `选择交付成果：${nameText}`);
     checkbox.addEventListener("change", () => {
@@ -582,18 +584,34 @@ function renderArtifacts() {
 
 function updateDeliveryControls() {
   const artifacts = state.run?.artifacts || [];
-  const selectedCount = [...state.selectedArtifactIds].filter((artifactId) =>
-    artifacts.some((artifact) => String(artifact.artifact_id ?? artifact.id) === artifactId)).length;
-  const busy = isRunActive();
+  const selectedArtifacts = artifacts.filter((artifact) =>
+    state.selectedArtifactIds.has(String(artifact.artifact_id ?? artifact.id)));
+  const selectedCount = selectedArtifacts.length;
+  const busy = isRunActive() || state.deliveryExporting;
   deliverySelectionCount.textContent = selectedCount
-    ? `已选择 ${selectedCount} 项成果；ZIP 只包含这些勾选文件。`
-    : "请选择要交付的成果；ZIP 只包含勾选的文件。";
+    ? `已选择 ${selectedCount} 项成果，保留原有相对目录。`
+    : "请勾选要交付的成果，并核对下方包内文件。";
+  deliveryFileList.replaceChildren();
+  for (const path of [
+    ...selectedArtifacts.map((artifact) => String(artifact.path ?? artifact.name)),
+    "交付说明.md",
+    "文件清单.md",
+  ]) {
+    const item = document.createElement("li");
+    item.textContent = path;
+    deliveryFileList.append(item);
+  }
   deliverySubmit.disabled = busy || selectedCount === 0;
-  deliverySubmit.querySelector("span:first-child").textContent = busy
-    ? "运行完成后可下载"
-    : "下载 ZIP 交付包";
+  deliverySubmit.querySelector("span:first-child").textContent = state.deliveryExporting
+    ? "正在生成 ZIP…"
+    : isRunActive() ? "运行完成后可下载" : "下载 ZIP 交付包";
   deliverySelectAll.disabled = busy || artifacts.length === 0;
-  deliveryClearSelection.disabled = selectedCount === 0;
+  deliveryClearSelection.disabled = busy || selectedCount === 0;
+  deliveryPackageName.disabled = state.deliveryExporting;
+  deliveryNote.disabled = state.deliveryExporting;
+  for (const checkbox of artifactList.querySelectorAll(".artifact-select input")) {
+    checkbox.disabled = busy;
+  }
 }
 
 function setDeliveryMessage(message, kind = "error") {
@@ -602,7 +620,7 @@ function setDeliveryMessage(message, kind = "error") {
   deliveryMessage.hidden = !message;
 }
 
-function downloadFilename(response) {
+function downloadFilename(response, packageName) {
   const disposition = response.headers.get("content-disposition") || "";
   const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
   if (encoded) {
@@ -612,25 +630,30 @@ function downloadFilename(response) {
       return encoded;
     }
   }
-  return deliveryPackageName.value.trim() || "运行成果交付包";
+  const fallback = packageName || "运行成果交付包";
+  return /\.zip$/i.test(fallback) ? fallback : `${fallback}.zip`;
 }
 
 async function exportDeliveryBundle(event) {
   event.preventDefault();
   if (deliverySubmit.disabled || !state.run) return;
+  const runId = state.run.run_id;
+  const artifactIds = [...state.selectedArtifactIds];
+  const packageName = deliveryPackageName.value.trim();
+  const note = deliveryNote.value.trim();
   setDeliveryMessage("");
-  deliverySubmit.disabled = true;
-  deliverySubmit.querySelector("span:first-child").textContent = "正在生成 ZIP…";
+  state.deliveryExporting = true;
+  updateDeliveryControls();
   try {
     const response = await fetch(
-      `/api/runs/${encodeURIComponent(state.run.run_id)}/delivery-bundle`,
+      `/api/runs/${encodeURIComponent(runId)}/delivery-bundle`,
       {
         method: "POST",
         headers: { Accept: "application/zip", "Content-Type": "application/json" },
         body: JSON.stringify({
-          artifact_ids: [...state.selectedArtifactIds],
-          package_name: deliveryPackageName.value.trim(),
-          note: deliveryNote.value.trim(),
+          artifact_ids: artifactIds,
+          package_name: packageName,
+          note,
         }),
       },
     );
@@ -648,18 +671,20 @@ async function exportDeliveryBundle(event) {
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = downloadFilename(response);
+    link.download = downloadFilename(response, packageName);
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setDeliveryMessage(`已下载 ${link.download}，包含 ${state.selectedArtifactIds.size} 项成果。`, "success");
+    setDeliveryMessage(`已下载 ${link.download}，包含 ${artifactIds.length} 项成果及中文交付说明、文件清单。`, "success");
   } catch (error) {
     setDeliveryMessage(`无法生成交付包：${error.message}`);
   } finally {
+    state.deliveryExporting = false;
     updateDeliveryControls();
   }
 }
 
 deliverySelectAll.addEventListener("click", () => {
+  if (isRunActive() || state.deliveryExporting) return;
   state.selectedArtifactIds = new Set(
     (state.run?.artifacts || []).map((artifact) => String(artifact.artifact_id ?? artifact.id)),
   );
@@ -667,6 +692,7 @@ deliverySelectAll.addEventListener("click", () => {
 });
 
 deliveryClearSelection.addEventListener("click", () => {
+  if (isRunActive() || state.deliveryExporting) return;
   state.selectedArtifactIds.clear();
   renderArtifacts();
 });

@@ -63,3 +63,16 @@ def test_bundle_rejects_file_directory_conflicts_with_selected_and_reserved_path
     with pytest.raises(ValueError, match="文件/目录路径冲突"):
         create_delivery_bundle(manager, run_id, [artifacts["交付说明.md/附加.txt"]["artifact_id"]])
 
+
+@pytest.mark.parametrize("path", ["报告.md\0附件.txt", "报告/换\n行.md", "C:/报告.md", "C:报告.md"])
+def test_bundle_does_not_publish_paths_that_zip_or_windows_would_reinterpret(tmp_path, path):
+    manager = FolderTaskManager(tmp_path / "runs")
+    run_id = "c" * 16
+    (manager.root / "runs" / run_id / "artifacts").mkdir(parents=True)
+    manager._runs[run_id] = {"run_id": run_id, "documents": [], "artifacts": []}
+    manager._store_file_artifacts(run_id, [GeneratedFile(path, "text/plain", b"content")])
+    artifact_id = manager.get_run(run_id)["artifacts"][0]["id"]
+
+    assert list_delivery_artifacts(manager, run_id) == []
+    with pytest.raises(KeyError, match="不属于本次运行"):
+        create_delivery_bundle(manager, run_id, [artifact_id])

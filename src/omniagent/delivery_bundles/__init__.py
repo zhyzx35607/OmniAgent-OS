@@ -42,6 +42,8 @@ def create_delivery_bundle(
     selected_ids = list(dict.fromkeys(artifact_ids))
     if not selected_ids:
         raise ValueError("请至少选择一个成果文件。")
+    if not isinstance(package_name, str):
+        raise ValueError("包名必须是文字。")
     if not isinstance(note, str):
         raise ValueError("交付说明必须是文字。")
 

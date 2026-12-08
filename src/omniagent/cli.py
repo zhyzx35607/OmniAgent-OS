@@ -211,8 +211,8 @@ def _delivery_command(args: argparse.Namespace) -> int:
     from .delivery_bundles import create_delivery_bundle, list_delivery_artifacts
     from .folder_tasks.manager import FolderTaskManager
 
-    manager = FolderTaskManager(args.data_dir)
     try:
+        manager = FolderTaskManager(args.data_dir)
         if args.delivery_action == "list":
             rows = list_delivery_artifacts(manager, args.run_id)
             print(json.dumps(rows, ensure_ascii=False, indent=2))
@@ -241,7 +241,15 @@ def _delivery_command(args: argparse.Namespace) -> int:
         output = Path(args.output).expanduser()
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(content)
-    except (KeyError, OSError, ValueError) as error:
+    except KeyError as error:
+        if error.args and error.args[0] == args.run_id:
+            message = f"未找到运行记录：{args.run_id}。请先使用 delivery list 查看可交付成果。"
+        else:
+            message = str(error)
+        raise SystemExit(message) from error
+    except OSError as error:
+        raise SystemExit("无法写入交付包，请检查数据目录、说明文件和输出路径。") from error
+    except ValueError as error:
         raise SystemExit(str(error)) from error
     print(
         json.dumps(
@@ -271,24 +279,46 @@ def main() -> None:
     folder_tasks.add_argument("args", nargs=argparse.REMAINDER)
     file_tasks = sub.add_parser("file-tasks", help="启动带本地附件的代理任务")
     file_tasks.add_argument("args", nargs=argparse.REMAINDER)
-    delivery = sub.add_parser("delivery", help="选择本次运行的成果并制作交付包")
+    delivery = sub.add_parser(
+        "delivery",
+        help="选择本次运行的成果并制作交付包",
+        description="从运行登记中列出成果，预览选择后导出带中文清单的 ZIP 交付包。",
+    )
     delivery_actions = delivery.add_subparsers(dest="delivery_action", required=True)
-    delivery_list = delivery_actions.add_parser("list", help="列出本次运行已登记的成果")
-    delivery_list.add_argument("run_id", help="运行编号")
-    delivery_list.add_argument("--data-dir", default=".folder_tasks", help="文件任务工作区目录")
-    delivery_export = delivery_actions.add_parser("export", help="导出所选成果为 ZIP 交付包")
-    delivery_export.add_argument("run_id", help="运行编号")
-    delivery_export.add_argument("output", help="ZIP 文件保存路径")
+    delivery_list = delivery_actions.add_parser(
+        "list",
+        help="列出本次运行已登记的成果",
+        description="列出指定运行中实际存在、可以交付的成果文件。",
+    )
+    delivery_list.add_argument("run_id", metavar="运行编号", help="要查询的运行编号")
+    delivery_list.add_argument(
+        "--data-dir", default=".folder_tasks", metavar="数据目录", help="文件任务工作区目录"
+    )
+    delivery_export = delivery_actions.add_parser(
+        "export",
+        help="导出所选成果为 ZIP 交付包",
+        description="按成果编号打包文件，并写入中文交付说明和文件清单。",
+    )
+    delivery_export.add_argument("run_id", metavar="运行编号", help="要导出的运行编号")
+    delivery_export.add_argument("output", metavar="ZIP路径", help="ZIP 文件保存路径")
     delivery_export.add_argument(
-        "--artifact-id", action="append", required=True, help="要交付的成果编号，可重复指定"
+        "--artifact-id",
+        action="append",
+        required=True,
+        metavar="成果编号",
+        help="要交付的成果编号，可重复指定",
     )
     delivery_export.add_argument(
-        "--package-name", default="任务成果包", help="包内说明所用的交付包名称"
+        "--package-name", default="任务成果包", metavar="包名", help="包内说明所用的交付包名称"
     )
     delivery_note = delivery_export.add_mutually_exclusive_group()
-    delivery_note.add_argument("--note", help="填写简体中文交付说明")
-    delivery_note.add_argument("--note-file", help="从 UTF-8 文本文件读取交付说明")
-    delivery_export.add_argument("--data-dir", default=".folder_tasks", help="文件任务工作区目录")
+    delivery_note.add_argument("--note", metavar="说明", help="填写简体中文交付说明")
+    delivery_note.add_argument(
+        "--note-file", metavar="说明文件", help="从 UTF-8 文本文件读取交付说明"
+    )
+    delivery_export.add_argument(
+        "--data-dir", default=".folder_tasks", metavar="数据目录", help="文件任务工作区目录"
+    )
     batch = sub.add_parser("batch", help="预览 CSV、映射工作流输入并批量启动任务")
     batch.add_argument("args", nargs=argparse.REMAINDER, help="批次子命令及其参数")
     table_runs = sub.add_parser(
