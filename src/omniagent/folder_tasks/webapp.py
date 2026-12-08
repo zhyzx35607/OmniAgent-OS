@@ -1047,6 +1047,47 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 return
             self._json(run, 201)
             return
+        delivery_match = re.fullmatch(r"/api/runs/([a-f0-9]+)/delivery-bundle", path)
+        if delivery_match:
+            run_id = delivery_match.group(1)
+            try:
+                request = self._body()
+                if not isinstance(request, dict):
+                    raise ValueError("请求必须是 JSON 对象。")
+                artifact_ids = request.get("artifact_ids")
+                if not isinstance(artifact_ids, list) or not all(
+                    isinstance(item, str) for item in artifact_ids
+                ):
+                    raise ValueError("请选择有效的成果文件。")
+                package_name = request.get("package_name", "任务成果包")
+                note = request.get("note", "")
+                if not isinstance(package_name, str):
+                    raise ValueError("包名必须是文字。")
+                if not isinstance(note, str):
+                    raise ValueError("交付说明必须是文字。")
+                body = create_delivery_bundle(
+                    self.manager,
+                    run_id,
+                    artifact_ids,
+                    package_name=package_name,
+                    note=note,
+                )
+            except KeyError:
+                self._error("未找到运行或所选成果。", 404)
+                return
+            except (ValueError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header(
+                "Content-Disposition",
+                f"attachment; filename*=UTF-8''{quote(bundle_filename(package_name), safe='')}",
+            )
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path.startswith("/api/runs/") and path.endswith("/artifacts.zip"):
             zip_match = re.fullmatch(r"/api/runs/([a-f0-9]+)/artifacts\.zip", path)
             if not zip_match:

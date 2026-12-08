@@ -37,7 +37,7 @@ def _request(url: str, payload: object | None = None) -> tuple[bytes, dict[str, 
 
 def _cli(command: list[str], env: dict[str, str]) -> str:
     result = subprocess.run(
-        [sys.executable, "-m", "omniagent.cli", "folder-tasks", *command],
+        [sys.executable, "-m", "omniagent.cli", *command],
         cwd=ROOT,
         env=env,
         capture_output=True,
@@ -184,7 +184,7 @@ def main() -> int:
                 part for part in (str(ROOT / "src"), current_pythonpath) if part
             )
             listed = json.loads(
-                _cli(["artifacts", "list", run_id, "--data-dir", str(data_dir)], env)
+                _cli(["delivery", "list", run_id, "--data-dir", str(data_dir)], env)
             )
             cli_rows = _artifact_rows(listed)
             assert {str(item["path"]) for item in cli_rows} == expected_paths
@@ -192,7 +192,7 @@ def main() -> int:
             packet_path = Path(temporary) / "成果包.zip"
             _cli(
                 [
-                    "artifacts",
+                    "delivery",
                     "export",
                     run_id,
                     str(packet_path),

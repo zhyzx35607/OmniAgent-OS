@@ -55,6 +55,9 @@ def create_delivery_bundle(
         raise ValueError("所选成果存在重复路径，无法安全打包。")
     if _RESERVED_PATHS.intersection(paths):
         raise ValueError("所选文件与包内说明文件重名，请先调整成果文件名。")
+    occupied_paths = {PurePosixPath(path) for path in [*paths, *_RESERVED_PATHS]}
+    if any(parent in occupied_paths for path in occupied_paths for parent in path.parents):
+        raise ValueError("所选成果与包内说明文件存在文件/目录路径冲突。")
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
