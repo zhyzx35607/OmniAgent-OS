@@ -23,6 +23,7 @@ from ..file_tasks.attachments import FileAttachment, normalize_attachments
 from ..file_tasks.local_csv import GeneratedFile, combine_csv_files
 from ..file_tasks.runtime import attachment_document
 from ..policy import Decision, Policy, evaluate
+from ..run_controls import RunControl
 from ..trace import EventLedger
 from .runner import FolderDocument, normalize_documents, run_documents
 
@@ -66,6 +67,7 @@ class FolderTaskManager:
         self._lock = threading.RLock()
         self._runs: dict[str, dict[str, Any]] = {}
         self._threads: dict[str, list[threading.Thread]] = {}
+        self._controls: dict[str, RunControl] = {}
         self._load_runs()
 
     def _load_runs(self) -> None:
@@ -75,13 +77,31 @@ class FolderTaskManager:
             except (OSError, json.JSONDecodeError):
                 continue
             if isinstance(state, dict) and isinstance(state.get("run_id"), str):
+                interrupted = state.get("status") in {
+                    "queued", "running", "paused", "cancelling",
+                    "awaiting_answer", "awaiting_approval",
+                }
                 for document in state.get("documents", []):
-                    if document.get("status") in {"queued", "running"}:
+                    if interrupted and document.get("status") in {
+                        "queued", "running", "paused", "awaiting_answer",
+                        "awaiting_approval",
+                    }:
                         document["status"] = "failed"
                         document["error"] = {
                             "type": "interrupted",
                             "message": "Restart the run to retry.",
                         }
+                if interrupted:
+                    state["status"] = "failed"
+                    state["control_status"] = "interrupted"
+                    state.setdefault("control_log", []).append({
+                        "action": "interrupted",
+                        "status": "failed",
+                        "timestamp": time.time(),
+                    })
+                    state_path.write_text(
+                        json.dumps(state, indent=2, sort_keys=True), encoding="utf-8"
+                    )
                 self._runs[state["run_id"]] = state
 
     def _run_dir(self, run_id: str) -> Path:
@@ -122,6 +142,8 @@ class FolderTaskManager:
             "created_at": time.time(),
             "status": "queued",
             "execution": "agent",
+            "control_status": "running",
+            "control_log": [],
             "inputs": [],
             "artifacts": [],
             "documents": [
@@ -143,6 +165,7 @@ class FolderTaskManager:
             )
         with self._lock:
             self._runs[run_id] = state
+            self._controls[run_id] = RunControl()
             self._save(state)
         self._launch(run_id, [document.document_id for document in normalized])
         return self.get_run(run_id)
@@ -169,6 +192,8 @@ class FolderTaskManager:
             "created_at": time.time(),
             "status": "queued",
             "execution": execution,
+            "control_status": "running",
+            "control_log": [],
             "file_task": True,
             "inputs": [item.to_dict() for item in attachments],
             "artifacts": [],
@@ -184,6 +209,8 @@ class FolderTaskManager:
         }
         with self._lock:
             self._runs[run_id] = state
+            if execution == "agent":
+                self._controls[run_id] = RunControl()
             self._save(state)
         self._launch(run_id, [task_id])
         return self.get_run(run_id)
@@ -193,6 +220,8 @@ class FolderTaskManager:
         approved_rule_indexes = {}
         with self._lock:
             state = self._runs[run_id]
+            if state.get("execution") == "agent":
+                self._controls.setdefault(run_id, RunControl())
             for document_id in document_ids:
                 document = self._document_record(state, document_id)
                 attempt = document["attempts"] + 1
@@ -299,11 +328,65 @@ class FolderTaskManager:
                       error: dict[str, Any] | None = None) -> None:
         with self._lock:
             state = self._runs[run_id]
+            if state.get("control_status") == "cancelled" and status not in {
+                "cancelled", "succeeded"
+            }:
+                return
             document = self._document_record(state, document_id)
             document["status"] = status
             document["error"] = error
             self._refresh_run_status(state)
             self._save(state)
+
+    def control_run(self, run_id: str, action: str) -> dict[str, Any]:
+        """Apply a cooperative control action and persist its audit entry."""
+        if action not in {"pause", "resume", "cancel"}:
+            raise ValueError("运行控制操作必须是暂停、继续或取消。")
+        with self._lock:
+            state = self._runs.get(run_id)
+            if state is None:
+                raise KeyError(run_id)
+            if state.get("execution", "agent") != "agent":
+                raise ValueError("本地执行任务不支持运行控制。")
+            if state["status"] in {"completed", "failed", "cancelled"}:
+                raise ValueError("运行已结束，无法再执行控制操作。")
+            control = self._controls.get(run_id)
+            if control is None:
+                raise ValueError("此运行无法在当前进程中控制。")
+
+            changed = {
+                "pause": control.pause,
+                "resume": control.resume,
+                "cancel": control.cancel,
+            }[action]()
+            if not changed:
+                message = {
+                    "pause": "运行当前未处于可暂停状态。",
+                    "resume": "运行当前未处于暂停状态。",
+                    "cancel": "运行已在取消或无法取消。",
+                }[action]
+                raise ValueError(message)
+
+            if action == "pause":
+                state["control_status"] = "paused"
+            elif action == "resume":
+                state["control_status"] = "running"
+            else:
+                state["control_status"] = "cancelled"
+                for document in state["documents"]:
+                    if document["status"] in {
+                        "queued", "paused", "awaiting_answer", "awaiting_approval"
+                    }:
+                        document["status"] = "cancelled"
+                        document["error"] = {"type": "cancelled"}
+            self._refresh_run_status(state)
+            state.setdefault("control_log", []).append({
+                "action": action,
+                "status": state["status"],
+                "timestamp": time.time(),
+            })
+            self._save(state)
+        return self.get_run(run_id)
 
     def ask_user(
         self,
@@ -331,8 +414,13 @@ class FolderTaskManager:
             self._save(self._runs[run_id])
         self._set_document(run_id, document_id, "awaiting_answer")
         while True:
+            control = self._controls.get(run_id)
+            if control is not None:
+                control.checkpoint()
             current = self.clarifications.get(clarification["id"])
             if current["status"] == "answered":
+                if control is not None:
+                    control.checkpoint()
                 self._set_document(run_id, document_id, "running")
                 return current["answer"]
             time.sleep(0.2)
@@ -348,19 +436,33 @@ class FolderTaskManager:
 
     @staticmethod
     def _refresh_run_status(state: dict[str, Any]) -> None:
-        was_terminal = state.get("status") in {"completed", "failed"}
+        was_terminal = state.get("status") in {"completed", "failed", "cancelled"}
         statuses = [document["status"] for document in state["documents"]]
-        if any(status in {"queued", "running"} for status in statuses):
+        control_status = state.get("control_status")
+        active = any(status in {
+            "queued", "running", "awaiting_answer", "awaiting_approval"
+        } for status in statuses)
+        if control_status == "cancelled" and active:
+            state["status"] = (
+                "cancelling"
+                if any(status in {"queued", "running"} for status in statuses)
+                else "cancelling"
+            )
+        elif active and control_status == "paused":
+            state["status"] = "paused"
+        elif "queued" in statuses or "running" in statuses:
             state["status"] = "running"
         elif "awaiting_answer" in statuses:
             state["status"] = "awaiting_answer"
         elif "awaiting_approval" in statuses:
             state["status"] = "awaiting_approval"
-        elif any(status == "failed" for status in statuses):
+        elif "failed" in statuses:
             state["status"] = "failed"
+        elif "cancelled" in statuses:
+            state["status"] = "cancelled"
         else:
             state["status"] = "completed"
-        if state["status"] in {"completed", "failed"} and (
+        if state["status"] in {"completed", "failed", "cancelled"} and (
             not was_terminal or "completed_at" not in state
         ):
             state["completed_at"] = time.time()
@@ -411,6 +513,7 @@ class FolderTaskManager:
                         if status == "running"
                         else None
                     ),
+                    run_control=self._controls.get(run_id),
                 )
                 return document_id, outcome["documents"][document_id]
             except Exception as error:
@@ -422,16 +525,27 @@ class FolderTaskManager:
         with ThreadPoolExecutor(max_workers=min(4, len(selected))) as pool:
             outcomes = list(pool.map(execute_document, selected))
         for document_id, result in outcomes:
-            document = self._document_record(self._runs[run_id], document_id)
-            if result["status"] == "succeeded":
-                path = self._run_dir(run_id) / "results" / f"{document_id}.md"
-                path.write_text(result["text"], encoding="utf-8")
-                with self._lock:
-                    current = self._document_record(self._runs[run_id], document_id)
+            with self._lock:
+                state = self._runs[run_id]
+                current = self._document_record(state, document_id)
+                if state.get("control_status") == "cancelled":
+                    if current["status"] not in {"succeeded", "failed", "cancelled"}:
+                        current["status"] = "cancelled"
+                        current["error"] = result.get("error") or {"type": "cancelled"}
+                elif result["status"] == "succeeded":
+                    path = self._run_dir(run_id) / "results" / f"{document_id}.md"
+                    path.write_text(result["text"], encoding="utf-8")
                     current["result_file"] = path.name
-                self._set_document(run_id, document_id, "succeeded")
-            else:
-                self._set_document(run_id, document_id, "failed", result["error"])
+                    current["status"] = "succeeded"
+                    current["error"] = None
+                elif result["status"] == "cancelled":
+                    current["status"] = "cancelled"
+                    current["error"] = result.get("error")
+                else:
+                    current["status"] = "failed"
+                    current["error"] = result["error"]
+                self._refresh_run_status(state)
+                self._save(state)
 
     def _execute_file_task(
         self,
@@ -465,14 +579,23 @@ class FolderTaskManager:
                         if status == "running"
                         else None
                     ),
+                    run_control=self._controls.get(run_id),
                 )
                 result = outcome["documents"][source.document_id]
                 if result["status"] != "succeeded":
-                    self._set_document(run_id, task_id, "failed", result.get("error"))
+                    final_status = (
+                        "cancelled" if result["status"] == "cancelled" else "failed"
+                    )
+                    self._set_document(run_id, task_id, final_status, result.get("error"))
                     return
                 generated = _response_artifacts(result["text"])
-            self._store_file_artifacts(run_id, generated)
-            self._set_document(run_id, task_id, "succeeded")
+            with self._lock:
+                state = self._runs[run_id]
+                if state.get("control_status") == "cancelled":
+                    self._set_document(run_id, task_id, "cancelled", {"type": "cancelled"})
+                    return
+                self._store_file_artifacts(run_id, generated)
+                self._set_document(run_id, task_id, "succeeded")
         except Exception as error:
             self._set_document(
                 run_id,
@@ -496,6 +619,8 @@ class FolderTaskManager:
         ]
 
     def _store_file_artifacts(self, run_id: str, generated: list[GeneratedFile]) -> None:
+        if self._runs[run_id].get("control_status") == "cancelled":
+            return
         records = []
         for item in generated:
             path = item.path.replace("\\", "/")

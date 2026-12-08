@@ -10,9 +10,11 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from ..cancellation_runtime import CancellationReason, CancellationToken
 from ..orchestration import AgentResult, OrchestrationPlan, Supervisor, TaskSpec
 from ..policy import Policy
 from ..router import LLMRouter, configured_router_from_environment
+from ..run_controls import RunCancelled, RunControl
 
 SUPPORTED_SUFFIXES = {".md", ".markdown", ".txt", ".text"}
 MAX_DOCUMENTS = 500
@@ -157,6 +159,7 @@ def run_documents(
     status_callback: Callable[[str, str, dict[str, Any] | None], None] | None = None,
     ask_user: Callable[[str, list[str], str], str] | None = None,
     router_factory: Callable[[], LLMRouter] = build_router,
+    run_control: RunControl | None = None,
 ) -> dict[str, Any]:
     """Run one Supervisor task per source document and return its task-runner result."""
     normalized = normalize_documents(documents)
@@ -178,16 +181,36 @@ def run_documents(
         token_option = {"max_tokens": max_output_tokens}
     by_id = {document.document_id: document for document in normalized}
 
-    def apply_task(task_input: dict[str, Any], dependencies: dict[str, Any]) -> AgentResult:
+    def apply_task(
+        task_input: dict[str, Any],
+        dependencies: dict[str, Any],
+        cancellation: CancellationToken,
+    ) -> AgentResult:
         document_id = task_input["document_id"]
         document = by_id[document_id]
         if status_callback:
             status_callback(document_id, "running", None)
+
+        def checkpoint() -> None:
+            cancellation.check()
+            if run_control is None:
+                return
+            try:
+                run_control.checkpoint()
+            except RunCancelled as error:
+                # Supervisor understands its own cancellation signal and records
+                # this task as cancelled instead of as a provider failure.
+                cancellation.cancel(CancellationReason.REQUESTED, str(error))
+                cancellation.check()
+
         prompt = _prompt(instruction, document)
         while True:
+            checkpoint()
             response = router.generate(prompt, **token_option)
+            checkpoint()
             request = _clarification_request(response)
             if request is None:
+                checkpoint()
                 return AgentResult(True, {"text": response})
             if ask_user is None:
                 raise RuntimeError(
@@ -235,6 +258,8 @@ def run_documents(
         doc_id = document.document_id
         if execution["states"].get(doc_id) == "succeeded":
             outcome = {"status": "succeeded", "text": execution["outputs"][doc_id]["text"]}
+        elif execution["states"].get(doc_id) == "cancelled":
+            outcome = {"status": "cancelled", "error": {"type": "cancelled"}}
         else:
             outcome = {
                 "status": "failed",

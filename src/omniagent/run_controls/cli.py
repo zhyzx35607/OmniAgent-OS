@@ -48,6 +48,8 @@ def add_run_control_parser(commands: argparse._SubParsersAction) -> None:
     }
     for name in _ACTIONS:
         command = actions.add_parser(name, help=help_text[name], description=help_text[name])
+        command._positionals.title = "位置参数"
+        command._optionals.title = "选项"
         command.add_argument("run_id", metavar="运行编号", help="要查看或控制的运行编号")
         command.add_argument(
             "--服务地址",
