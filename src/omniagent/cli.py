@@ -303,13 +303,21 @@ def main() -> None:
         "delivery",
         help="选择本次运行的成果并制作交付包",
         description="从运行登记中列出成果，预览选择后导出带中文清单的 ZIP 交付包。",
+        add_help=False,
     )
+    delivery._positionals.title = "位置参数"
+    delivery._optionals.title = "选项"
+    delivery.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
     delivery_actions = delivery.add_subparsers(dest="delivery_action", required=True)
     delivery_list = delivery_actions.add_parser(
         "list",
         help="列出本次运行已登记的成果",
         description="列出指定运行中实际存在、可以交付的成果文件。",
+        add_help=False,
     )
+    delivery_list._positionals.title = "位置参数"
+    delivery_list._optionals.title = "选项"
+    delivery_list.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
     delivery_list.add_argument("run_id", metavar="运行编号", help="要查询的运行编号")
     delivery_list.add_argument(
         "--data-dir", default=".folder_tasks", metavar="数据目录", help="文件任务工作区目录"
@@ -318,7 +326,11 @@ def main() -> None:
         "export",
         help="导出所选成果为 ZIP 交付包",
         description="按成果编号打包文件，并写入中文交付说明和文件清单。",
+        add_help=False,
     )
+    delivery_export._positionals.title = "位置参数"
+    delivery_export._optionals.title = "选项"
+    delivery_export.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
     delivery_export.add_argument("run_id", metavar="运行编号", help="要导出的运行编号")
     delivery_export.add_argument("output", metavar="ZIP路径", help="ZIP 文件保存路径")
     delivery_export.add_argument(
