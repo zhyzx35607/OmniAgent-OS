@@ -71,6 +71,7 @@ function renderMapping(workflow, savedMapping = {}) {
       label.append(required);
     }
     const select = document.createElement("select");
+    select.setAttribute("aria-label", `为输入字段 ${field.label || field.name} 选择文件来源`);
     select.dataset.field = field.name;
     select.add(new Option("不映射", ""));
     select.add(new Option("文件内容（UTF-8）", "content"));
@@ -190,7 +191,12 @@ function renderRecords() {
     if (["failed", "error"].includes(record.status)) {
       const retry = element("button", "", "重试启动");
       retry.type = "button";
-      retry.addEventListener("click", () => runRecordAction(record.id, "retry", "已重新提交失败文件。"));
+      retry.addEventListener("click", () => runRecordAction(
+        record.id,
+        "retry",
+        "已重新提交失败文件。",
+        true,
+      ));
       actions.append(retry);
     }
     const details = element("div", "record-error", record.error || "");
@@ -253,6 +259,7 @@ async function saveConfig() {
   validateConfig(value);
   await api("/api/folder-inbox/config", value);
   config = value;
+  formDirty = false;
   showMessage("设置已保存。", true);
   return value;
 }
@@ -278,8 +285,9 @@ async function withBusy(action) {
   }
 }
 
-async function runRecordAction(id, action, successText) {
+async function runRecordAction(id, action, successText, saveChanges = false) {
   await withBusy(async () => {
+    if (saveChanges && formDirty) await saveConfig();
     await api(`/api/folder-inbox/records/${encodeURIComponent(id)}/${action}`, {});
     showMessage(successText, true);
   });

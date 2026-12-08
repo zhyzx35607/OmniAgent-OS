@@ -142,12 +142,11 @@ class FolderInboxService:
         return self.status()
 
     def stop(self) -> dict[str, Any]:
-        with self._submit_lock:
-            with self._lock:
-                self._enabled = False
-                self._save()
-                self._stop_event.set()
-                thread = self._thread
+        with self._lock:
+            self._enabled = False
+            self._save()
+            self._stop_event.set()
+            thread = self._thread
         if thread is not None:
             thread.join(timeout=max(2.0, self.interval * 4))
         return self.status()

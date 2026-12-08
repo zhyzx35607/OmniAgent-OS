@@ -1,5 +1,7 @@
 import time
+from threading import Event, Thread
 
+import omniagent.folder_inbox as folder_inbox_module
 from omniagent.folder_inbox import FolderInboxService
 from omniagent.task_recipes import RecipeField, TaskRecipe, TaskRecipeStore
 from omniagent.trace import EventLedger
@@ -72,3 +74,69 @@ def test_folder_inbox_runs_files_once_and_supports_explicit_reprocessing(tmp_pat
     time.sleep(0.1)
     assert not any(record["file_name"] == "停止后.txt" for record in restarted.list())
     restarted.close()
+
+
+def test_stop_prevents_queued_files_from_starting_runs(tmp_path, monkeypatch):
+    folder = tmp_path / "incoming"
+    folder.mkdir()
+    data_dir = tmp_path / "app"
+    recipe = TaskRecipe.create(
+        name="整理文件",
+        instruction_template="整理文件：{{document}}",
+        fields=[RecipeField("document", "文件内容")],
+    )
+    TaskRecipeStore(data_dir / "task-recipes").save(recipe)
+    service = FolderInboxService(data_dir, interval=0.01, settle_seconds=0)
+    service.configure(
+        {
+            "workflow_id": recipe.id,
+            "directory": str(folder),
+            "extensions": ["txt"],
+            "input_mapping": {"document": "content"},
+        }
+    )
+
+    first_started = Event()
+    release_first = Event()
+    stop_finished = Event()
+    submitted: list[str] = []
+    stop_thread = None
+
+    def submit_recipe(*args, run_id, **kwargs):
+        submitted.append(run_id)
+        if len(submitted) == 1:
+            first_started.set()
+            assert release_first.wait(5)
+        return {"run_id": run_id, "status": "completed"}
+
+    monkeypatch.setattr(folder_inbox_module, "submit_recipe", submit_recipe)
+    try:
+        service.start()
+        (folder / "甲.txt").write_text("第一份", encoding="utf-8")
+        (folder / "乙.txt").write_text("第二份", encoding="utf-8")
+        assert first_started.wait(5)
+
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            records = service.list()
+            if len(records) == 2 and all(
+                record["status"] == "processing" for record in records
+            ):
+                break
+            time.sleep(0.01)
+        assert len(service.list()) == 2
+        assert all(record["status"] == "processing" for record in service.list())
+
+        stop_thread = Thread(target=lambda: (service.stop(), stop_finished.set()))
+        stop_thread.start()
+        assert stop_finished.wait(1)
+        assert not service.status()["enabled"]
+    finally:
+        release_first.set()
+        if stop_thread is not None:
+            stop_thread.join(timeout=2)
+        service.close()
+
+    assert len(submitted) == 1
+    statuses = {record["status"] for record in service.list()}
+    assert statuses == {"completed", "waiting"}
