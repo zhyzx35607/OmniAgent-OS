@@ -291,6 +291,12 @@ def main() -> None:
     from .task_recipes.cli import add_recipe_parser
 
     add_recipe_parser(sub)
+    workflow_schedules = sub.add_parser(
+        "workflow-schedules", help="创建、查看和管理工作流定时任务"
+    )
+    workflow_schedules.add_argument(
+        "args", nargs=argparse.REMAINDER, help="定时任务子命令及其参数"
+    )
     trace = sub.add_parser("trace")
     trace.add_argument("run_id", nargs="?")
     trace.add_argument("--store", default="omniagent.sqlite")
@@ -541,6 +547,10 @@ def main() -> None:
         from .task_recipes.cli import run_recipe_command
 
         raise SystemExit(run_recipe_command(args))
+    elif args.command == "workflow-schedules":
+        from .workflow_schedules.cli import main as workflow_schedules_main
+
+        raise SystemExit(workflow_schedules_main(args.args))
     elif args.command == "tool-contracts":
         from .tool_contracts import Contract, negotiate
 

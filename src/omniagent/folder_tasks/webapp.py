@@ -55,6 +55,11 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
     def _task_recipe_store(self) -> TaskRecipeStore:
         return TaskRecipeStore(self.manager.root / "task-recipes")
 
+    def _workflow_schedule_store(self):
+        from ..workflow_schedules import WorkflowScheduleStore
+
+        return WorkflowScheduleStore(self.manager.root / "workflow-schedules.sqlite")
+
     def _batch_service(self) -> BatchJobService:
         return self.batch_jobs
 
@@ -217,6 +222,14 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
     def _static(self, path: str) -> None:
         if path in {"/", "/home"}:
             file_path = WEB_ROOT / "home.html"
+        elif path in {"/workflow-schedules", "/workflow-schedules/"}:
+            file_path = WEB_ROOT / "workflow-schedules.html"
+        elif path.startswith("/workflow-schedules/assets/"):
+            name = path.removeprefix("/workflow-schedules/assets/")
+            if name not in {"workflow-schedules.js", "workflow-schedules.css"}:
+                self._error("未找到请求的界面资源。", 404)
+                return
+            file_path = WEB_ROOT / name
         elif path in {"/folder-tasks", "/folder-tasks/"}:
             file_path = WEB_ROOT / "index.html"
         elif path in {"/batch-jobs", "/batch-jobs/"}:
@@ -250,6 +263,20 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/workflow-schedules":
+            store = self._workflow_schedule_store()
+            self._json({
+                "schedules": store.list(),
+                "workflows": [recipe.to_dict() for recipe in self._task_recipe_store().list()],
+            })
+            return
+        schedule_match = re.fullmatch(r"/api/workflow-schedules/([A-Za-z0-9_-]+)", path)
+        if schedule_match:
+            try:
+                self._json(self._workflow_schedule_store().get(schedule_match.group(1)))
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此定时任务。", 404)
+            return
         if path == "/api/batch-jobs/workflows":
             self._json({"workflows": self._batch_service().workflows()})
             return
@@ -476,6 +503,50 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/workflow-schedules":
+            try:
+                request = self._body()
+                if not isinstance(request, dict):
+                    raise ValueError("请求必须是 JSON 对象。")
+                workflow_id = request.get("workflow_id")
+                workflow = self._task_recipe_store().get(workflow_id)
+                values = request.get("values", {})
+                if not isinstance(values, dict):
+                    raise ValueError("工作流输入必须是 JSON 对象。")
+                workflow.render(values)
+                schedule = self._workflow_schedule_store().create(
+                    workflow_id,
+                    values,
+                    request.get("frequency"),
+                    request.get("timezone"),
+                    request.get("start_at"),
+                    provider=request.get("provider"),
+                    workflow_name=workflow.name,
+                )
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此工作流。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json(schedule, 201)
+            return
+        schedule_action = re.fullmatch(
+            r"/api/workflow-schedules/([A-Za-z0-9_-]+)/(pause|resume)", path
+        )
+        if schedule_action:
+            schedule_id, action = schedule_action.groups()
+            try:
+                store = self._workflow_schedule_store()
+                schedule = getattr(store, action)(schedule_id)
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此定时任务。", 404)
+                return
+            except (ValueError, TypeError) as error:
+                self._error(str(error), 409)
+                return
+            self._json(schedule)
+            return
         if path == "/api/batch-jobs/preview":
             try:
                 request = self._body()
@@ -776,6 +847,30 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_PATCH(self) -> None:
         path = urlsplit(self.path).path
+        schedule_match = re.fullmatch(r"/api/workflow-schedules/([A-Za-z0-9_-]+)", path)
+        if schedule_match:
+            try:
+                changes = self._body()
+                if not isinstance(changes, dict):
+                    raise ValueError("请求必须是 JSON 对象。")
+                if set(changes) - {"values", "frequency", "timezone", "start_at", "provider"}:
+                    raise ValueError("只能修改输入、频率、时区、下次运行时间和执行服务商。")
+                store = self._workflow_schedule_store()
+                if "values" in changes:
+                    current = store.get(schedule_match.group(1))
+                    workflow = self._task_recipe_store().get(current["workflow_id"])
+                    if not isinstance(changes["values"], dict):
+                        raise ValueError("工作流输入必须是 JSON 对象。")
+                    workflow.render(changes["values"])
+                schedule = store.update(schedule_match.group(1), **changes)
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此定时任务。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json(schedule)
+            return
         comparison_match = re.fullmatch(r"/api/result-comparisons/([a-f0-9]+)", path)
         if comparison_match:
             try:
@@ -842,6 +937,22 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             return
         self._json({"app": app.to_dict(), "history": self._task_app_history(app_id)})
 
+    def do_DELETE(self) -> None:
+        path = urlsplit(self.path).path
+        schedule_match = re.fullmatch(r"/api/workflow-schedules/([A-Za-z0-9_-]+)", path)
+        if not schedule_match:
+            self._error("未找到请求的接口。", 404)
+            return
+        try:
+            self._workflow_schedule_store().delete(schedule_match.group(1))
+        except (FileNotFoundError, KeyError):
+            self._error("未找到此定时任务。", 404)
+            return
+        except ValueError as error:
+            self._error(str(error), 409)
+            return
+        self._json({"deleted": True})
+
     def log_message(self, format: str, *args: object) -> None:
         super().log_message(format, *args)
 
@@ -859,7 +970,7 @@ def serve(
         {"manager": manager, "batch_jobs": BatchJobService(manager.root)},
     )
     server = ThreadingHTTPServer((host, port), handler)
-    print(f"Folder tasks available at http://{host}:{server.server_port}/folder-tasks")
+    print(f"文件任务和定时工作流已启动：http://{host}:{server.server_port}/folder-tasks")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

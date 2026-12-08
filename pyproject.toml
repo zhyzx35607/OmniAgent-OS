@@ -63,6 +63,7 @@ omniagent-capability-sandbox = "omniagent.capability_sandbox.cli:main"
 omniagent-trace-graph = "omniagent.trace_graph.cli:main"
 omniagent-selective-reexecution = "selective_reexecution.cli:main"
 omniagent-folder-tasks = "omniagent.folder_tasks.cli:main"
+omniagent-workflow-schedules = "omniagent.workflow_schedules.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/omniagent", "omniagent/selective_reexecution/selective_reexecution"]

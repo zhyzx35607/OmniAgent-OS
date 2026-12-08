@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>定时工作流 · OmniAgent</title>
+    <link rel="stylesheet" href="/folder-tasks/assets/styles.css" />
+    <link rel="stylesheet" href="/workflow-schedules/assets/workflow-schedules.css" />
+    <script src="/workflow-schedules/assets/workflow-schedules.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="OmniAgent 首页">
+        <span class="brand-mark" aria-hidden="true">O</span>
+        <span>OmniAgent</span>
+      </a>
+      <nav aria-label="主导航">
+        <a class="nav-link" href="/">首页</a>
+        <a class="nav-link" href="/folder-tasks">文件任务</a>
+        <a class="nav-link" href="/batch-jobs">CSV 批次</a>
+        <a class="nav-link active" href="/workflow-schedules" aria-current="page">定时工作流</a>
+      </nav>
+      <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> 本地工作区</span>
+    </header>
+
+    <main class="page-shell schedule-shell">
+      <div class="page-heading">
+        <div>
+          <p class="eyebrow">自动运行</p>
+          <h1>定时工作流</h1>
+          <p class="heading-copy">保存工作流输入，按指定时区一次、每天或每周运行。</p>
+        </div>
+      </div>
+
+      <section class="schedule-editor card" aria-labelledby="schedule-form-title">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">运行计划</p>
+            <h2 id="schedule-form-title">新建定时任务</h2>
+          </div>
+        </div>
+        <form id="schedule-form">
+          <div class="schedule-grid">
+            <label class="field-label" for="schedule-workflow">工作流
+              <select id="schedule-workflow" class="schedule-input" required></select>
+            </label>
+            <label class="field-label" for="schedule-frequency">频率
+              <select id="schedule-frequency" class="schedule-input" required>
+                <option value="once">一次</option>
+                <option value="daily">每天</option>
+                <option value="weekly">每周</option>
+              </select>
+            </label>
+            <label id="schedule-at-label" class="field-label" for="schedule-at">首次运行时间
+              <input id="schedule-at" class="schedule-input" type="datetime-local" required />
+            </label>
+            <label class="field-label" for="schedule-timezone">时区
+              <input id="schedule-timezone" class="schedule-input" type="text" required placeholder="Asia/Shanghai" />
+            </label>
+            <label class="field-label" for="schedule-provider">执行服务商
+              <select id="schedule-provider" class="schedule-input">
+                <option value="">使用应用默认配置</option>
+                <option value="local-text">本地文本（无需模型密钥）</option>
+                <option value="openai-chat">OpenAI Chat</option>
+                <option value="openai-responses">OpenAI Responses</option>
+                <option value="anthropic">Anthropic</option>
+                <option value="gemini">Gemini</option>
+              </select>
+            </label>
+          </div>
+          <div id="schedule-fields" class="schedule-fields"></div>
+          <div class="schedule-actions">
+            <button id="schedule-submit" class="primary-button" type="submit">创建定时任务</button>
+            <button id="schedule-cancel" class="text-button" type="button" hidden>取消修改</button>
+          </div>
+          <p id="schedule-message" class="message" role="status" aria-live="polite" hidden></p>
+        </form>
+      </section>
+
+      <section class="schedule-list-section" aria-labelledby="schedule-list-title">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">已保存</p>
+            <h2 id="schedule-list-title">定时任务</h2>
+          </div>
+          <button id="schedule-refresh" class="text-button" type="button">刷新</button>
+        </div>
+        <p id="schedule-empty" class="schedule-empty card" hidden>还没有定时任务。选择一个已保存的工作流即可创建计划。</p>
+        <div id="schedule-list" class="schedule-list" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <footer class="page-footer">
+      <span>OMNIAGENT</span>
+      <span>定时工作流</span>
+    </footer>
+  </body>
+</html>

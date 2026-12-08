@@ -36,6 +36,8 @@ def submit_request(
     approved: bool = False,
     offline: bool = False,
     run_id: str | None = None,
+    schedule_id: str | None = None,
+    schedule_values: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Run one new request, recording its scheduler task, trace, and output artifact.
 
@@ -49,6 +51,14 @@ def submit_request(
         raise ValueError("approved and offline must be booleans")
     if app_id and recipe_id:
         raise ValueError("app_id and recipe_id cannot both be set")
+    if schedule_id is not None:
+        if not recipe_id or not isinstance(schedule_id, str) or not schedule_id:
+            raise ValueError("a schedule run needs a workflow recipe and schedule id")
+        if not isinstance(schedule_values, dict) or any(
+            not isinstance(name, str) or not isinstance(value, str)
+            for name, value in schedule_values.items()
+        ):
+            raise ValueError("schedule inputs must be a string mapping")
     generation = dict(settings or {})
     run_id = run_id or uuid.uuid4().hex
     if not isinstance(run_id, str) or not run_id:
@@ -61,6 +71,10 @@ def submit_request(
         if recipe_id is not None
         else {"task_app_id": app_id}
     )
+    if schedule_id is not None:
+        reusable_metadata.update(
+            {"workflow_schedule_id": schedule_id, "schedule_values": schedule_values}
+        )
     selected_policy = (
         Policy.load(str(policy_path))
         if policy_path
