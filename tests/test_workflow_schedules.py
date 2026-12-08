@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import json
 import time
 from datetime import datetime, timedelta
+from http.server import ThreadingHTTPServer
+from threading import Thread
+from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
 
 from omniagent.artifact_store import ArtifactRef, FileArtifactStore
+from omniagent.folder_tasks.manager import FolderTaskManager
+from omniagent.folder_tasks.webapp import FolderTaskHandler
 from omniagent.task_recipes import RecipeField, TaskRecipe, TaskRecipeStore
 from omniagent.trace import EventLedger
 from omniagent.workflow_schedules import WorkflowScheduleRunner, WorkflowScheduleStore
@@ -13,6 +19,17 @@ from omniagent.workflow_schedules import WorkflowScheduleRunner, WorkflowSchedul
 def _local_start(minutes: int = 1, *, timezone: str = "UTC", seconds: int = 0) -> str:
     local = datetime.now(ZoneInfo(timezone)) + timedelta(minutes=minutes, seconds=seconds)
     return local.replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _schedule_request(base_url: str, path: str, *, method: str = "GET", body=None):
+    request = Request(
+        base_url + path,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers={"Content-Type": "application/json"} if body is not None else {},
+        method=method,
+    )
+    with urlopen(request) as response:
+        return response.status, json.loads(response.read())
 
 
 def test_schedule_store_shows_timezone_next_runs_and_missed_occurrences(tmp_path):
@@ -48,6 +65,37 @@ def test_schedule_store_shows_timezone_next_runs_and_missed_occurrences(tmp_path
     assert datetime.fromisoformat(missed["next_run_at"].replace("Z", "+00:00")) > (
         due + timedelta(days=2, minutes=1)
     )
+
+
+def test_fired_schedule_can_be_edited_without_replacing_its_next_run(tmp_path):
+    store = WorkflowScheduleStore(tmp_path / "workflow-schedules.sqlite")
+    schedule = store.create(
+        "daily-summary",
+        {"document": "初始资料"},
+        "daily",
+        "UTC",
+        _local_start(minutes=0, seconds=2),
+    )
+
+    deadline = time.monotonic() + 5
+    claimed = []
+    while time.monotonic() < deadline and not claimed:
+        claimed = store.claim_due()
+        if not claimed:
+            time.sleep(0.02)
+    assert claimed and claimed[0]["id"] == schedule["id"]
+
+    next_run_at = store.get(schedule["id"])["next_run_at"]
+    updated_inputs = store.update(
+        schedule["id"], values={"document": "更新资料"}, provider="local-text"
+    )
+    assert updated_inputs["next_run_at"] == next_run_at
+    assert datetime.fromisoformat(updated_inputs["start_at"]) < datetime.now()
+
+    changed_frequency = store.update(schedule["id"], frequency="weekly")
+    assert changed_frequency["next_run_at"] == next_run_at
+    assert changed_frequency["frequency"] == "weekly"
+    assert changed_frequency["next_runs"][0] == next_run_at
 
 
 def test_runner_executes_saved_recipe_and_publishes_downloadable_run(tmp_path):
@@ -101,3 +149,101 @@ def test_runner_executes_saved_recipe_and_publishes_downloadable_run(tmp_path):
         )
     )
     assert "今天完成了资料整理" in content.decode("utf-8")
+
+
+def test_schedule_web_flow_runs_saved_workflow_and_lists_its_result(tmp_path):
+    data_dir = tmp_path / "workspace"
+    recipe = TaskRecipe.create(
+        name="定时资料汇总",
+        instruction_template="请总结以下资料：{{document}}",
+        fields=[RecipeField("document", "待汇总资料")],
+    )
+    TaskRecipeStore(data_dir / "task-recipes").save(recipe)
+
+    manager = FolderTaskManager(data_dir)
+    handler = type("ScheduleWebHandler", (FolderTaskHandler,), {"manager": manager})
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server_thread = Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
+    runner = WorkflowScheduleRunner(data_dir, interval=0.05)
+    runner.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    try:
+        _, created = _schedule_request(
+            base_url,
+            "/api/workflow-schedules",
+            method="POST",
+            body={
+                "workflow_id": recipe.id,
+                "values": {"document": "初始资料"},
+                "frequency": "once",
+                "timezone": "UTC",
+                "start_at": _local_start(minutes=0, seconds=3),
+                "provider": "local-text",
+            },
+        )
+        schedule_id = created["id"]
+        _, paused = _schedule_request(
+            base_url, f"/api/workflow-schedules/{schedule_id}/pause", method="POST", body={}
+        )
+        assert paused["enabled"] is False
+
+        due_at = datetime.fromisoformat(created["next_run_at"].replace("Z", "+00:00"))
+        wait_seconds = max(0, (due_at - datetime.now(ZoneInfo("UTC"))).total_seconds() + 0.1)
+        time.sleep(wait_seconds)
+        _, paused_detail = _schedule_request(base_url, f"/api/workflow-schedules/{schedule_id}")
+        assert paused_detail["history"] == []
+
+        _, edited = _schedule_request(
+            base_url,
+            f"/api/workflow-schedules/{schedule_id}",
+            method="PATCH",
+            body={
+                "frequency": "daily",
+                "start_at": _local_start(minutes=0, seconds=5),
+                "values": {"document": "已更新的资料，供真实定时运行"},
+            },
+        )
+        assert edited["enabled"] is False
+        _, resumed = _schedule_request(
+            base_url, f"/api/workflow-schedules/{schedule_id}/resume", method="POST", body={}
+        )
+        assert resumed["enabled"] is True
+
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            _, current = _schedule_request(base_url, f"/api/workflow-schedules/{schedule_id}")
+            if current["history"] and current["history"][0]["status"] != "running":
+                break
+            time.sleep(0.05)
+        execution = current["history"][0]
+        assert execution["status"] == "completed"
+
+        _, run_list = _schedule_request(base_url, "/api/runs")
+        listed_run = next(
+            item for item in run_list["runs"] if item["run_id"] == execution["run_id"]
+        )
+        assert listed_run["schedule_id"] == schedule_id
+        assert listed_run["schedule_name"] == recipe.name
+        assert listed_run["planned_at"] == execution["planned_at"]
+
+        _, detail = _schedule_request(base_url, f"/api/runs/{execution['run_id']}")
+        assert detail["schedule_id"] == schedule_id
+        assert detail["schedule_name"] == recipe.name
+        assert detail["planned_at"] == execution["planned_at"]
+        assert detail["status"] == "completed"
+        assert "已更新的资料" in detail["output"]
+        with urlopen(base_url + detail["result_url"]) as response:
+            assert "已更新的资料" in response.read().decode("utf-8")
+
+        _, deleted = _schedule_request(
+            base_url, f"/api/workflow-schedules/{schedule_id}", method="DELETE"
+        )
+        assert deleted["deleted"] is True
+        _, schedules = _schedule_request(base_url, "/api/workflow-schedules")
+        assert all(item["id"] != schedule_id for item in schedules["schedules"])
+    finally:
+        runner.stop()
+        server.shutdown()
+        server.server_close()
+        server_thread.join()

@@ -24,6 +24,20 @@
 .schedule-list-section { margin-top: 30px; }
 .schedule-list-section > .panel-heading { align-items: center; margin-bottom: 14px; }
 .schedule-list { display: grid; gap: 12px; }
+.workflow-runs-section { margin-top: 34px; }
+.workflow-runs-section > .panel-heading { align-items: center; margin-bottom: 14px; }
+.workflow-runs-list { display: grid; gap: 10px; }
+.workflow-run-card { padding: 16px 18px; }
+.workflow-run-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.workflow-run-status { flex: 0 0 auto; padding: 5px 9px; border-radius: 99px; font-size: 12px; font-weight: 650; }
+.workflow-run-status.completed { color: var(--green); background: var(--green-pale); }
+.workflow-run-status.failed { color: var(--red); background: var(--red-pale); }
+.workflow-run-status.active { color: var(--blue); background: var(--blue-pale); }
+.workflow-run-metadata { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; color: var(--muted); font-size: 12px; }
+.workflow-run-metadata code { color: #53647c; font-size: 11px; }
+.workflow-run-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.workflow-run-actions .text-button { padding: 6px 9px; color: var(--blue); text-decoration: none; }
+.workflow-run-actions .text-button:hover { text-decoration: none; }
 .schedule-card { padding: 18px 20px; }
 .schedule-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
 .schedule-title { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
@@ -53,4 +67,6 @@
   .schedule-card-heading { align-items: flex-start; }
   .schedule-times { display: grid; gap: 6px; }
   .schedule-card-actions { flex-wrap: wrap; }
+  .workflow-run-card { padding: 15px; }
+  .workflow-run-heading { align-items: flex-start; }
 }

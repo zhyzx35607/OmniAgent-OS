@@ -205,15 +205,26 @@ class WorkflowScheduleStore:
                 raise ValueError("运行频率必须是 once、daily 或 weekly")
             if provider is not None and (not isinstance(provider, str) or not provider.strip()):
                 raise ValueError("执行服务商不能为空")
-            local = _local_datetime(start_at)
-            zone = _zone(timezone)
-            next_run = _instant(local, zone)
-            if next_run <= datetime.now(UTC):
-                raise ValueError("下次运行时间必须晚于当前时间")
             timing_changed = any(
                 key in changes for key in ("frequency", "timezone", "start_at")
             )
-            next_run_at = _utc_text(next_run) if timing_changed else row["next_run_at"]
+            if timing_changed:
+                zone = _zone(timezone)
+                if "start_at" in changes:
+                    local = _local_datetime(start_at)
+                    next_run = _instant(local, zone)
+                    if next_run <= datetime.now(UTC):
+                        raise ValueError("下次运行时间必须晚于当前时间")
+                else:
+                    if row["next_run_at"] is None:
+                        raise ValueError("请指定新的下次运行时间")
+                    next_run = _parse_utc(row["next_run_at"])
+                    start_at = next_run.astimezone(zone).replace(tzinfo=None).isoformat(
+                        timespec="seconds"
+                    )
+                next_run_at = _utc_text(next_run)
+            else:
+                next_run_at = row["next_run_at"]
             enabled = int(
                 bool(row["enabled"]) or (timing_changed and row["next_run_at"] is None)
             )

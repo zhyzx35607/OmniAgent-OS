@@ -21,6 +21,7 @@
         <a class="nav-link" href="/folder-inbox">文件收件箱</a>
         <a class="nav-link" href="/batch-jobs">CSV 批次</a>
         <a class="nav-link active" href="/workflow-schedules" aria-current="page">定时工作流</a>
+        <a class="nav-link" href="#workflow-runs">运行记录</a>
       </nav>
       <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> 本地工作区</span>
     </header>
@@ -89,6 +90,19 @@
         </div>
         <p id="schedule-empty" class="schedule-empty card" hidden>还没有定时任务。选择一个已保存的工作流即可创建计划。</p>
         <div id="schedule-list" class="schedule-list" aria-live="polite"></div>
+      </section>
+
+      <section id="workflow-runs" class="workflow-runs-section" aria-labelledby="workflow-runs-title">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">执行历史</p>
+            <h2 id="workflow-runs-title">运行记录</h2>
+          </div>
+          <button id="workflow-runs-refresh" class="text-button" type="button">刷新</button>
+        </div>
+        <p id="workflow-runs-message" class="message" role="status" aria-live="polite" hidden></p>
+        <p id="workflow-runs-empty" class="schedule-empty card" hidden>还没有运行记录。</p>
+        <div id="workflow-runs-list" class="workflow-runs-list" aria-live="polite"></div>
       </section>
     </main>
 

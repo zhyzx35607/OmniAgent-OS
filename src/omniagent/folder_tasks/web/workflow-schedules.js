@@ -12,9 +12,16 @@ const cancelButton = document.querySelector("#schedule-cancel");
 const message = document.querySelector("#schedule-message");
 const scheduleList = document.querySelector("#schedule-list");
 const emptyState = document.querySelector("#schedule-empty");
+const runList = document.querySelector("#workflow-runs-list");
+const runEmptyState = document.querySelector("#workflow-runs-empty");
+const runMessage = document.querySelector("#workflow-runs-message");
 
-const state = { workflows: [], schedules: [], editing: null, busy: false };
+const state = { workflows: [], schedules: [], runs: [], editing: null, busy: false, runsBusy: false };
 const frequencyNames = { once: "一次", daily: "每天", weekly: "每周" };
+const runStatusNames = {
+  completed: "已完成", succeeded: "已完成", failed: "失败", running: "运行中",
+  queued: "排队中", pending: "排队中", paused: "已暂停", cancelled: "已取消", canceled: "已取消",
+};
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -154,6 +161,73 @@ function addHistory(card, schedule) {
   }
   block.append(list);
   card.append(block);
+}
+
+function renderRuns() {
+  runList.replaceChildren();
+  runEmptyState.hidden = state.runs.length > 0;
+  for (const run of state.runs) {
+    const card = element("article", "workflow-run-card card");
+    const heading = element("div", "workflow-run-heading");
+    const title = element("div", "");
+    title.append(element("h3", "schedule-title", run.workflow_name || run.schedule_name || "工作流运行"));
+    const source = run.schedule_name ? "定时计划运行" : "手动运行";
+    title.append(element("p", "schedule-meta", source));
+    heading.append(title);
+
+    const status = String(run.status || "unknown").toLowerCase();
+    const statusClass = ["completed", "succeeded"].includes(status)
+      ? "completed"
+      : status === "failed" ? "failed" : "active";
+    heading.append(element(
+      "span",
+      `workflow-run-status ${statusClass}`,
+      runStatusNames[status] || run.status || "状态未知",
+    ));
+    card.append(heading);
+
+    const metadata = element("div", "workflow-run-metadata");
+    metadata.append(element("span", "", `运行时间：${formatDate(run.created_at || run.planned_at)}`));
+    if (run.planned_at) metadata.append(element("span", "", `计划时间：${formatDate(run.planned_at)}`));
+    metadata.append(element("code", "schedule-run-id", run.run_id || ""));
+    card.append(metadata);
+
+    const actions = element("div", "workflow-run-actions");
+    if (run.run_id) {
+      const view = element("a", "text-button", "查看运行结果");
+      view.href = `/folder-tasks?run_id=${encodeURIComponent(run.run_id)}`;
+      actions.append(view);
+    }
+    const resultUrl = run.result_url || run.artifact_url || run.output_url;
+    if (resultUrl && ["completed", "succeeded"].includes(status)) {
+      const download = element("a", "text-button", "下载成果");
+      download.href = resultUrl;
+      actions.append(download);
+    }
+    if (actions.childElementCount) card.append(actions);
+    runList.append(card);
+  }
+}
+
+async function loadRuns() {
+  if (state.runsBusy) return;
+  state.runsBusy = true;
+  const refreshButton = document.querySelector("#workflow-runs-refresh");
+  refreshButton.disabled = true;
+  runMessage.hidden = true;
+  try {
+    const payload = await request("/api/runs");
+    state.runs = payload.runs || [];
+    renderRuns();
+  } catch (error) {
+    runMessage.textContent = error.message;
+    runMessage.className = "message error";
+    runMessage.hidden = false;
+    if (!state.runs.length) runEmptyState.hidden = true;
+  } finally {
+    state.runsBusy = false;
+    refreshButton.disabled = false;
+  }
 }
 
 function button(label, className, action) {
@@ -321,7 +395,9 @@ scheduleForm.addEventListener("submit", async (event) => {
 workflowSelect.addEventListener("change", () => renderFields());
 cancelButton.addEventListener("click", resetForm);
 document.querySelector("#schedule-refresh").addEventListener("click", loadSchedules);
+document.querySelector("#workflow-runs-refresh").addEventListener("click", loadRuns);
 
 timezoneInput.value = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 atInput.value = localDateTime();
 loadSchedules();
+loadRuns();

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import re
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -30,6 +31,17 @@ from .manager import FolderTaskManager
 
 WEB_ROOT = Path(__file__).with_name("web")
 MAX_REQUEST_BYTES = 36 * 1024 * 1024
+
+
+def _run_timestamp(value: object) -> float:
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            pass
+    return 0.0
 
 
 class FolderTaskHandler(BaseHTTPRequestHandler):
@@ -134,16 +146,33 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         run["artifacts"] = artifacts
         return run
 
-    def _recipe_run_detail(self, run_id: str) -> dict[str, object]:
+    def _workflow_schedule_sources(self) -> dict[str, dict[str, object]]:
+        sources: dict[str, dict[str, object]] = {}
+        for schedule in self._workflow_schedule_store().list():
+            for record in schedule["history"]:
+                sources[record["run_id"]] = {
+                    "schedule_id": schedule["id"],
+                    "schedule_name": schedule["workflow_name"],
+                    "planned_at": record["planned_at"],
+                }
+        return sources
+
+    def _recipe_run_detail(
+        self,
+        run_id: str,
+        recipe: TaskRecipe | None = None,
+        schedule_source: dict[str, object] | None = None,
+    ) -> dict[str, object]:
         store = self._task_recipe_store()
-        recipe = next(
-            (
-                item
-                for item in store.list()
-                if any(record["run_id"] == run_id for record in store.run_history(item.id))
-            ),
-            None,
-        )
+        if recipe is None:
+            recipe = next(
+                (
+                    item
+                    for item in store.list()
+                    if any(record["run_id"] == run_id for record in store.run_history(item.id))
+                ),
+                None,
+            )
         if recipe is None:
             raise KeyError(run_id)
         events = EventLedger(self.manager.root / "task-recipe-traces.sqlite").events(run_id)
@@ -162,6 +191,12 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             "output": output.payload.get("output", "") if output else "",
             "task_url": f"/api/runs/{run_id}",
         }
+        source = (
+            self._workflow_schedule_sources().get(run_id, {})
+            if schedule_source is None
+            else schedule_source
+        )
+        result.update(source)
         if failed:
             result["error"] = failed.payload.get("error_type", "execution_failed")
         if completed:
@@ -351,6 +386,35 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/runs":
+            schedule_sources = self._workflow_schedule_sources()
+            runs: list[dict[str, object]] = []
+            for run in self.manager.list_runs():
+                runs.append(
+                    {
+                        "run_id": run["run_id"],
+                        "status": run["status"],
+                        "execution": run.get("execution", "agent"),
+                        "created_at": run.get("created_at"),
+                        "task_url": f"/api/runs/{run['run_id']}",
+                        "document_count": len(run.get("documents", [])),
+                    }
+                )
+
+            recipe_store = self._task_recipe_store()
+            for recipe in recipe_store.list():
+                for record in recipe_store.run_history(recipe.id):
+                    run_id = record["run_id"]
+                    run = self._recipe_run_detail(
+                        run_id,
+                        recipe,
+                        schedule_sources.get(run_id, {}),
+                    )
+                    run["created_at"] = record.get("created_at")
+                    runs.append(run)
+            runs.sort(key=lambda run: _run_timestamp(run.get("created_at")), reverse=True)
+            self._json({"runs": runs})
+            return
         if path == "/api/folder-inbox":
             self._json(self.folder_inbox.status())
             return

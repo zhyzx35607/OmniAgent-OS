@@ -220,16 +220,41 @@ omniagent 运行控制 取消 RUN_ID --服务地址 http://127.0.0.1:8765
 
 ## 定时工作流
 
-工作流可以按指定日期、每天或每周自动运行。启动工作区后，打开 <http://127.0.0.1:8765/workflow-schedules>，选择工作流、填写输入，并设置运行时间和时区。计划会显示后续运行时间、状态和历次运行成果。
+工作流可以在指定日期运行一次，也可以每天或每周按计划运行。计划会保存输入参数和时区，到期后通过工作区的工作流运行引擎启动任务。定时工作流页面支持创建、修改、暂停、恢复和删除计划，并显示下次运行时间及运行历史。启动工作区后，打开 <http://127.0.0.1:8765/workflow-schedules> 管理计划。
 
-仓库包含无需模型密钥的每日文件摘要示例。导入后，可在页面创建计划：
+仓库包含无需模型服务密钥的文件摘要工作流。按下面的步骤，可在本地创建一个约两分钟后到期的每日计划，并在网页查看运行结果。
 
 ```sh
+python3 -m pip install -e '.[dev]'
 python3 -m omniagent.cli recipe import examples/workflow_schedules/daily-file-summary.json \
   --store .folder_tasks/task-recipes
+OMNIAGENT_PROVIDER=local-text omniagent folder-tasks web --data-dir .folder_tasks
 ```
 
-计划会生成普通工作流运行记录，可从现有运行详情查看进度和成果。CLI 也提供 `omniagent workflow-schedules` 下的创建、列表、查看、暂停、恢复和删除命令。
+保持工作区运行，在另一个终端创建计划。示例使用 UTC，首次运行时间由当前时间计算：
+
+```sh
+SCHEDULE_AT=$(python3 -c 'from datetime import UTC, datetime, timedelta; print((datetime.now(UTC) + timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M"))')
+omniagent workflow-schedules create daily-file-summary \
+  --frequency daily --at "$SCHEDULE_AT" --timezone Etc/UTC \
+  --file document=examples/workflow_schedules/daily-notes.txt \
+  --provider local-text --data-dir .folder_tasks
+```
+
+计划到期后会生成普通工作流运行记录。在定时工作流页面打开本次运行，或从“运行”列表查看状态与摘要成果。页面和 CLI 均可暂停、恢复及删除计划；CLI 还支持查看和修改计划：
+
+```sh
+omniagent workflow-schedules list --data-dir .folder_tasks
+omniagent workflow-schedules show SCHEDULE_ID --data-dir .folder_tasks
+omniagent workflow-schedules pause SCHEDULE_ID --data-dir .folder_tasks
+omniagent workflow-schedules resume SCHEDULE_ID --data-dir .folder_tasks
+NEXT_SHANGHAI_RUN=$(python3 -c 'from datetime import datetime, timedelta; from zoneinfo import ZoneInfo; print((datetime.now(ZoneInfo("Asia/Shanghai")) + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0).strftime("%Y-%m-%dT%H:%M"))')
+omniagent workflow-schedules update SCHEDULE_ID --frequency weekly \
+  --at "$NEXT_SHANGHAI_RUN" --timezone Asia/Shanghai --data-dir .folder_tasks
+omniagent workflow-schedules delete SCHEDULE_ID --data-dir .folder_tasks
+```
+
+将 `SCHEDULE_ID` 替换为 `create` 或 `list` 输出的计划编号。`--input 名称=内容` 可保存文本输入，`--file 名称=路径` 可从 UTF-8 文件读取附件输入。
 
 ## Python 示例
 

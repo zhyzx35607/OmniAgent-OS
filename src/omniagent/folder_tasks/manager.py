@@ -770,6 +770,15 @@ class FolderTaskManager:
             )
         return result
 
+    def list_runs(self) -> list[dict[str, Any]]:
+        with self._lock:
+            run_ids = sorted(
+                self._runs,
+                key=lambda run_id: self._runs[run_id].get("created_at", 0),
+                reverse=True,
+            )
+        return [self.get_run(run_id) for run_id in run_ids]
+
     def result_text(self, run_id: str, document_id: str) -> tuple[str, str]:
         with self._lock:
             state = self._runs.get(run_id)
