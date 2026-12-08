@@ -17,18 +17,41 @@ def _local_start(minutes: int = 1, *, timezone: str = "UTC", seconds: int = 0) -
 
 def test_schedule_store_shows_timezone_next_runs_and_missed_occurrences(tmp_path):
     store = WorkflowScheduleStore(tmp_path / "workflow-schedules.sqlite")
+    timezone = "Asia/Shanghai"
+    start_at = _local_start(timezone=timezone)
     schedule = store.create(
         "daily-summary",
         {"document": "例行汇总资料"},
         "daily",
-        "Asia/Shanghai",
-        _local_start(timezone="Asia/Shanghai"),
+        timezone,
+        start_at,
         provider="local-text",
         workflow_name="每日资料汇总",
     )
 
-    assert schedule["timezone"] == "Asia/Shanghai"
+    assert schedule["timezone"] == timezone
     assert len(schedule["next_runs"]) == 3
+    local_runs = [
+        datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(ZoneInfo(timezone))
+        for value in schedule["next_runs"]
+    ]
+    local_start = datetime.fromisoformat(start_at)
+    assert all((run.hour, run.minute, run.second) == (
+        local_start.hour, local_start.minute, local_start.second
+    ) for run in local_runs)
+    assert [(later.date() - earlier.date()).days for earlier, later in zip(
+        local_runs, local_runs[1:], strict=False
+    )] == [1, 1]
+
+    runner = WorkflowScheduleRunner(tmp_path, interval=30)
+    runner.start()
+    try:
+        restored = WorkflowScheduleStore(store.path).get(schedule["id"])
+        assert restored["enabled"] is True
+        assert restored["next_run_at"] == schedule["next_run_at"]
+    finally:
+        runner.stop()
+
     moved = store.update(
         schedule["id"], start_at=_local_start(2, timezone="Asia/Shanghai")
     )
