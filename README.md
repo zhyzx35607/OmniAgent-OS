@@ -86,9 +86,10 @@ python3 scripts/smoke_artifact_packet.py
 
 文件收件箱可监听指定本地目录，将新文件内容映射到已保存工作流的输入字段，并为每个文件创建一条真实运行。监听范围仅为所选目录本身，不包含子目录；文件写入稳定后才会提交。处理记录保存在工作区中，重启后不会自动重复提交。用户可在收件箱页面查看运行详情和成果、重试失败项，或明确选择已处理文件再次运行。
 
-先导入无需模型密钥的文本整理工作流并启动本地工作区：
+先在仓库根目录安装项目，导入无需模型密钥的文本整理工作流并启动本地工作区：
 
 ```sh
+python3 -m pip install -e '.[dev]'
 python3 -m omniagent.cli recipe import examples/folder_inbox/local-text-summary.json \
   --store .folder_tasks/task-recipes
 OMNIAGENT_PROVIDER=local-text omniagent folder-tasks web --data-dir .folder_tasks
