@@ -12,6 +12,7 @@ from urllib.parse import quote, urlsplit
 from ..artifact_store import ArtifactStoreError
 from ..artifact_viewer import ArtifactViewer
 from ..batch_jobs import BatchJobService
+from ..delivery_bundles import bundle_filename, create_delivery_bundle
 from ..policy import Policy
 from ..result_compare.core import ComparisonStore
 from ..result_compare.report import render_html
@@ -595,6 +596,47 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        delivery_match = re.fullmatch(
+            r"/api/runs/([a-f0-9]{16})/delivery-bundle", path
+        )
+        if delivery_match:
+            run_id = delivery_match.group(1)
+            try:
+                request = self._body()
+                if not isinstance(request, dict):
+                    raise ValueError("请求必须是 JSON 对象。")
+                artifact_ids = request.get("artifact_ids")
+                if not isinstance(artifact_ids, list) or not all(
+                    isinstance(item, str) for item in artifact_ids
+                ):
+                    raise ValueError("请提供要打包的成果编号列表。")
+                package_name = request.get("package_name", "任务成果包")
+                note = request.get("note", "")
+                if not isinstance(package_name, str) or not isinstance(note, str):
+                    raise ValueError("包名和交付说明必须是文本。")
+                body = create_delivery_bundle(
+                    self.manager,
+                    run_id,
+                    artifact_ids,
+                    package_name=package_name,
+                    note=note,
+                )
+            except KeyError:
+                self._error("所选成果不属于此运行或已不可用。", 404)
+                return
+            except (ValueError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header(
+                "Content-Disposition",
+                f"attachment; filename*=UTF-8''{quote(bundle_filename(package_name), safe='')}",
+            )
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         form_run_match = re.fullmatch(
             r"/api/workflow-forms/([A-Za-z0-9_-]+)/runs", path
         )
