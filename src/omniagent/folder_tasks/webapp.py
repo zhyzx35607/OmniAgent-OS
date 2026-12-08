@@ -530,6 +530,15 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             self._json({"questions": self.manager.list_clarifications("pending")})
             return
         if path.startswith("/api/runs/"):
+            control_match = re.fullmatch(r"/api/runs/([a-f0-9]+)/control", path)
+            if control_match:
+                try:
+                    run = self.manager.get_run(control_match.group(1))
+                except KeyError:
+                    self._error("未找到此运行。", 404)
+                    return
+                self._json(run)
+                return
             input_match = re.fullmatch(
                 r"/api/runs/([a-f0-9]{16})/inputs/([a-f0-9]{16})/(preview|download)",
                 path,
@@ -684,6 +693,23 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             return
         if path == "/api/folder-inbox/stop":
             self._json(self.folder_inbox.stop())
+            return
+        control_match = re.fullmatch(r"/api/runs/([a-f0-9]+)/control", path)
+        if control_match:
+            run_id = control_match.group(1)
+            try:
+                request = self._body()
+                if not isinstance(request, dict) or set(request) != {"action"}:
+                    raise ValueError("请提供暂停、继续或取消操作。")
+                action = request["action"]
+                if not isinstance(action, str):
+                    raise ValueError("运行控制操作必须是文本。")
+                self.manager.control_run(run_id, action)
+                self._json(self._run_detail(run_id))
+            except KeyError:
+                self._error("未找到此运行。", 404)
+            except (ValueError, json.JSONDecodeError) as error:
+                self._error(str(error), 409)
             return
         if path == "/api/folder-inbox/process-existing":
             try:

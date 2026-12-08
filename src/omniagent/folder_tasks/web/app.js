@@ -22,6 +22,12 @@ const openRunId = document.querySelector("#open-run-id");
 const runSection = document.querySelector("#run-section");
 const runState = document.querySelector("#run-state");
 const runSummary = document.querySelector("#run-summary");
+const runControlButtons = document.querySelector("#run-control-buttons");
+const pauseRunButton = document.querySelector("#pause-run");
+const resumeRunButton = document.querySelector("#resume-run");
+const cancelRunButton = document.querySelector("#cancel-run");
+const runControlMessage = document.querySelector("#run-control-message");
+const runControlLog = document.querySelector("#run-control-log");
 const executionBadge = document.querySelector("#execution-badge");
 const runProgress = document.querySelector("#run-progress");
 const progressLabel = document.querySelector("#progress-label");
@@ -100,6 +106,7 @@ const state = {
   inputPreviewLoading: new Set(),
   inputPreviewOpen: new Set(),
   pollTimer: null,
+  controlAction: null,
   recipes: [],
   recipe: null,
   recipeHistory: [],
@@ -116,6 +123,7 @@ const state = {
 const successStatuses = new Set(["success", "succeeded", "complete", "completed"]);
 const failedStatuses = new Set(["failed", "error", "unsuccessful", "cancelled", "canceled", "blocked"]);
 const activeStatuses = new Set(["pending", "queued", "running", "processing", "retrying"]);
+const activeRunStatuses = new Set(["pending", "queued", "running", "processing", "retrying", "paused"]);
 const approvalStatuses = new Set(["awaiting_approval"]);
 const answerStatuses = new Set([
   "awaiting_answer",
@@ -140,6 +148,9 @@ function localizedStatus(status) {
     succeeded: "已完成",
     completed: "已完成",
     failed: "失败",
+    paused: "已暂停",
+    cancelled: "已取消",
+    canceled: "已取消",
     awaiting_approval: "等待审批",
     awaiting_answer: "等待答复",
     running: "运行中",
@@ -342,29 +353,44 @@ function renderRun() {
   const answers = documents.filter((document) => answerStatuses.has(document.status)).length;
   const finished = successes + failures;
   const total = documents.length;
-  const active = finished < total;
+  const status = String(state.run.status || "").toLowerCase();
+  const paused = status === "paused";
+  const cancelled = status === "cancelled" || status === "canceled";
+  const terminal = cancelled || successStatuses.has(status) || failedStatuses.has(status);
+  const active = !terminal && (finished < total || activeRunStatuses.has(status));
   const working = documents.filter((document) => activeStatuses.has(document.status)).length;
 
   runSection.hidden = false;
   const compareCurrent = document.querySelector("#compare-current");
   if (compareCurrent) {
-    compareCurrent.hidden = active || failures > 0;
+    compareCurrent.hidden = active || failures > 0 || cancelled;
     compareCurrent.dataset.runId = state.run.run_id;
   }
+  renderRunControls(active, paused, terminal);
   sourceCount.textContent = String(total);
   runProgress.max = Math.max(1, total);
   runProgress.value = finished;
   progressLabel.textContent = `${finished} / ${total}`;
-  runState.dataset.busy = String(active);
-  runState.classList.toggle("complete", !active && failures === 0);
-  runState.classList.toggle("failed", !active && failures > 0 && successes === 0);
-  runState.querySelector("span:last-child").textContent = active
-    ? answers ? "等待你的答复" : approvals && !working ? "等待审批" : "运行中"
-    : failures
-      ? "需要检查"
-      : "已完成";
+  runState.dataset.busy = String(active && !paused);
+  runState.classList.toggle("complete", !active && failures === 0 && !cancelled);
+  runState.classList.toggle("failed", cancelled || (!active && failures > 0 && successes === 0));
+  runState.classList.toggle("paused", paused);
+  runState.classList.toggle("cancelled", cancelled);
+  runState.querySelector("span:last-child").textContent = cancelled
+    ? "已取消"
+    : paused
+      ? "已暂停"
+      : active
+        ? answers ? "等待你的答复" : approvals && !working ? "等待审批" : "运行中"
+        : failures
+          ? "需要检查"
+          : "已完成";
 
-  if (active) {
+  if (cancelled) {
+    runSummary.textContent = `运行已取消，${successes} 项已完成，${total - successes} 项未完成。已生成的产物仍可查看。`;
+  } else if (paused) {
+    runSummary.textContent = `运行已暂停，${successes} 项已完成，${working} 项处理中，${answers} 项等待答复，${approvals} 项等待审批。`;
+  } else if (active) {
     runSummary.textContent = `${successes} 项已完成 · ${working} 项处理中 · ${answers} 项等待答复 · ${approvals} 项等待审批 · ${failures} 项需处理`;
   } else if (failures) {
     runSummary.textContent = `${successes} 项结果已就绪 · ${failures} 项未成功，可单独重试。`;
@@ -391,6 +417,44 @@ function renderRun() {
     renderDocumentDetail();
   }
   updateSubmitButton();
+}
+
+function renderRunControls(active, paused, terminal) {
+  const canControl = state.run.execution !== "task-recipe" && !terminal && (active || paused);
+  runControlButtons.hidden = !canControl;
+  pauseRunButton.hidden = paused;
+  resumeRunButton.hidden = !paused;
+  cancelRunButton.hidden = !canControl;
+  for (const button of [pauseRunButton, resumeRunButton, cancelRunButton]) {
+    button.disabled = Boolean(state.controlAction);
+  }
+  if (state.controlAction) {
+    runControlMessage.textContent = state.controlAction === "pause"
+      ? "正在暂停运行……"
+      : state.controlAction === "resume"
+        ? "正在继续运行……"
+        : "正在取消运行……";
+    runControlMessage.hidden = false;
+  }
+  renderRunControlLog();
+}
+
+function renderRunControlLog() {
+  const entries = Array.isArray(state.run.control_log) ? state.run.control_log : [];
+  runControlLog.replaceChildren();
+  runControlLog.hidden = entries.length === 0;
+  for (const entry of entries) {
+    const item = document.createElement("li");
+    const actionText = ({ pause: "已暂停运行", resume: "已继续运行", cancel: "已取消运行" })[entry.action]
+      || "运行状态已更新";
+    const timestamp = Number(entry.timestamp);
+    const date = Number.isFinite(timestamp)
+      ? new Date(timestamp < 1e12 ? timestamp * 1000 : timestamp)
+      : new Date(entry.timestamp);
+    const timeText = Number.isNaN(date.getTime()) ? "" : date.toLocaleString("zh-CN");
+    item.textContent = timeText ? `${timeText} · ${actionText}` : actionText;
+    runControlLog.append(item);
+  }
 }
 
 function renderFileRun() {
@@ -1146,6 +1210,8 @@ async function loadPreview(item) {
 
 function isRunActive() {
   if (!state.run) return false;
+  const status = String(state.run.status || "").toLowerCase();
+  if (successStatuses.has(status) || failedStatuses.has(status)) return false;
   return state.run.documents.some((document) =>
     activeStatuses.has(document.status) || approvalStatuses.has(document.status) || answerStatuses.has(document.status))
     || ["queued", "running", "awaiting_approval", "awaiting_answer"].includes(state.run.status);
@@ -1155,6 +1221,42 @@ function schedulePoll(delay = 1200) {
   clearTimeout(state.pollTimer);
   if (!state.run?.run_id || !isRunActive()) return;
   state.pollTimer = setTimeout(refreshRun, delay);
+}
+
+async function controlRun(action) {
+  if (!state.run?.run_id || state.controlAction) return;
+  const runId = state.run.run_id;
+  state.controlAction = action;
+  renderRunControls(
+    true,
+    String(state.run.status || "").toLowerCase() === "paused",
+    false,
+  );
+  try {
+    const payload = await apiRequest(`/api/runs/${encodeURIComponent(runId)}/control`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action }),
+    });
+    if (state.run?.run_id === runId) {
+      const updated = normalizeRun(payload);
+      if (updated.run_id) state.run = updated;
+      else if (payload.status) state.run = { ...state.run, ...payload };
+    }
+    runControlMessage.textContent = action === "pause"
+      ? "运行已暂停，当前进度已保留。"
+      : action === "resume"
+        ? "运行已继续。"
+        : "运行已取消，已生成的产物仍可查看。";
+    runControlMessage.hidden = false;
+  } catch (error) {
+    runControlMessage.textContent = `操作失败：${error.message}`;
+    runControlMessage.hidden = false;
+  } finally {
+    state.controlAction = null;
+    if (state.run?.run_id === runId) renderRun();
+    schedulePoll(350);
+  }
 }
 
 async function refreshRun() {
@@ -1951,6 +2053,9 @@ attachmentExecution.addEventListener("change", () => {
 });
 
 artifactFilter.addEventListener("change", renderArtifacts);
+pauseRunButton.addEventListener("click", () => void controlRun("pause"));
+resumeRunButton.addEventListener("click", () => void controlRun("resume"));
+cancelRunButton.addEventListener("click", () => void controlRun("cancel"));
 openRunForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   await openRun(openRunId.value);
@@ -1975,6 +2080,8 @@ async function openRun(runId, documentId = null) {
     state.selectedArtifactIds.clear();
     setDeliveryMessage("");
     state.run = updated;
+    runControlMessage.textContent = "";
+    runControlMessage.hidden = true;
     openRunId.value = updated.run_id;
     state.selectedDocumentId = documentId || updated.documents[0]?.id || null;
     if (!updated.documents.some((document) => document.id === state.selectedDocumentId)) {

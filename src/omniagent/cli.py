@@ -276,6 +276,9 @@ def main() -> None:
     parser._optionals.title = "选项"
     parser.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")
     sub = parser.add_subparsers(dest="command", required=True)
+    from .run_controls.cli import add_run_control_parser
+
+    add_run_control_parser(sub)
     from .run_replay.cli import add_run_replay_parser
 
     add_run_replay_parser(sub)
@@ -674,6 +677,8 @@ def main() -> None:
         from .folder_tasks.cli import main as folder_tasks_main
 
         raise SystemExit(folder_tasks_main(args.args))
+    elif args.command == "运行控制":
+        raise SystemExit(args.func(args))
     elif args.command == "delivery":
         raise SystemExit(_delivery_command(args))
     elif args.command == "batch":

@@ -196,6 +196,28 @@ omniagent distributed demo --store distributed.sqlite
 
 默认运行会根据环境变量选择模型服务商。OpenAI 默认使用 `OPENAI_API_KEY`；也可通过 `OMNIAGENT_PROVIDER`、`OMNIAGENT_MODEL` 和所选服务商凭据配置模型。兼容 OpenAI 的服务地址可通过 `OPENAI_BASE_URL` 设置。支持离线模式的命令可使用 `--offline` 显式运行确定性的本地模拟服务。
 
+## 暂停、继续或取消运行
+
+运行详情页提供“暂停运行”“继续运行”和“取消运行”操作。暂停后可检查当前状态、进度和日志，再继续同一运行；取消后运行进入终止状态。已有运行详情和已生成成果仍可查看。CLI 通过本地网页服务执行控制，默认连接 `http://127.0.0.1:8765`。运行数据目录由网页服务的 `--data-dir` 参数指定。
+
+```sh
+# 启动本地工作区，运行数据保存在 .folder_tasks
+omniagent folder-tasks web --data-dir .folder_tasks
+
+# 查看运行状态、进度和最近控制日志
+omniagent 运行控制 状态 RUN_ID --服务地址 http://127.0.0.1:8765
+
+# 暂停后检查，再继续运行
+omniagent 运行控制 暂停 RUN_ID --服务地址 http://127.0.0.1:8765
+omniagent 运行控制 状态 RUN_ID --服务地址 http://127.0.0.1:8765
+omniagent 运行控制 继续 RUN_ID --服务地址 http://127.0.0.1:8765
+
+# 明确终止不再需要的运行
+omniagent 运行控制 取消 RUN_ID --服务地址 http://127.0.0.1:8765
+```
+
+将 `RUN_ID` 替换为工作区启动运行后显示的运行编号。也可在浏览器打开 `http://127.0.0.1:8765/folder-tasks?run_id=RUN_ID`，在运行详情页查看控制后的状态和日志。
+
 ## 定时工作流
 
 工作流可以按指定日期、每天或每周自动运行。启动工作区后，打开 <http://127.0.0.1:8765/workflow-schedules>，选择工作流、填写输入，并设置运行时间和时区。计划会显示后续运行时间、状态和历次运行成果。

@@ -137,8 +137,17 @@
               <span id="progress-label" class="progress-label">0 / 0</span>
             </div>
           </div>
-          <button id="compare-current" class="text-button primary" type="button" hidden>Compare with another run</button>
+          <div class="run-overview-actions">
+            <div id="run-control-buttons" class="run-control-buttons" aria-label="运行控制" hidden>
+              <button id="pause-run" class="text-button" type="button">暂停运行</button>
+              <button id="resume-run" class="text-button primary" type="button" hidden>继续运行</button>
+              <button id="cancel-run" class="text-button danger" type="button">取消运行</button>
+            </div>
+            <p id="run-control-message" class="run-control-message" role="status" aria-live="polite" hidden></p>
+            <button id="compare-current" class="text-button primary" type="button" hidden>与其他运行对比</button>
+          </div>
         </div>
+        <ol id="run-control-log" class="run-control-log" aria-label="运行控制记录" hidden></ol>
 
         <div id="file-run-panel" class="file-run-layout" hidden>
           <section id="file-task-status" class="file-task-status card" aria-live="polite" hidden>
@@ -237,12 +246,12 @@
 
       <section id="saved-comparisons" class="comparison-section card" aria-labelledby="comparisons-title">
         <div class="panel-heading">
-          <div><p class="eyebrow">SAVED RESULTS</p><h2 id="comparisons-title">Compare completed runs</h2></div>
+          <div><p class="eyebrow">已保存结果</p><h2 id="comparisons-title">对比已完成的运行</h2></div>
         </div>
         <div class="comparison-picker-grid">
-          <label class="field-label" for="compare-left">First run<select id="compare-left" class="execution-select"></select></label>
-          <label class="field-label" for="compare-right">Second run<select id="compare-right" class="execution-select"></select></label>
-          <button id="compare-selected" class="primary-button" type="button">Compare runs</button>
+          <label class="field-label" for="compare-left">第一个运行<select id="compare-left" class="execution-select"></select></label>
+          <label class="field-label" for="compare-right">第二个运行<select id="compare-right" class="execution-select"></select></label>
+          <button id="compare-selected" class="primary-button" type="button">对比运行</button>
         </div>
         <p id="comparison-message" class="message" role="status" hidden></p>
         <div id="comparison-history" class="comparison-history" aria-live="polite"></div>

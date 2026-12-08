@@ -429,9 +429,24 @@ textarea:focus { border-color: #7391ec; box-shadow: 0 0 0 3px rgb(49 95 232 / 10
 }
 .run-state.complete { color: var(--green); background: var(--green-pale); }
 .run-state.failed { color: var(--red); background: var(--red-pale); }
+.run-state.paused { color: #7156b8; background: #f1edfb; }
+.run-state.cancelled { color: #748092; background: #eef1f5; }
 .state-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .run-state[data-busy="true"] .state-dot { animation: pulse 1.3s ease-in-out infinite; }
 .run-summary { margin: 12px 0 6px; color: #748298; font-size: 11px; }
+.run-overview-actions { display: grid; justify-items: end; gap: 7px; flex: 0 0 auto; }
+.run-control-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
+.run-control-buttons[hidden] { display: none; }
+.run-control-buttons .text-button { min-height: 34px; font-size: 10px; }
+.text-button.danger { border-color: #e9c9c8; color: #a34543; background: #fffafa; }
+.text-button.danger:hover:not(:disabled) { border-color: #d9a7a5; background: #fff1f0; }
+.run-control-buttons .text-button:disabled { color: #98a2b0; background: #f3f5f7; cursor: wait; }
+.run-control-buttons .text-button.primary:disabled { border-color: #b8c4d8; color: #eef2f7; background: #b8c4d8; }
+.run-control-message { margin: 0; color: #63728a; font-size: 10px; line-height: 1.5; text-align: right; }
+.run-control-message:empty { display: none; }
+.run-control-log { display: grid; gap: 4px; margin: 8px 0 0; padding: 9px 13px 9px 28px; border: 1px solid #e4e9f1; border-radius: 8px; color: #748298; background: #fafbfd; font-size: 10px; }
+.run-control-log[hidden] { display: none; }
+.run-control-log li { padding-left: 2px; line-height: 1.5; }
 .execution-badge { display: inline-flex; margin: 2px 0 7px; padding: 5px 8px; border-radius: 12px; color: #50617a; background: #f0f3f8; font-size: 9px; font-weight: 650; }
 .execution-badge:not([hidden]) { display: inline-flex; }
 .progress-line { display: flex; align-items: center; gap: 11px; max-width: 520px; }
@@ -612,6 +627,7 @@ progress::-moz-progress-bar { border-radius: 8px; background: #5478e8; }
   transition: background .12s ease, border-color .12s ease;
 }
 .text-button:hover, .download-link:hover { border-color: #c1cce0; background: #f8faff; }
+.text-button:focus-visible { outline: 2px solid #7291f0; outline-offset: 2px; }
 .text-button.primary { border-color: var(--blue); color: white; background: var(--blue); }
 .text-button.primary:hover { border-color: var(--blue-dark); background: var(--blue-dark); }
 .text-button:disabled { color: #aab3bf; background: #f5f6f8; cursor: wait; }
@@ -775,6 +791,9 @@ button:focus-visible, a:focus-visible, label:focus-within, textarea:focus-visibl
   .source-list { display: flex; gap: 5px; max-height: 145px; overflow: auto; }
   .source-item { min-width: 180px; }
   .run-overview { align-items: flex-start; padding: 15px; }
+  .run-overview-actions { max-width: 220px; }
+  .run-control-buttons { justify-content: flex-start; }
+  .run-control-message { text-align: left; }
   .artifact-gallery-heading { align-items: flex-start; flex-direction: column; }
   .delivery-heading, .delivery-submit-row { align-items: flex-start; flex-direction: column; }
   .delivery-fields { grid-template-columns: 1fr; }
@@ -798,6 +817,8 @@ button:focus-visible, a:focus-visible, label:focus-within, textarea:focus-visibl
   .run-note { max-width: 150px; line-height: 1.5; }
   .primary-button { gap: 9px; padding: 0 10px; }
   .run-overview { display: block; }
+  .run-overview-actions { justify-items: start; max-width: none; margin-top: 12px; }
+  .run-control-buttons { justify-content: flex-start; }
   .detail-header { flex-direction: column; }
   .detail-state { margin-top: -4px; }
   .recipe-editor { padding: 16px; }
