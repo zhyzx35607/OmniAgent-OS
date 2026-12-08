@@ -80,7 +80,7 @@ omniagent file-tasks run \
 python3 scripts/smoke_artifact_packet.py
 ```
 
-该脚本用本地 CSV 工作流生成文本、图片和表格，检查成果选择、网页与 CLI 的 ZIP 交付，以及中文说明和文件清单。
+该脚本使用本地文本整理器和 CSV 工作流生成文本、图片和表格，检查成果选择、HTTP 与 CLI 的 ZIP 交付，以及中文说明和文件清单。完整网页操作和浏览器验证流程见下方“运行成果与 CLI”。
 
 ## CSV 批量运行
 
@@ -116,7 +116,49 @@ python3 scripts/smoke_table_runs.py
 
 运行详情只列出已登记且实际存在的产物。可在网页预览文本或图片，下载单个文件，或勾选需要交付的成果并导出 ZIP。ZIP 保留成果相对路径，并包含中文交付说明和文件清单。
 
-常用命令：
+1. 在项目目录运行无密钥示例，生成真实登记的文本和图片成果，并保留工作区。
+
+   ```sh
+   python3 scripts/smoke_artifact_packet.py --output-dir .smoke/delivery-bundles
+   ```
+
+   文本示例使用 `local-text` 整理本地文档；图片示例使用本地 CSV 合并器生成 `chart.svg`、`summary.md` 和 `combined.csv`。脚本同时通过 HTTP 和 CLI 导出四个 ZIP，并将运行编号、成果编号、选择与排除的文件、相对路径及 SHA-256 写入 `.smoke/delivery-bundles/verification.json`。
+
+2. 查看验证记录，并用同一个工作区启动网页。
+
+   ```sh
+   python3 -m json.tool .smoke/delivery-bundles/verification.json
+   omniagent folder-tasks web --data-dir .smoke/delivery-bundles/workspace
+   ```
+
+   将记录中的 `text.page` 或 `image.page` 拼接到 `http://127.0.0.1:8765` 后打开，即可进入对应运行详情，例如 `http://127.0.0.1:8765/folder-tasks?run_id=<运行编号>`。
+
+3. 在“本次运行成果”查看文本或图片预览，勾选需要交付的成果。文本示例可只勾选 `results/报告/项目进展.md.result.md`；图片示例可只勾选 `chart.svg`。也可使用“全选成果”和“清空选择”调整勾选。
+
+4. 在“整理交付包”编辑“压缩包名称”和“交付说明”。名称填写不带 `.zip` 的中文包名，例如“项目进展交付包”；说明填写本次交付内容。在“包内文件预览”核对所选成果、`交付说明.md` 和 `文件清单.md`，再点击“下载 ZIP 交付包”。浏览器按填写的包名下载 ZIP；解压后，`交付说明.md` 包含编辑后的包名和说明，`文件清单.md` 以中文列出所选成果的相对路径、类型和大小。文本示例保留 `results/报告/` 目录，图片示例只包含 `chart.svg` 和两份中文说明文件。
+
+CLI 可以对同一运行重新选择成果并导出。将以下 `RUN_ID` 替换为记录中的 `text.run_id`，先列出成果，再将 `ARTIFACT_ID` 替换为目标文件的 `artifact_id`。
+
+```sh
+omniagent delivery list RUN_ID --data-dir .smoke/delivery-bundles/workspace
+omniagent delivery export RUN_ID .smoke/项目进展交付包-CLI.zip \
+  --artifact-id ARTIFACT_ID --package-name "项目进展交付包" \
+  --note "项目进展摘要，供周会确认。" \
+  --data-dir .smoke/delivery-bundles/workspace
+python3 -m zipfile -l .smoke/项目进展交付包-CLI.zip
+```
+
+多个成果可重复传入 `--artifact-id`。图片导出使用 `image.run_id`，并从列表选择 `chart.svg` 的成果编号。CLI 的输出路径决定 ZIP 文件名，`--package-name` 决定包内交付说明的标题；多行说明可用 `--note-file .smoke/delivery-bundles/文本交付说明.txt` 代替 `--note`，文件使用 UTF-8 编码。
+
+运行现有浏览器冒烟脚本，可自动在 Chromium 中打开上述两条真实运行，检查文本和图片预览、全选与清空、单独勾选、中文包名和说明编辑、包内文件预览及实际下载。脚本将网页 ZIP 与 HTTP、CLI 导出的成果逐字节比较，核对未选文件排除、相对目录和中文清单，并保留网页 ZIP、截图和 `browser-verification.json`。
+
+```sh
+python3 -m pip install -e '.[dev,browser]'
+python3 -m playwright install chromium
+python3 scripts/smoke_delivery_browser.py --output-dir .smoke/delivery-bundles
+```
+
+其他常用命令：
 
 ```sh
 # 启动工作区，并列出或回答待澄清问题
@@ -128,12 +170,6 @@ omniagent folder-tasks answer QUESTION_ID "中文答复" --data-dir .folder_task
 omniagent folder-tasks artifacts list RUN_ID --data-dir .folder_tasks
 omniagent folder-tasks artifacts preview RUN_ID ARTIFACT_ID --data-dir .folder_tasks
 omniagent folder-tasks artifacts download RUN_ID ARTIFACT_ID summary.md --data-dir .folder_tasks
-
-# 仅将选中的成果打包，并填写简体中文说明
-omniagent delivery list RUN_ID --data-dir .folder_tasks
-omniagent delivery export RUN_ID ./项目交付.zip \
-  --artifact-id ARTIFACT_ID --package-name "项目阶段成果" \
-  --note "请查收本阶段报告。" --data-dir .folder_tasks
 
 # 查询追踪，运行评测或分布式执行演示
 omniagent trace --store trace.sqlite
