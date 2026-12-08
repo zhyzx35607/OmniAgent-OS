@@ -82,6 +82,22 @@ python3 scripts/smoke_artifact_packet.py
 
 该脚本使用本地文本整理器和 CSV 工作流生成文本、图片和表格，检查成果选择、HTTP 与 CLI 的 ZIP 交付，以及中文说明和文件清单。完整网页操作和浏览器验证流程见下方“运行成果与 CLI”。
 
+## 文件收件箱
+
+文件收件箱可监听指定本地目录，将新文件内容映射到已保存工作流的输入字段，并为每个文件创建一条真实运行。监听范围仅为所选目录本身，不包含子目录；文件写入稳定后才会提交。处理记录保存在工作区中，重启后不会自动重复提交。用户可在收件箱页面查看运行详情和成果、重试失败项，或明确选择已处理文件再次运行。
+
+先导入无需模型密钥的文本整理工作流并启动本地工作区：
+
+```sh
+python3 -m omniagent.cli recipe import examples/folder_inbox/local-text-summary.json \
+  --store .folder_tasks/task-recipes
+OMNIAGENT_PROVIDER=local-text omniagent folder-tasks web --data-dir .folder_tasks
+```
+
+在浏览器打开 <http://127.0.0.1:8765/>，进入“文件收件箱”，选择 `examples/folder_inbox/documents`，把 `.txt`、`.md` 文件的内容映射到“待整理文本”，然后开启收件箱。可以选择是否处理目录中已有的文件。将新文件放入目录后，应用会创建普通工作流运行，结果可从对应运行详情打开。暂停或关闭监听后，新放入的文件不会提交。
+
+工作流定义和两份原创输入示例位于 [`examples/folder_inbox/`](examples/folder_inbox/)。更多说明见其中的 README。
+
 ## CSV 批量运行
 
 批量任务和表格运行都能把 CSV 列映射到已保存工作流的输入变量。批量任务按工作流配方运行每行；表格运行支持预览、少量试跑、整表提交、失败行重试和结果 CSV 导出。每行会保留真实运行编号和运行详情链接。

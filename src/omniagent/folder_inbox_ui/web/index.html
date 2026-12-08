@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>文件收件箱 · OmniAgent</title>
+    <link rel="stylesheet" href="/folder-inbox/assets/folder-inbox.css" />
+    <script src="/folder-inbox/assets/folder-inbox.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="OmniAgent 首页"><span class="brand-mark">O</span><span>OmniAgent</span></a>
+      <nav aria-label="主导航">
+        <a href="/">首页</a>
+        <a href="/folder-tasks">文件任务</a>
+        <a href="/table-runs">表格运行</a>
+        <a href="/folder-inbox" aria-current="page">文件收件箱</a>
+      </nav>
+      <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> 本地工作区</span>
+    </header>
+    <main class="shell">
+      <header class="page-heading">
+        <div>
+          <p class="eyebrow">文件夹自动处理</p>
+          <h1>文件收件箱</h1>
+          <p>把文件放入指定目录，自动启动已有工作流。源文件会保留在原处。</p>
+        </div>
+      </header>
+
+      <section class="card setup-card" aria-labelledby="setup-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">收件规则</p><h2 id="setup-title">设置自动处理</h2></div>
+          <span id="inbox-state" class="state-pill" data-state="stopped">已停止</span>
+        </div>
+        <div class="form-grid">
+          <label for="directory">本机目录路径
+            <div class="directory-control">
+              <input id="directory" type="text" autocomplete="off" placeholder="例如 /Users/用户名/Documents/待处理" />
+              <button id="choose-directory" class="button secondary" type="button">选择目录</button>
+              <button id="paste-directory" class="button secondary" type="button">粘贴路径</button>
+            </div>
+            <span class="field-hint">选择本机目录，或粘贴路径。仅监听此目录的第一层，不会扫描子文件夹。</span>
+          </label>
+          <label for="extensions">文件扩展名
+            <input id="extensions" type="text" placeholder="txt, md, markdown" />
+            <span class="field-hint">用逗号分隔，可不带点号。</span>
+          </label>
+          <label for="workflow">已有工作流
+            <select id="workflow"><option value="">正在加载工作流…</option></select>
+          </label>
+          <label class="checkbox-field" for="process-existing">
+            <input id="process-existing" type="checkbox" />
+            <span><strong>开启时处理目录内已有文件</strong><small>关闭后只处理开启收件箱后新放入的文件。</small></span>
+          </label>
+        </div>
+        <div id="mapping-panel" class="mapping-panel" hidden>
+          <div class="mapping-heading"><div><h3>工作流输入映射</h3><p>选择每个输入字段从文件名、文件内容或完整路径取值。</p></div></div>
+          <div id="mapping-list" class="mapping-list"></div>
+        </div>
+        <div class="form-actions">
+          <p id="form-message" class="message" role="status" aria-live="polite" hidden></p>
+          <div class="button-row">
+            <button id="save-button" class="button secondary" type="button">保存设置</button>
+            <button id="start-button" class="button primary" type="button">开启收件箱</button>
+            <button id="stop-button" class="button danger" type="button" hidden>停止收件箱</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card records-card" aria-labelledby="records-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">文件与运行</p><h2 id="records-title">处理记录</h2></div>
+          <div class="records-tools">
+            <button id="reprocess-button" class="button secondary" type="button" disabled>再次处理所选文件</button>
+            <button id="process-existing-button" class="button secondary" type="button" disabled>处理目录内已有文件</button>
+            <button id="refresh-button" class="button secondary" type="button">刷新</button>
+          </div>
+        </div>
+        <div id="record-list" class="record-list"><p class="empty-state">正在读取收件箱记录…</p></div>
+      </section>
+    </main>
+    <footer><span>OMNIAGENT</span><span>运行结果可从记录中打开</span></footer>
+  </body>
+</html>

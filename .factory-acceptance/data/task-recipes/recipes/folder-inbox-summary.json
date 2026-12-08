@@ -1,0 +1,16 @@
+{
+  "description": "将收件目录中的文本文件整理成简明要点，无需模型服务密钥。",
+  "fields": [
+    {
+      "default": "",
+      "kind": "text",
+      "label": "待整理文本",
+      "name": "document",
+      "required": true
+    }
+  ],
+  "id": "folder-inbox-summary",
+  "instruction_template": "请根据原文整理一份简明摘要，保留重要事实、决定和待办事项。不要补充原文没有的信息。\n\n文件内容：\n{{document}}",
+  "name": "收件文件文本整理",
+  "version": 1
+}

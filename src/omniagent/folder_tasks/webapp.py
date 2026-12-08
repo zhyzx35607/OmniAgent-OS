@@ -13,6 +13,8 @@ from ..artifact_store import ArtifactStoreError
 from ..artifact_viewer import ArtifactViewer
 from ..batch_jobs import BatchJobService
 from ..delivery_bundles import bundle_filename, create_delivery_bundle
+from ..folder_inbox import FolderInboxService
+from ..folder_inbox_ui import WEB_ROOT as FOLDER_INBOX_WEB_ROOT
 from ..policy import Policy
 from ..result_compare.core import ComparisonStore
 from ..result_compare.report import render_html
@@ -34,6 +36,7 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
     manager: FolderTaskManager
     batch_jobs: BatchJobService
     table_runs: TableRunService
+    folder_inbox: FolderInboxService
 
     def _json(self, value: object, status: int = 200) -> None:
         body = json.dumps(value, ensure_ascii=False).encode("utf-8")
@@ -68,6 +71,47 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         from ..workflow_schedules import WorkflowScheduleStore
 
         return WorkflowScheduleStore(self.manager.root / "workflow-schedules.sqlite")
+
+    def _choose_folder_inbox_directory(self) -> None:
+        origin = self.headers.get("Origin")
+        if origin and urlsplit(origin).netloc.lower() != self.headers.get("Host", "").lower():
+            self._error("只能从本机工作区页面打开目录选择窗口。", 403)
+            return
+
+        initial_directory = None
+        config = self.folder_inbox.get_config()
+        if config is not None:
+            configured_directory = Path(config["directory"])
+            if configured_directory.is_dir():
+                initial_directory = str(configured_directory)
+
+        try:
+            import tkinter as tk
+            from tkinter import TclError, filedialog
+        except ImportError:
+            self._error("当前环境无法打开本地目录选择窗口，请手动输入文件夹路径。", 409)
+            return
+
+        try:
+            root = tk.Tk()
+            root.withdraw()
+            try:
+                directory = filedialog.askdirectory(
+                    parent=root,
+                    title="选择文件收件文件夹",
+                    initialdir=initial_directory,
+                    mustexist=True,
+                )
+            finally:
+                root.destroy()
+        except (OSError, RuntimeError, TclError):
+            self._error("当前环境无法打开本地目录选择窗口，请手动输入文件夹路径。", 409)
+            return
+
+        if not directory:
+            self._json({"directory": None, "cancelled": True})
+            return
+        self._json({"directory": str(Path(directory).expanduser().resolve()), "cancelled": False})
 
     def _batch_service(self) -> BatchJobService:
         return self.batch_jobs
@@ -258,6 +302,14 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 self._error("未找到请求的界面资源。", 404)
                 return
             file_path = WEB_ROOT / name
+        elif path in {"/folder-inbox", "/folder-inbox/"}:
+            file_path = FOLDER_INBOX_WEB_ROOT / "index.html"
+        elif path.startswith("/folder-inbox/assets/"):
+            name = path.removeprefix("/folder-inbox/assets/")
+            if name not in {"folder-inbox.js", "folder-inbox.css"}:
+                self._error("未找到请求的界面资源。", 404)
+                return
+            file_path = FOLDER_INBOX_WEB_ROOT / name
         elif path in {"/folder-tasks", "/folder-tasks/"}:
             file_path = WEB_ROOT / "index.html"
         elif path in {"/batch-jobs", "/batch-jobs/"}:
@@ -299,6 +351,12 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/folder-inbox":
+            self._json(self.folder_inbox.status())
+            return
+        if path == "/api/folder-inbox/workflows":
+            self._json({"workflows": self.folder_inbox.workflows()})
+            return
         form_match = re.fullmatch(r"/api/workflow-forms/([A-Za-z0-9_-]+)", path)
         if form_match:
             workflow_id = form_match.group(1)
@@ -596,6 +654,63 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/folder-inbox/choose-directory":
+            self._choose_folder_inbox_directory()
+            return
+        if path == "/api/folder-inbox/config":
+            try:
+                request = self._body()
+                if not isinstance(request, dict):
+                    raise ValueError("收件箱设置必须是 JSON 对象。")
+                self._json({"config": self.folder_inbox.configure(request)})
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+            except (FileNotFoundError, KeyError) as error:
+                self._error(str(error) or "未找到所选工作流。", 404)
+            return
+        if path == "/api/folder-inbox/start":
+            try:
+                request = self._body()
+                if not isinstance(request, dict):
+                    raise ValueError("开启收件箱的请求必须是 JSON 对象。")
+                process_existing = request.get("process_existing", False)
+                if not isinstance(process_existing, bool):
+                    raise ValueError("处理已有文件选项必须是布尔值。")
+                self._json(self.folder_inbox.start(process_existing=process_existing))
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+            except (FileNotFoundError, KeyError) as error:
+                self._error(str(error) or "请先保存有效的收件箱设置。", 409)
+            return
+        if path == "/api/folder-inbox/stop":
+            self._json(self.folder_inbox.stop())
+            return
+        if path == "/api/folder-inbox/process-existing":
+            try:
+                self._json({"records": self.folder_inbox.process_existing()})
+            except (ValueError, TypeError) as error:
+                self._error(str(error), 409)
+            return
+        record_action_match = re.fullmatch(
+            r"/api/folder-inbox/records/([A-Za-z0-9_-]+)/(retry|reprocess)", path
+        )
+        if record_action_match:
+            record_id, action = record_action_match.groups()
+            try:
+                request = self._body()
+                if request not in ({}, None):
+                    raise ValueError("此操作不接受额外参数。")
+                record = (
+                    self.folder_inbox.retry(record_id)
+                    if action == "retry"
+                    else self.folder_inbox.reprocess(record_id)
+                )
+                self._json({"record": record})
+            except KeyError:
+                self._error("未找到此收件箱记录。", 404)
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 409)
+            return
         delivery_match = re.fullmatch(
             r"/api/runs/([a-f0-9]{16})/delivery-bundle", path
         )
@@ -1259,6 +1374,8 @@ def serve(
     if host not in {"127.0.0.1", "localhost", "::1"}:
         raise ValueError("the folder-task web app can only bind to a loopback address")
     manager = FolderTaskManager(data_dir, policy=policy)
+    folder_inbox = FolderInboxService(manager.root)
+    folder_inbox.resume()
     handler = type(
         "ConfiguredFolderTaskHandler",
         (FolderTaskHandler,),
@@ -1266,13 +1383,16 @@ def serve(
             "manager": manager,
             "batch_jobs": BatchJobService(manager.root),
             "table_runs": TableRunService(manager.root),
+            "folder_inbox": folder_inbox,
         },
     )
-    server = ThreadingHTTPServer((host, port), handler)
-    print(f"文件任务和定时工作流已启动：http://{host}:{server.server_port}/{landing_path}")
     try:
+        server = ThreadingHTTPServer((host, port), handler)
+        print(f"文件任务和定时工作流已启动：http://{host}:{server.server_port}/{landing_path}")
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
-        server.server_close()
+        if "server" in locals():
+            server.server_close()
+        folder_inbox.close()
