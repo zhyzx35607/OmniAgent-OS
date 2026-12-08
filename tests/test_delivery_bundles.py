@@ -1,0 +1,42 @@
+from __future__ import annotations
+
+import io
+import zipfile
+
+from omniagent.delivery_bundles import create_delivery_bundle, list_delivery_artifacts
+from omniagent.file_tasks.local_csv import GeneratedFile
+from omniagent.folder_tasks.manager import FolderTaskManager
+
+
+def test_bundle_contains_only_selected_registered_files_with_chinese_docs(tmp_path):
+    manager = FolderTaskManager(tmp_path / "runs")
+    run_id = "a" * 16
+    (manager.root / "runs" / run_id / "artifacts").mkdir(parents=True)
+    manager._runs[run_id] = {
+        "run_id": run_id,
+        "status": "completed",
+        "execution": "local",
+        "documents": [],
+        "artifacts": [],
+    }
+    manager._store_file_artifacts(run_id, [
+        GeneratedFile("报告/总结.md", "text/markdown", "可交付的结论".encode()),
+        GeneratedFile("图片/流程.png", "image/png", b"PNG bytes"),
+    ])
+    # An unregistered blob must not be discovered or copied into the bundle.
+    (manager.root / "runs" / run_id / "artifacts" / "unregistered.txt").write_text("secret")
+
+    listed = list_delivery_artifacts(manager, run_id)
+    report = next(item for item in listed if item["path"] == "报告/总结.md")
+    packet = create_delivery_bundle(
+        manager, run_id, [report["artifact_id"]], package_name="周会材料",
+        note="请同事先阅读结论，再讨论后续安排。",
+    )
+
+    with zipfile.ZipFile(io.BytesIO(packet)) as archive:
+        assert set(archive.namelist()) == {"交付说明.md", "文件清单.md", "报告/总结.md"}
+        assert archive.read("报告/总结.md").decode() == "可交付的结论"
+        assert "周会材料" in archive.read("交付说明.md").decode()
+        assert "请同事先阅读结论" in archive.read("交付说明.md").decode()
+        assert "报告/总结.md" in archive.read("文件清单.md").decode()
+

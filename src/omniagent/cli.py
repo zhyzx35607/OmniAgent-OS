@@ -207,6 +207,57 @@ def _task_app_command(args: argparse.Namespace) -> None:
                 sys.stdout.buffer.write(b"\n")
 
 
+def _delivery_command(args: argparse.Namespace) -> int:
+    from .delivery_bundles import create_delivery_bundle, list_delivery_artifacts
+    from .folder_tasks.manager import FolderTaskManager
+
+    manager = FolderTaskManager(args.data_dir)
+    try:
+        if args.delivery_action == "list":
+            rows = list_delivery_artifacts(manager, args.run_id)
+            print(json.dumps(rows, ensure_ascii=False, indent=2))
+            return 0
+
+        note = args.note or ""
+        if args.note_file:
+            try:
+                note = Path(args.note_file).expanduser().read_text(encoding="utf-8")
+            except (OSError, UnicodeError) as error:
+                raise SystemExit(f"无法读取交付说明文件：{error}") from error
+        selected = {
+            item["artifact_id"]: item
+            for item in list_delivery_artifacts(manager, args.run_id)
+        }
+        unknown = [identity for identity in args.artifact_id if identity not in selected]
+        if unknown:
+            raise SystemExit(f"本次运行没有这些可交付成果：{', '.join(unknown)}")
+        content = create_delivery_bundle(
+            manager,
+            args.run_id,
+            args.artifact_id,
+            package_name=args.package_name,
+            note=note,
+        )
+        output = Path(args.output).expanduser()
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(content)
+    except (KeyError, OSError, ValueError) as error:
+        raise SystemExit(str(error)) from error
+    print(
+        json.dumps(
+            {
+                "运行编号": args.run_id,
+                "交付包": str(output),
+                "包名": args.package_name,
+                "所选成果": [selected[identity]["path"] for identity in args.artifact_id],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="omniagent", description="OmniAgent OS 命令行工具。")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -220,6 +271,24 @@ def main() -> None:
     folder_tasks.add_argument("args", nargs=argparse.REMAINDER)
     file_tasks = sub.add_parser("file-tasks", help="启动带本地附件的代理任务")
     file_tasks.add_argument("args", nargs=argparse.REMAINDER)
+    delivery = sub.add_parser("delivery", help="选择本次运行的成果并制作交付包")
+    delivery_actions = delivery.add_subparsers(dest="delivery_action", required=True)
+    delivery_list = delivery_actions.add_parser("list", help="列出本次运行已登记的成果")
+    delivery_list.add_argument("run_id", help="运行编号")
+    delivery_list.add_argument("--data-dir", default=".folder_tasks", help="文件任务工作区目录")
+    delivery_export = delivery_actions.add_parser("export", help="导出所选成果为 ZIP 交付包")
+    delivery_export.add_argument("run_id", help="运行编号")
+    delivery_export.add_argument("output", help="ZIP 文件保存路径")
+    delivery_export.add_argument(
+        "--artifact-id", action="append", required=True, help="要交付的成果编号，可重复指定"
+    )
+    delivery_export.add_argument(
+        "--package-name", default="任务成果包", help="包内说明所用的交付包名称"
+    )
+    delivery_note = delivery_export.add_mutually_exclusive_group()
+    delivery_note.add_argument("--note", help="填写简体中文交付说明")
+    delivery_note.add_argument("--note-file", help="从 UTF-8 文本文件读取交付说明")
+    delivery_export.add_argument("--data-dir", default=".folder_tasks", help="文件任务工作区目录")
     batch = sub.add_parser("batch", help="预览 CSV、映射工作流输入并批量启动任务")
     batch.add_argument("args", nargs=argparse.REMAINDER, help="批次子命令及其参数")
     compare = sub.add_parser("compare", help="compare two completed saved runs")
@@ -529,6 +598,8 @@ def main() -> None:
         from .folder_tasks.cli import main as folder_tasks_main
 
         raise SystemExit(folder_tasks_main(args.args))
+    elif args.command == "delivery":
+        raise SystemExit(_delivery_command(args))
     elif args.command == "batch":
         from .batch_jobs.cli import main as batch_jobs_main
 

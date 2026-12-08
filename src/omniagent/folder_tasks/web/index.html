@@ -136,10 +136,6 @@
               <span id="progress-label" class="progress-label">0 / 0</span>
             </div>
           </div>
-          <a id="bundle-link" class="bundle-button" href="#" hidden>
-            <span class="zip-icon" aria-hidden="true">ZIP</span>
-            下载成果包
-          </a>
           <button id="compare-current" class="text-button primary" type="button" hidden>Compare with another run</button>
         </div>
 
@@ -184,6 +180,32 @@
           </div>
           <div id="generated-artifact-list" class="artifact-gallery-list"></div>
           <p id="artifact-empty" class="file-run-empty">本次运行暂无已登记且存在的产物。</p>
+          <form id="delivery-form" class="delivery-form" hidden>
+            <div class="delivery-heading">
+              <div>
+                <h3>整理交付包</h3>
+                <p id="delivery-selection-count" class="field-hint">请选择要交付的成果；只会打包勾选的文件。</p>
+              </div>
+              <div class="delivery-select-actions">
+                <button id="delivery-select-all" class="text-button" type="button">全选成果</button>
+                <button id="delivery-clear-selection" class="text-button" type="button">清空选择</button>
+              </div>
+            </div>
+            <div class="delivery-fields">
+              <label class="field-label" for="delivery-package-name">压缩包名称
+                <input id="delivery-package-name" name="package_name" type="text" maxlength="120" value="运行成果交付包" required />
+              </label>
+              <label class="field-label" for="delivery-note">交付说明
+                <textarea id="delivery-note" name="note" rows="3" maxlength="4000" required>这份交付包整理了本次运行选中的成果，供团队查看和继续使用。</textarea>
+              </label>
+            </div>
+            <div class="delivery-submit-row">
+              <p id="delivery-message" class="message" role="status" aria-live="polite" hidden></p>
+              <button id="delivery-submit" class="primary-button" type="submit" disabled>
+                <span>下载 ZIP 交付包</span><span class="button-arrow" aria-hidden="true">↗</span>
+              </button>
+            </div>
+          </form>
         </section>
 
         <div class="results-layout">
