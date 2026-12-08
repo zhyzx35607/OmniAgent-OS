@@ -48,7 +48,7 @@ if (comparisonSection) {
     );
     const status = comparison.preferred_run_id
       ? `Preferred ${comparison.preferred_run_id}`
-      : comparison.notes ? "Notes saved" : "Open comparison";
+      : comparison.notes ? "已补充说明" : "打开对比";
     const open = node("button", status, "text-button");
     open.type = "button";
     open.addEventListener("click", () => showComparison(comparison.id));
@@ -176,13 +176,14 @@ if (comparisonSection) {
         .catch((error) => message(`Could not save preference. ${error.message}`, true));
     });
     preference.append(selector);
-    const notesLabel = node("label", "Your notes");
+    const notesLabel = node("label", "对比说明");
     const notes = node("textarea", undefined, "comparison-notes");
     notes.rows = 3;
     notes.value = comparison.notes || "";
     notes.addEventListener("blur", () => {
       savePreference(comparison.id, "notes", notes.value)
-        .then(() => message("Notes saved.")).catch((error) => message(`Could not save notes. ${error.message}`, true));
+        .then(() => message("说明已保存。"))
+        .catch((error) => message(`无法保存说明。${error.message}`, true));
     });
     preference.append(notesLabel, notes);
     comparisonView.append(preference);

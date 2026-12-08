@@ -19,3 +19,7 @@ python3 -m omniagent.cli delivery export RUN_ID .smoke/delivery.zip \
 ```
 
 导出的 ZIP 含中文 `交付说明.md` 和 `文件清单.md`，清单只列用户选择的成果；成果文件的路径都是相对路径。
+
+## 浏览器下载核验（2026-12-08）
+
+使用 Chromium 打开两组运行详情页，验证成果预览、全选与清空、指定成果选择、包名和交付说明编辑，以及浏览器实际下载 ZIP。文本运行 `7a81b0e713d648eb` 下载为 `网页项目进展交付包.zip`，仅含 `results/报告/项目进展.md.result.md` 与两份中文说明；图片运行 `0bdb369f64b24c93` 下载为 `网页汇总图表交付包.zip`，仅含 `chart.svg` 与两份中文说明。两份 ZIP 均通过完整性检查，成果字节与 HTTP、CLI 导出一致，包内中文说明包含网页编辑后的包名和说明。真实浏览器验证记录及截图保存在忽略目录 `.smoke/delivery-bundles/` 中。
