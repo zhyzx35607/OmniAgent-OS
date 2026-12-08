@@ -326,6 +326,8 @@ def submit_recipe(
     offline: bool = False,
     provider: str | None = None,
     run_id: str | None = None,
+    schedule_id: str | None = None,
+    schedule_values: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Render user inputs and submit a fresh task through the shared execution path."""
     return submit_request(
@@ -339,6 +341,8 @@ def submit_recipe(
         approved=approved,
         offline=offline,
         run_id=run_id,
+        schedule_id=schedule_id,
+        schedule_values=schedule_values,
     )
 
 

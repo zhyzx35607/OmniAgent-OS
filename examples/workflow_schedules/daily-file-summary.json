@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "id": "daily-file-summary",
+  "name": "每日文件汇总",
+  "description": "将保存的 UTF-8 文本整理成每日摘要，无需模型服务密钥。",
+  "instruction_template": "请把以下资料整理为一份简洁的每日汇总，保留重要事实和待办事项。\n\n待整理文本：\n{{document}}",
+  "fields": [
+    {
+      "name": "document",
+      "label": "每日文件内容",
+      "default": "",
+      "required": true,
+      "kind": "attachment"
+    }
+  ]
+}

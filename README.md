@@ -123,6 +123,24 @@ omniagent task-app open APP_ID --run-id RUN_ID --artifacts artifacts
 
 示例中的 `RUN_ID` 和 `APP_ID` 分别替换为上一步输出的运行编号和表单编号。可复用表单运行需要显式传入 `--approve`。在任务工作区中选择一次成功运行，也可保存其任务说明为可复用配方。任务表单和配方只保存可移植定义，不包含凭据或会话历史。运行详情中的交付列表来自已登记且实际存在的成果文件，执行日志不作为交付成果展示。单文件下载保留成果的相对路径名称，ZIP 中包含成果文件、中文说明、相对路径目录和已有运行摘要。
 
+### 定时工作流
+
+已保存的任务模板可以保存输入并按一次、每天或每周自动运行。启动文件任务工作区后，打开 <http://127.0.0.1:8765/workflow-schedules>，选择工作流并填写内容、运行时间和 IANA 时区。计划列表会显示接下来三次运行时间、启停状态、错过的运行以及历次成果下载链接。服务重启时会保留未来计划，已错过的计划会注明并跳过。
+
+仓库提供无需模型密钥的“每日文件汇总”示例。先导入工作流，再创建一个每日计划：
+
+```sh
+python3 -m omniagent.cli recipe import examples/workflow_schedules/daily-file-summary.json \
+  --store .folder_tasks/task-recipes
+omniagent workflow-schedules create daily-file-summary \
+  --frequency daily \
+  --at "$(python3 -c 'from datetime import datetime, timedelta; from zoneinfo import ZoneInfo; print((datetime.now(ZoneInfo("Asia/Shanghai")) + timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M"))')" \
+  --file document=examples/workflow_schedules/daily-notes.txt \
+  --provider local-text --data-dir .folder_tasks
+```
+
+将 `--at` 替换为所选时区中的未来日期和时间。`local-text` 会在本机整理文本，不需要模型服务凭据。可通过 `omniagent workflow-schedules list` 查看三次计划，通过 `show` 查看单项记录，并使用 `update`、`pause`、`resume` 和 `delete` 修改计划。定时运行会生成普通任务运行记录和产物，可沿用工作区中的已有成果查看和下载入口。
+
 ## Python 示例
 
 ```python
