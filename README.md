@@ -102,6 +102,8 @@ omniagent table-runs web --data-dir .table-runs
 python3 scripts/smoke_table_runs.py
 ```
 
+本地实跑记录见 [`examples/table_runs/实跑记录.md`](examples/table_runs/实跑记录.md)。
+
 ## 命令行
 
 ```sh
