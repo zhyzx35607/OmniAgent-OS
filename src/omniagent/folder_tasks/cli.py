@@ -153,9 +153,16 @@ def main(argv: list[str] | None = None) -> int:
     download.add_argument("artifact_id", help="产物编号，可从 list 输出中获取")
     download.add_argument("output", type=Path, help="产物保存路径")
     download.add_argument("--data-dir", default=".folder_tasks", help="运行数据目录")
-    export = artifact_actions.add_parser("export", help="导出包含目录和运行摘要的成果包")
+    export = artifact_actions.add_parser("export", help="导出所选成果和中文说明为 ZIP 交付包")
     export.add_argument("run_id", help="运行编号")
     export.add_argument("output", type=Path, help="成果 ZIP 保存路径")
+    export.add_argument(
+        "--artifact-id", action="append", required=True, help="要交付的成果编号，可重复指定"
+    )
+    export.add_argument("--package-name", default="任务成果包", help="交付包名称")
+    export_note = export.add_mutually_exclusive_group()
+    export_note.add_argument("--note", help="填写简体中文交付说明")
+    export_note.add_argument("--note-file", help="从 UTF-8 文本文件读取交付说明")
     export.add_argument("--data-dir", default=".folder_tasks", help="运行数据目录")
     args = parser.parse_args(argv)
     if args.command == "run":
@@ -204,7 +211,21 @@ def main(argv: list[str] | None = None) -> int:
                 output.write_bytes(content)
                 print(f"已下载产物 {filename}：{output}")
                 return 0
-            output = viewer.export_run(args.run_id, args.output)
+            from ..delivery_bundles import create_delivery_bundle
+
+            note = args.note or ""
+            if args.note_file:
+                note = Path(args.note_file).expanduser().read_text(encoding="utf-8")
+            content = create_delivery_bundle(
+                viewer.manager,
+                args.run_id,
+                args.artifact_id,
+                package_name=args.package_name,
+                note=note,
+            )
+            output = args.output.expanduser()
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_bytes(content)
         except (KeyError, OSError, ValueError) as error:
             raise SystemExit(str(error)) from error
         print(f"成果包已导出：{output}")

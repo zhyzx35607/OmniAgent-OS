@@ -25,7 +25,6 @@ const runSummary = document.querySelector("#run-summary");
 const executionBadge = document.querySelector("#execution-badge");
 const runProgress = document.querySelector("#run-progress");
 const progressLabel = document.querySelector("#progress-label");
-const bundleLink = document.querySelector("#bundle-link");
 const fileRunPanel = document.querySelector("#file-run-panel");
 const fileTaskStatus = document.querySelector("#file-task-status");
 const fileTaskStatusLabel = document.querySelector("#file-task-status-label");
@@ -38,6 +37,14 @@ const artifactFilter = document.querySelector("#artifact-filter");
 const artifactCount = document.querySelector("#artifact-count");
 const artifactList = document.querySelector("#generated-artifact-list");
 const artifactEmpty = document.querySelector("#artifact-empty");
+const deliveryForm = document.querySelector("#delivery-form");
+const deliverySelectionCount = document.querySelector("#delivery-selection-count");
+const deliverySelectAll = document.querySelector("#delivery-select-all");
+const deliveryClearSelection = document.querySelector("#delivery-clear-selection");
+const deliveryPackageName = document.querySelector("#delivery-package-name");
+const deliveryNote = document.querySelector("#delivery-note");
+const deliveryMessage = document.querySelector("#delivery-message");
+const deliverySubmit = document.querySelector("#delivery-submit");
 const inputFileCount = document.querySelector("#input-file-count");
 const inputFileList = document.querySelector("#input-file-list");
 const sourceList = document.querySelector("#source-list");
@@ -78,6 +85,7 @@ const state = {
   executionManuallyChosen: false,
   run: null,
   selectedDocumentId: null,
+  selectedArtifactIds: new Set(),
   submitting: false,
   retrying: new Set(),
   previewCache: new Map(),
@@ -170,10 +178,6 @@ function safeDocumentId(document) {
 function resultUrl(document) {
   if (document.result_url) return document.result_url;
   return `/api/runs/${encodeURIComponent(state.run.run_id)}/documents/${safeDocumentId(document)}/result`;
-}
-
-function bundleUrl() {
-  return `/api/runs/${encodeURIComponent(state.run.run_id)}/artifacts.zip`;
 }
 
 function isFileRun(run = state.run) {
@@ -366,8 +370,6 @@ function renderRun() {
     runSummary.textContent = `${total} 份文档均已完成，可打开源文档查看或下载结果。`;
   }
 
-  bundleLink.href = bundleUrl();
-  bundleLink.hidden = active || state.run.artifacts.length === 0;
   executionBadge.hidden = !fileRun;
   executionBadge.textContent = state.run.execution === "local"
     ? "本地执行 · 不调用模型"
@@ -517,6 +519,10 @@ async function loadInputPreview(input, key) {
 
 function renderArtifacts() {
   const artifacts = state.run?.artifacts || [];
+  const registeredIds = new Set(artifacts.map((artifact) => String(artifact.artifact_id ?? artifact.id)));
+  state.selectedArtifactIds = new Set(
+    [...state.selectedArtifactIds].filter((artifactId) => registeredIds.has(artifactId)),
+  );
   const selectedKind = artifactFilter.value;
   const visible = artifacts.filter((artifact) => selectedKind === "all" || artifact.kind === selectedKind);
   artifactCount.textContent = String(artifacts.length);
@@ -536,9 +542,22 @@ function renderArtifacts() {
     const name = document.createElement("strong");
     name.textContent = nameText;
     name.title = nameText;
+    const selection = document.createElement("label");
+    selection.className = "artifact-select";
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.disabled = isRunActive();
+    checkbox.checked = state.selectedArtifactIds.has(artifactId);
+    checkbox.setAttribute("aria-label", `选择交付成果：${nameText}`);
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) state.selectedArtifactIds.add(artifactId);
+      else state.selectedArtifactIds.delete(artifactId);
+      updateDeliveryControls();
+    });
+    selection.append(checkbox, name);
     const metadata = document.createElement("span");
     metadata.textContent = `${artifactKindLabel(artifact.kind)} · ${formatBytes(Number(artifact.size || 0))}`;
-    heading.append(name, metadata);
+    heading.append(selection, metadata);
 
     const actions = document.createElement("div");
     actions.className = "artifact-actions";
@@ -553,7 +572,102 @@ function renderArtifacts() {
     card.append(heading, actions, preview);
     artifactList.append(card);
   }
+  deliveryForm.hidden = artifacts.length === 0;
+  updateDeliveryControls();
 }
+
+function updateDeliveryControls() {
+  const artifacts = state.run?.artifacts || [];
+  const selectedCount = [...state.selectedArtifactIds].filter((artifactId) =>
+    artifacts.some((artifact) => String(artifact.artifact_id ?? artifact.id) === artifactId)).length;
+  const busy = isRunActive();
+  deliverySelectionCount.textContent = selectedCount
+    ? `已选择 ${selectedCount} 项成果；ZIP 只包含这些勾选文件。`
+    : "请选择要交付的成果；ZIP 只包含勾选的文件。";
+  deliverySubmit.disabled = busy || selectedCount === 0;
+  deliverySubmit.querySelector("span:first-child").textContent = busy
+    ? "运行完成后可下载"
+    : "下载 ZIP 交付包";
+  deliverySelectAll.disabled = busy || artifacts.length === 0;
+  deliveryClearSelection.disabled = selectedCount === 0;
+}
+
+function setDeliveryMessage(message, kind = "error") {
+  deliveryMessage.textContent = message;
+  deliveryMessage.classList.toggle("success", kind === "success");
+  deliveryMessage.hidden = !message;
+}
+
+function downloadFilename(response) {
+  const disposition = response.headers.get("content-disposition") || "";
+  const encoded = disposition.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded);
+    } catch {
+      return encoded;
+    }
+  }
+  return deliveryPackageName.value.trim() || "运行成果交付包";
+}
+
+async function exportDeliveryBundle(event) {
+  event.preventDefault();
+  if (deliverySubmit.disabled || !state.run) return;
+  setDeliveryMessage("");
+  deliverySubmit.disabled = true;
+  deliverySubmit.querySelector("span:first-child").textContent = "正在生成 ZIP…";
+  try {
+    const response = await fetch(
+      `/api/runs/${encodeURIComponent(state.run.run_id)}/delivery-bundle`,
+      {
+        method: "POST",
+        headers: { Accept: "application/zip", "Content-Type": "application/json" },
+        body: JSON.stringify({
+          artifact_ids: [...state.selectedArtifactIds],
+          package_name: deliveryPackageName.value.trim(),
+          note: deliveryNote.value.trim(),
+        }),
+      },
+    );
+    if (!response.ok) {
+      const detail = await response.text();
+      let message = detail.trim();
+      try {
+        message = JSON.parse(detail).error || message;
+      } catch {
+        // 服务端也可能直接返回文本错误。
+      }
+      throw new Error(message || `导出失败（${response.status}）`);
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = downloadFilename(response);
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setDeliveryMessage(`已下载 ${link.download}，包含 ${state.selectedArtifactIds.size} 项成果。`, "success");
+  } catch (error) {
+    setDeliveryMessage(`无法生成交付包：${error.message}`);
+  } finally {
+    updateDeliveryControls();
+  }
+}
+
+deliverySelectAll.addEventListener("click", () => {
+  state.selectedArtifactIds = new Set(
+    (state.run?.artifacts || []).map((artifact) => String(artifact.artifact_id ?? artifact.id)),
+  );
+  renderArtifacts();
+});
+
+deliveryClearSelection.addEventListener("click", () => {
+  state.selectedArtifactIds.clear();
+  renderArtifacts();
+});
+
+deliveryForm.addEventListener("submit", exportDeliveryBundle);
 
 function artifactKindLabel(kind) {
   return ({ markdown: "Markdown", image: "图片", csv: "CSV 表格", other: "其他文件" })[kind] || "其他文件";
@@ -573,7 +687,7 @@ function createArtifactPreview(artifact, artifactId, name) {
     preview.append(image);
     return preview;
   }
-  if (artifact.kind !== "markdown" && artifact.kind !== "csv") {
+  if (artifact.kind !== "markdown" && artifact.kind !== "csv" && !artifactSupportsTextPreview(artifact)) {
     preview.textContent = "此文件类型暂不支持在线预览。";
     return preview;
   }
@@ -596,6 +710,13 @@ function createArtifactPreview(artifact, artifactId, name) {
     preview.classList.add("preview-placeholder");
   }
   return preview;
+}
+
+function artifactSupportsTextPreview(artifact) {
+  const mediaType = String(artifact.media_type || "").split(";", 1)[0].toLowerCase();
+  return mediaType.startsWith("text/")
+    || [".txt", ".text", ".json", ".xml", ".yaml", ".yml", ".log", ".py", ".js", ".css"]
+      .some((extension) => String(artifact.path || artifact.name || "").toLowerCase().endsWith(extension));
 }
 
 function renderCsvPreview(container, content) {
@@ -1092,6 +1213,8 @@ async function startRun() {
           documents: state.files.map(({ path, content }) => ({ path, content })),
         }),
       });
+    state.selectedArtifactIds.clear();
+    setDeliveryMessage("");
     state.run = normalizeRun(payload);
     if (!state.run.run_id) throw new Error("服务端未返回运行编号。");
     if (!state.run.documents.length && !isFileRun(state.run)) {
@@ -1814,6 +1937,8 @@ async function openRun(runId, documentId = null) {
   try {
     const updated = normalizeRun(await apiRequest(`/api/runs/${encodeURIComponent(selectedRunId)}`));
     if (!updated.run_id) throw new Error("未找到此运行。");
+    state.selectedArtifactIds.clear();
+    setDeliveryMessage("");
     state.run = updated;
     openRunId.value = updated.run_id;
     state.selectedDocumentId = documentId || updated.documents[0]?.id || null;

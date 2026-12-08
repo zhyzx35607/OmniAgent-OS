@@ -12,6 +12,7 @@ from urllib.parse import quote, urlsplit
 from ..artifact_store import ArtifactStoreError
 from ..artifact_viewer import ArtifactViewer
 from ..batch_jobs import BatchJobService
+from ..delivery_bundles import bundle_filename, create_delivery_bundle
 from ..policy import Policy
 from ..result_compare.core import ComparisonStore
 from ..result_compare.report import render_html

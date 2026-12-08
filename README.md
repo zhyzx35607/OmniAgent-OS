@@ -113,11 +113,17 @@ omniagent folder-tasks web --data-dir .folder_tasks
 omniagent folder-tasks questions --data-dir .folder_tasks
 omniagent folder-tasks answer QUESTION_ID "中文" --data-dir .folder_tasks
 
-# 查看某次文件任务的成果并导出成果包
+# 查看某次文件任务登记的成果
 omniagent folder-tasks artifacts list RUN_ID --data-dir .folder_tasks
 omniagent folder-tasks artifacts preview RUN_ID ARTIFACT_ID --data-dir .folder_tasks
 omniagent folder-tasks artifacts download RUN_ID ARTIFACT_ID summary.md --data-dir .folder_tasks
-omniagent folder-tasks artifacts export RUN_ID results.zip --data-dir .folder_tasks
+
+# 只选择要交付的文件，填写包名和中文说明后导出 ZIP
+omniagent delivery list RUN_ID --data-dir .folder_tasks
+omniagent delivery export RUN_ID ./项目交付.zip \
+  --artifact-id ARTIFACT_ID --artifact-id ANOTHER_ARTIFACT_ID \
+  --package-name "项目阶段成果" --note "请查收本阶段报告和图表。" \
+  --data-dir .folder_tasks
 
 # 检索追踪、运行评测和运行分布式执行示例
 omniagent trace --store trace.sqlite
@@ -126,6 +132,30 @@ omniagent distributed demo --store distributed.sqlite
 ```
 
 运行默认使用环境变量配置的模型服务商。OpenAI 默认需要设置 `OPENAI_API_KEY`，也可通过 `OMNIAGENT_PROVIDER`、`OMNIAGENT_MODEL` 和对应服务商凭据选择其他支持的服务商。兼容 OpenAI 的自定义服务地址可使用 `OPENAI_BASE_URL`。将 `--offline` 传给支持该选项的命令，可显式使用确定性的本地模拟服务。
+
+## 选择成果并下载交付包
+
+完成一次本地文件任务或代理运行后，运行详情只展示这次运行登记并且实际存在的产出。打开任务工作区中的运行详情，预览文本或图片，勾选准备交付的报告、代码或图片，修改交付包名称并编辑中文说明，然后选择“下载交付包”。ZIP 仅包含勾选的成果、`交付说明.md` 和 `文件清单.md`；成果按运行登记的相对路径保留目录结构，不会收集整个工作区。
+
+可以不配置模型密钥，用仓库自带的本地 CSV 工作流生成文本、图片和表格，完整验证网页与 CLI 的选择结果：
+
+```sh
+python3 scripts/smoke_artifact_packet.py
+```
+
+该示例通过文件任务运行入口提交 CSV，等待任务生成 `summary.md`、`chart.svg` 和 `combined.csv`；网页导出会取消其中一个文件，CLI 则从同一运行导出指定成果。脚本解压两份 ZIP 并核对所选内容、中文说明和目录结构。
+
+对已有运行，可先查看成果编号，再显式重复指定要交付的编号。也可以从 UTF-8 文件读取较长说明：
+
+```sh
+omniagent delivery list RUN_ID --data-dir .folder_tasks
+omniagent delivery export RUN_ID ./项目交付.zip \
+  --artifact-id ARTIFACT_ID --artifact-id ANOTHER_ARTIFACT_ID \
+  --package-name "项目阶段成果" --note-file ./交付说明.txt \
+  --data-dir .folder_tasks
+```
+
+网页和 CLI 都使用同一已登记成果清单与 ZIP 打包逻辑；未指定的成果不会进入交付包。
 
 ## 可复用任务与成果
 
@@ -141,7 +171,25 @@ omniagent task-app history APP_ID
 omniagent task-app open APP_ID --run-id RUN_ID --artifacts artifacts
 ```
 
-示例中的 `RUN_ID` 和 `APP_ID` 分别替换为上一步输出的运行编号和表单编号。可复用表单运行需要显式传入 `--approve`。在任务工作区中选择一次成功运行，也可保存其任务说明为可复用配方。任务表单和配方只保存可移植定义，不包含凭据或会话历史。运行详情中的交付列表来自已登记且实际存在的成果文件，执行日志不作为交付成果展示。单文件下载保留成果的相对路径名称，ZIP 中包含成果文件、中文说明、相对路径目录和已有运行摘要。
+示例中的 `RUN_ID` 和 `APP_ID` 分别替换为上一步输出的运行编号和表单编号。可复用表单运行需要显式传入 `--approve`。在任务工作区中选择一次成功运行，也可保存其任务说明为可复用配方。任务表单和配方只保存可移植定义，不包含凭据或会话历史。运行详情中的成果列表来自已登记且实际存在的文件，执行日志不会作为交付成果展示。单文件下载保留成果的相对路径名称；按需交付 ZIP 只包含用户勾选的成果和中文说明文件。
+
+### 定时工作流
+
+已保存的任务模板可以保存输入并按一次、每天或每周自动运行。启动文件任务工作区后，打开 <http://127.0.0.1:8765/workflow-schedules>，选择工作流并填写内容、运行时间和 IANA 时区。计划列表会显示接下来三次运行时间、启停状态、错过的运行以及历次成果下载链接。服务重启时会保留未来计划，已错过的计划会注明并跳过。
+
+仓库提供无需模型密钥的“每日文件汇总”示例。先导入工作流，再创建一个每日计划：
+
+```sh
+python3 -m omniagent.cli recipe import examples/workflow_schedules/daily-file-summary.json \
+  --store .folder_tasks/task-recipes
+omniagent workflow-schedules create daily-file-summary \
+  --frequency daily \
+  --at "$(python3 -c 'from datetime import datetime, timedelta; from zoneinfo import ZoneInfo; print((datetime.now(ZoneInfo("Asia/Shanghai")) + timedelta(minutes=2)).strftime("%Y-%m-%dT%H:%M"))')" \
+  --file document=examples/workflow_schedules/daily-notes.txt \
+  --provider local-text --data-dir .folder_tasks
+```
+
+将 `--at` 替换为所选时区中的未来日期和时间。`local-text` 会在本机整理文本，不需要模型服务凭据。可通过 `omniagent workflow-schedules list` 查看三次计划，通过 `show` 查看单项记录，并使用 `update`、`pause`、`resume` 和 `delete` 修改计划。定时运行会生成普通任务运行记录和产物，可沿用工作区中的已有成果查看和下载入口。
 
 ### 定时工作流
 

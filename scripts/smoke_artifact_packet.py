@@ -15,6 +15,7 @@ import zipfile
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from urllib.error import URLError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -129,6 +130,9 @@ def main() -> int:
             app_source = assets.decode("utf-8")
             assert "restoreRunFromQuery" in app_source
             assert "URLSearchParams(window.location.search)" in app_source
+            assert 'id="delivery-form"' in page.decode("utf-8")
+            assert "/delivery-bundle" in app_source
+            assert "checkbox" in app_source
             detail_rows = detail.get("artifacts", [])
             expected_paths = {"summary.md", "chart.svg", "combined.csv"}
             assert {item["path"] for item in detail_rows} == expected_paths
@@ -148,14 +152,29 @@ def main() -> int:
             assert "金额" in image and "<svg" in image
             assert "一月.csv" in table and "二月.csv" in table
 
+            selected = [item for item in detail_rows if item["path"] != "combined.csv"]
+            selected_ids = [item["artifact_id"] for item in selected]
+            note = "请转发给项目同事，图片用于会上展示。"
+            export_request = {
+                "artifact_ids": selected_ids,
+                "package_name": "同事交付包",
+                "note": note,
+            }
             page_packet, packet_headers = _request(
-                f"{base_url}/api/runs/{run_id}/artifacts.zip"
+                f"{base_url}/api/runs/{run_id}/delivery-bundle", export_request
             )
             assert packet_headers.get("Content-Type") == "application/zip"
+            assert quote("同事交付包.zip", safe="") in packet_headers.get(
+                "Content-Disposition", ""
+            )
             with zipfile.ZipFile(io.BytesIO(page_packet)) as packet:
                 names = set(packet.namelist())
-                assert "README_成果说明.md" in names
-                for path, content in downloaded.items():
+                assert names == {"交付说明.md", "文件清单.md", *(item["path"] for item in selected)}
+                assert "combined.csv" not in names
+                assert note in packet.read("交付说明.md").decode("utf-8")
+                assert "combined.csv" not in packet.read("文件清单.md").decode("utf-8")
+                for path in (item["path"] for item in selected):
+                    content = downloaded[path]
                     assert path in names
                     assert packet.read(path) == content
 
@@ -177,6 +196,15 @@ def main() -> int:
                     "export",
                     run_id,
                     str(packet_path),
+                    *[
+                        argument
+                        for identity in selected_ids
+                        for argument in ("--artifact-id", identity)
+                    ],
+                    "--package-name",
+                    "同事交付包",
+                    "--note",
+                    note,
                     "--data-dir",
                     str(data_dir),
                 ],
@@ -184,14 +212,19 @@ def main() -> int:
             )
             with zipfile.ZipFile(packet_path) as packet:
                 names = set(packet.namelist())
-                assert "README_成果说明.md" in names
-                for path, content in downloaded.items():
+                assert names == {"交付说明.md", "文件清单.md", *(item["path"] for item in selected)}
+                assert "combined.csv" not in names
+                for path in (item["path"] for item in selected):
+                    content = downloaded[path]
                     assert path in names
                     assert packet.read(path) == content
-                readme = packet.read("README_成果说明.md").decode("utf-8")
-                assert run_id in readme and all(path in readme for path in expected_paths)
+                delivery_note = packet.read("交付说明.md").decode("utf-8")
+                file_list = packet.read("文件清单.md").decode("utf-8")
+                assert "同事交付包" in delivery_note and note in delivery_note
+                assert all(item["path"] in file_list for item in selected)
+                assert "combined.csv" not in file_list
 
-            print(f"通过：运行 {run_id} 的 Markdown、图片、CSV 详情及 ZIP 内容一致。")
+            print(f"通过：运行 {run_id} 的成果选择、网页与 CLI 中文交付包内容一致。")
             return 0
         finally:
             server.shutdown()

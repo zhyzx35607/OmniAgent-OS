@@ -385,7 +385,7 @@ textarea:focus { border-color: #7391ec; box-shadow: 0 0 0 3px rgb(49 95 232 / 10
 .composer-footer { margin-top: 19px; padding-top: 15px; border-top: 1px solid #edf0f4; }
 .run-note { margin: 0; color: #77869a; font-size: 11px; }
 .note-icon { margin-right: 5px; color: #5f7fe1; font-size: 14px; font-weight: 700; }
-.primary-button, .bundle-button {
+.primary-button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -403,7 +403,7 @@ textarea:focus { border-color: #7391ec; box-shadow: 0 0 0 3px rgb(49 95 232 / 10
   transition: background .15s ease, transform .15s ease, box-shadow .15s ease;
   cursor: pointer;
 }
-.primary-button:hover:not(:disabled), .bundle-button:hover { transform: translateY(-1px); background: var(--blue-dark); box-shadow: 0 5px 12px rgb(49 95 232 / 22%); }
+.primary-button:hover:not(:disabled) { transform: translateY(-1px); background: var(--blue-dark); box-shadow: 0 5px 12px rgb(49 95 232 / 22%); }
 .primary-button:disabled { border-color: #b8c4d8; color: #eef2f7; background: #b8c4d8; box-shadow: none; cursor: not-allowed; }
 .button-arrow { font-size: 14px; }
 .message { margin: 12px 0 0; color: var(--red); font-size: 11px; }
@@ -440,8 +440,6 @@ progress::-webkit-progress-bar { border-radius: 8px; background: #edf0f5; }
 progress::-webkit-progress-value { border-radius: 8px; background: #5478e8; transition: width .25s ease; }
 progress::-moz-progress-bar { border-radius: 8px; background: #5478e8; }
 .progress-label { min-width: 42px; color: #8b97a8; font-size: 9px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
-.bundle-button { flex: 0 0 auto; min-height: 36px; gap: 9px; padding: 0 12px; font-size: 10px; }
-.zip-icon { padding: 3px 4px; border: 1px solid rgb(255 255 255 / 42%); border-radius: 3px; font-size: 8px; font-weight: 800; letter-spacing: .04em; }
 
 .results-layout { display: grid; grid-template-columns: minmax(250px, .34fr) minmax(0, .66fr); gap: 14px; margin-top: 14px; }
 .file-run-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; margin-top: 14px; }
@@ -463,6 +461,18 @@ progress::-moz-progress-bar { border-radius: 8px; background: #5478e8; }
 .artifact-csv-table th, .artifact-csv-table td { max-width: 240px; padding: 7px 9px; border-bottom: 1px solid #e8ecf2; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 .artifact-csv-table th { color: #34465e; background: #f1f4f8; font-weight: 650; }
 .artifact-preview > .field-hint { margin: 0; padding: 7px 9px; }
+.delivery-form { margin: 0 10px 14px; padding: 15px; border: 1px solid #e4e9f1; border-radius: 8px; background: #fbfcfe; }
+.delivery-heading, .delivery-submit-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.delivery-heading h3 { margin: 0; color: #2d405a; font-size: 12px; }
+.delivery-heading .field-hint { margin: 5px 0 0; }
+.delivery-select-actions { display: flex; flex: 0 0 auto; gap: 10px; }
+.delivery-fields { display: grid; grid-template-columns: minmax(190px, .7fr) minmax(260px, 1.3fr); gap: 14px; margin-top: 14px; }
+.delivery-fields .field-label { margin: 0; }
+.delivery-fields input { display: block; width: 100%; height: 36px; margin-top: 6px; padding: 0 10px; border: 1px solid #d9e0ea; border-radius: 6px; color: #253850; background: #fff; font-size: 11px; }
+.delivery-fields textarea { min-height: 67px; margin-top: 6px; padding: 8px 10px; font-size: 11px; }
+.delivery-submit-row { align-items: center; margin-top: 12px; }
+.delivery-submit-row .message { margin: 0 auto 0 0; }
+.delivery-submit-row .primary-button { flex: 0 0 auto; }
 .file-task-status { grid-column: 1 / -1; padding: 14px 17px; }
 .file-task-status-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .file-task-status-row .eyebrow { margin-bottom: 5px; }
@@ -761,8 +771,10 @@ button:focus-visible, a:focus-visible, label:focus-within, textarea:focus-visibl
   .source-list { display: flex; gap: 5px; max-height: 145px; overflow: auto; }
   .source-item { min-width: 180px; }
   .run-overview { align-items: flex-start; padding: 15px; }
-  .bundle-button { gap: 6px; padding: 0 9px; font-size: 9px; }
   .artifact-gallery-heading { align-items: flex-start; flex-direction: column; }
+  .delivery-heading, .delivery-submit-row { align-items: flex-start; flex-direction: column; }
+  .delivery-fields { grid-template-columns: 1fr; }
+  .delivery-select-actions { flex-wrap: wrap; }
   .open-run-form { flex-wrap: wrap; }
   .open-run-form .field-label { flex: 0 0 100%; }
   .run-state { margin-top: 7px; }
@@ -782,7 +794,6 @@ button:focus-visible, a:focus-visible, label:focus-within, textarea:focus-visibl
   .run-note { max-width: 150px; line-height: 1.5; }
   .primary-button { gap: 9px; padding: 0 10px; }
   .run-overview { display: block; }
-  .bundle-button { margin-top: 13px; }
   .detail-header { flex-direction: column; }
   .detail-state { margin-top: -4px; }
   .recipe-editor { padding: 16px; }
