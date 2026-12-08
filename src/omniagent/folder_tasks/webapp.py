@@ -12,7 +12,6 @@ from urllib.parse import quote, urlsplit
 from ..artifact_store import ArtifactStoreError
 from ..artifact_viewer import ArtifactViewer
 from ..batch_jobs import BatchJobService
-from ..delivery_bundles import bundle_filename, create_delivery_bundle
 from ..policy import Policy
 from ..result_compare.core import ComparisonStore
 from ..result_compare.report import render_html
@@ -22,6 +21,8 @@ from ..table_runs_ui import WEB_ROOT as TABLE_RUNS_WEB_ROOT
 from ..task_apps import TaskApp, TaskAppStore
 from ..task_recipes import RecipeField, TaskRecipe, TaskRecipeStore, submit_recipe
 from ..trace import EventLedger
+from ..workflow_forms import WorkflowForm, WorkflowFormStore, map_form_values
+from ..workflow_forms_ui import WEB_ROOT as WORKFLOW_FORMS_WEB_ROOT
 from .manager import FolderTaskManager
 
 WEB_ROOT = Path(__file__).with_name("web")
@@ -58,6 +59,9 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def _task_recipe_store(self) -> TaskRecipeStore:
         return TaskRecipeStore(self.manager.root / "task-recipes")
+
+    def _workflow_form_store(self) -> WorkflowFormStore:
+        return WorkflowFormStore(self.manager.root / "workflow-forms")
 
     def _workflow_schedule_store(self):
         from ..workflow_schedules import WorkflowScheduleStore
@@ -117,6 +121,15 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             result["error"] = failed.payload.get("error_type", "execution_failed")
         if completed:
             result["result_url"] = f"/api/task-recipes/{recipe.id}/runs/{run_id}/artifact"
+            result["documents"] = [
+                {
+                    "id": "result",
+                    "path": recipe.name,
+                    "status": "succeeded",
+                    "output": result["output"],
+                    "result_url": result["result_url"],
+                }
+            ]
         return result
 
     def _task_recipe_history(self, recipe_id: str) -> list[dict[str, object]]:
@@ -226,6 +239,16 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
     def _static(self, path: str) -> None:
         if path in {"/", "/home"}:
             file_path = WEB_ROOT / "home.html"
+        elif re.fullmatch(r"/workflow-forms/[A-Za-z0-9_-]+", path):
+            file_path = WORKFLOW_FORMS_WEB_ROOT / "launch.html"
+        elif re.fullmatch(r"/workflow-forms/[A-Za-z0-9_-]+/configure", path):
+            file_path = WORKFLOW_FORMS_WEB_ROOT / "configure.html"
+        elif path.startswith("/workflow-forms/assets/"):
+            name = path.removeprefix("/workflow-forms/assets/")
+            if name not in {"launch.js", "configure.js", "workflow-forms.css"}:
+                self._error("未找到请求的界面资源。", 404)
+                return
+            file_path = WORKFLOW_FORMS_WEB_ROOT / name
         elif path in {"/workflow-schedules", "/workflow-schedules/"}:
             file_path = WEB_ROOT / "workflow-schedules.html"
         elif path.startswith("/workflow-schedules/assets/"):
@@ -275,6 +298,20 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
+        form_match = re.fullmatch(r"/api/workflow-forms/([A-Za-z0-9_-]+)", path)
+        if form_match:
+            workflow_id = form_match.group(1)
+            try:
+                self._task_recipe_store().get(workflow_id)
+                form = self._workflow_form_store().get(workflow_id)
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此工作流填写表单。", 404)
+                return
+            except ValueError as error:
+                self._error(str(error), 409)
+                return
+            self._json({"form": form.to_dict()})
+            return
         if path == "/api/workflow-schedules":
             store = self._workflow_schedule_store()
             self._json({
@@ -558,6 +595,53 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        form_run_match = re.fullmatch(
+            r"/api/workflow-forms/([A-Za-z0-9_-]+)/runs", path
+        )
+        if form_run_match:
+            workflow_id = form_run_match.group(1)
+            try:
+                request = self._body()
+                if not isinstance(request, dict) or set(request) - {"values", "approved"}:
+                    raise ValueError("请求必须包含表单输入和可选的审批确认。")
+                values = request.get("values", {})
+                approved = request.get("approved", False)
+                if not isinstance(values, dict):
+                    raise ValueError("表单输入必须是对象。")
+                if not isinstance(approved, bool):
+                    raise ValueError("审批确认必须是布尔值。")
+
+                store = self._task_recipe_store()
+                recipe = store.get(workflow_id)
+                form = self._workflow_form_store().get(workflow_id)
+                mapped = map_form_values(form, recipe.fields, values)
+                recipe.render(mapped)
+                result = submit_recipe(
+                    recipe,
+                    mapped,
+                    trace_path=self.manager.root / "task-recipe-traces.sqlite",
+                    scheduler_path=self.manager.root / "task-recipe-scheduler.sqlite",
+                    artifacts_path=self.manager.root / "task-recipe-artifacts",
+                    approved=approved,
+                )
+                if result.get("status") == "completed":
+                    store.record_run(recipe.id, result)
+                    run_id = result["run_id"]
+                    result["task_url"] = f"/folder-tasks?run_id={run_id}"
+                    result["artifact_url"] = (
+                        f"/api/task-recipes/{recipe.id}/runs/{run_id}/artifact"
+                    )
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此工作流或填写表单。", 404)
+                return
+            except PermissionError as error:
+                self._error(str(error), 403)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json(result, 201 if result.get("status") == "completed" else 202)
+            return
         if path == "/api/table-runs/preview":
             try:
                 request = self._body()
@@ -1095,6 +1179,29 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             self._error(str(error), 409)
             return
         self._json({"deleted": True})
+
+    def do_PUT(self) -> None:
+        path = urlsplit(self.path).path
+        form_match = re.fullmatch(r"/api/workflow-forms/([A-Za-z0-9_-]+)", path)
+        if not form_match:
+            self._error("未找到请求的接口。", 404)
+            return
+        workflow_id = form_match.group(1)
+        try:
+            request = self._body()
+            if not isinstance(request, dict) or set(request) != {"fields"}:
+                raise ValueError("表单配置必须只包含字段列表。")
+            store = self._task_recipe_store()
+            recipe = store.get(workflow_id)
+            form = WorkflowForm.create(workflow_id, request["fields"])
+            self._workflow_form_store().save(form, recipe.fields)
+        except (FileNotFoundError, KeyError):
+            self._error("未找到此工作流。", 404)
+            return
+        except (ValueError, TypeError, json.JSONDecodeError) as error:
+            self._error(str(error), 400)
+            return
+        self._json({"form": form.to_dict()})
 
     def log_message(self, format: str, *args: object) -> None:
         super().log_message(format, *args)

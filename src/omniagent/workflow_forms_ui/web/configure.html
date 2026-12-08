@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>配置工作流表单 · OmniAgent</title>
+    <link rel="stylesheet" href="/workflow-forms/assets/workflow-forms.css" />
+    <script src="/workflow-forms/assets/configure.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="OmniAgent 首页"><span class="brand-mark">O</span><span>OmniAgent</span></a>
+      <nav aria-label="主导航">
+        <a class="nav-link" href="/">首页</a>
+        <a class="nav-link" href="/folder-tasks">文件任务</a>
+        <a class="nav-link" href="/table-runs">表格运行</a>
+      </nav>
+      <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> 本地工作区</span>
+    </header>
+    <main class="page-shell form-shell configure-shell">
+      <div class="page-heading">
+        <div>
+          <p class="eyebrow">工作流设置 · 填写表单</p>
+          <h1 id="workflow-name">正在加载工作流…</h1>
+          <p class="heading-copy">为现有输入变量设置中文名称、说明、默认值和填写方式。表单会直接启动这条工作流。</p>
+        </div>
+      </div>
+      <section class="form-card card" aria-labelledby="configure-title">
+        <div class="section-title-row">
+          <div><p class="eyebrow">输入变量</p><h2 id="configure-title">表单字段</h2></div>
+          <a id="preview-link" class="text-button" href="#">打开填写表单</a>
+        </div>
+        <p class="form-intro">每个字段都绑定到工作流已有变量。选项字段会把所选值原样传入对应变量。</p>
+        <form id="configure-form" novalidate>
+          <div id="field-list" class="configure-fields"></div>
+          <div class="form-footer">
+            <p id="form-message" class="message" role="status" aria-live="polite" hidden></p>
+            <button id="save-form" class="primary-button" type="submit" disabled>
+              <span>保存表单配置</span><span class="button-arrow" aria-hidden="true">↗</span>
+            </button>
+          </div>
+        </form>
+      </section>
+    </main>
+    <footer class="page-footer"><span>OMNIAGENT</span><span>配置保存在此工作区，可随时重新打开和修改</span></footer>
+  </body>
+</html>

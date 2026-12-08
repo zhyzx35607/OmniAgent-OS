@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "id": "file-summary",
+  "name": "本地文件摘要",
+  "description": "将粘贴的文件内容整理为摘要，不需要模型服务密钥。",
+  "instruction_template": "请按 {{style}} 的风格，为“{{title}}”整理下方文件内容，最多提取 {{count}} 项事实。仅依据原文，不补充事实。\n\n待整理文本：\n{{document}}",
+  "fields": [
+    {
+      "name": "document",
+      "label": "文件内容",
+      "default": "",
+      "required": true,
+      "kind": "text"
+    },
+    {
+      "name": "style",
+      "label": "摘要风格",
+      "default": "简洁摘要",
+      "required": true,
+      "kind": "text"
+    },
+    {
+      "name": "count",
+      "label": "要点数量",
+      "default": "3",
+      "required": true,
+      "kind": "text"
+    },
+    {
+      "name": "title",
+      "label": "成果标题",
+      "default": "文件摘要",
+      "required": false,
+      "kind": "text"
+    }
+  ]
+}

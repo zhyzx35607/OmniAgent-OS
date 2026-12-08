@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>启动工作流 · OmniAgent</title>
+    <link rel="stylesheet" href="/workflow-forms/assets/workflow-forms.css" />
+    <script src="/workflow-forms/assets/launch.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="OmniAgent 首页"><span class="brand-mark">O</span><span>OmniAgent</span></a>
+      <nav aria-label="主导航">
+        <a class="nav-link" href="/">首页</a>
+        <a class="nav-link" href="/folder-tasks">文件任务</a>
+        <a class="nav-link" href="/table-runs">表格运行</a>
+      </nav>
+      <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> 本地工作区</span>
+    </header>
+    <main class="page-shell form-shell">
+      <div class="page-heading">
+        <div>
+          <p class="eyebrow">填写表单 · 启动真实工作流</p>
+          <h1 id="workflow-name">正在加载工作流…</h1>
+          <p id="workflow-description" class="heading-copy"></p>
+        </div>
+      </div>
+      <section class="form-card card" aria-labelledby="form-title">
+        <div class="section-title-row">
+          <div><p class="eyebrow">工作流输入</p><h2 id="form-title">填写运行内容</h2></div>
+          <a id="configure-link" class="text-button" href="#">配置表单</a>
+        </div>
+        <p id="intro-copy" class="form-intro">填写后将创建一条新的工作流运行。</p>
+        <form id="launch-form" novalidate>
+          <div id="field-list" class="field-list"></div>
+          <div class="form-footer">
+            <p id="form-message" class="message" role="status" aria-live="polite" hidden></p>
+          <button id="submit-form" class="primary-button" type="submit" disabled>
+              <span>启动工作流</span><span class="button-arrow" aria-hidden="true">↗</span>
+            </button>
+          </div>
+        </form>
+        <section id="run-result" class="run-result" aria-live="polite" hidden>
+          <p id="result-eyebrow" class="eyebrow">真实运行已创建</p>
+          <h3 id="run-status">运行已提交</h3>
+          <p id="approval-note" hidden>此工作流需要审批才能继续。批准后会继续启动同一组输入。</p>
+          <p id="run-id-line">运行编号：<code id="run-id"></code></p>
+          <button id="approve-form-run" class="primary-button approval-action" type="button" hidden>批准并启动</button>
+          <a id="run-link" class="primary-button result-link" href="#" hidden>打开运行详情 <span aria-hidden="true">↗</span></a>
+          <p id="redirect-note" class="field-hint" hidden>正在打开运行详情…</p>
+        </section>
+      </section>
+    </main>
+    <footer class="page-footer"><span>OMNIAGENT</span><span>表单输入会交给此工作流的真实运行入口</span></footer>
+  </body>
+</html>

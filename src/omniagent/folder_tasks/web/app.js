@@ -60,6 +60,8 @@ const recipePreview = document.querySelector("#recipe-preview");
 const recipeSource = document.querySelector("#recipe-source");
 const recipeSave = document.querySelector("#recipe-save");
 const recipeRun = document.querySelector("#recipe-run");
+const recipeFormConfigure = document.querySelector("#recipe-form-configure");
+const recipeFormOpen = document.querySelector("#recipe-form-open");
 const recipeMessage = document.querySelector("#recipe-message");
 const recipeApprovalMessage = document.querySelector("#recipe-approval-message");
 const recipeResult = document.querySelector("#recipe-result");
@@ -366,6 +368,8 @@ function renderRun() {
     runSummary.textContent = `${successes} 项结果已就绪 · ${failures} 项未成功，可单独重试。`;
   } else if (fileRun) {
     runSummary.textContent = `已提供 ${state.run.inputs.length} 个附件，生成 ${state.run.artifacts.length} 项产物。`;
+  } else if (state.run.execution === "task-recipe") {
+    runSummary.textContent = "工作流已完成，可查看或下载本次运行成果。";
   } else {
     runSummary.textContent = `${total} 份文档均已完成，可打开源文档查看或下载结果。`;
   }
@@ -1380,6 +1384,11 @@ async function selectRecipe(recipeId) {
     const payload = await apiRequest(`/api/task-recipes/${encodeURIComponent(recipeId)}`);
     state.recipe = payload.recipe || payload;
     state.recipeHistory = Array.isArray(payload.history) ? payload.history : [];
+    const formPath = `/workflow-forms/${encodeURIComponent(state.recipe.id)}`;
+    recipeFormConfigure.href = `${formPath}/configure`;
+    recipeFormOpen.href = formPath;
+    recipeFormConfigure.hidden = false;
+    recipeFormOpen.hidden = false;
     state.recipeValues = Object.fromEntries(state.recipe.fields.map((field) => [
       field.name,
       field.kind === "attachment" ? "" : field.default || "",
