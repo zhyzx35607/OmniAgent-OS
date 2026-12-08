@@ -94,7 +94,7 @@ python3 -m omniagent.cli recipe import examples/folder_inbox/local-text-summary.
 OMNIAGENT_PROVIDER=local-text omniagent folder-tasks web --data-dir .folder_tasks
 ```
 
-在浏览器打开 <http://127.0.0.1:8765/>，进入“文件收件箱”，选择 `examples/folder_inbox/documents`，把 `.txt`、`.md` 文件的内容映射到“待整理文本”，然后开启收件箱。可以选择是否处理目录中已有的文件。将新文件放入目录后，应用会创建普通工作流运行，结果可从对应运行详情打开。暂停或关闭监听后，新放入的文件不会提交。
+在浏览器打开 <http://127.0.0.1:8765/>，进入“文件收件箱”，选择 `examples/folder_inbox/documents`，把 `.txt`、`.md` 文件的内容映射到“待整理文本”，然后开启收件箱。可以选择是否处理目录中已有的文件。将新文件放入目录后，应用会创建普通工作流运行，结果可从对应运行详情打开。停止收件箱后，新放入的文件不会提交。
 
 工作流定义和两份原创输入示例位于 [`examples/folder_inbox/`](examples/folder_inbox/)。更多说明见其中的 README。
 
