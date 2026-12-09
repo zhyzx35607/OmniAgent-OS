@@ -21,6 +21,7 @@ _STATUS_LABELS = {
     "queued": "排队中",
     "running": "运行中",
     "paused": "已暂停",
+    "cancelling": "正在取消",
     "cancelled": "已取消",
     "completed": "已完成",
     "failed": "失败",
@@ -165,6 +166,9 @@ def run_command(args: argparse.Namespace) -> int:
 
     if action:
         feedback = {"pause": "已暂停运行", "resume": "已继续运行", "cancel": "已取消运行"}
-        print(feedback[action])
+        if action == "cancel" and run.get("status") == "cancelling":
+            print("已提交取消请求，等待当前步骤停止")
+        else:
+            print(feedback[action])
     _print_run(run)
     return 0

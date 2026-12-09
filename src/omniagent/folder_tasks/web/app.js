@@ -123,7 +123,7 @@ const state = {
 const successStatuses = new Set(["success", "succeeded", "complete", "completed"]);
 const failedStatuses = new Set(["failed", "error", "unsuccessful", "cancelled", "canceled", "blocked"]);
 const activeStatuses = new Set(["pending", "queued", "running", "processing", "retrying"]);
-const activeRunStatuses = new Set(["pending", "queued", "running", "processing", "retrying", "paused"]);
+const activeRunStatuses = new Set(["pending", "queued", "running", "processing", "retrying", "paused", "cancelling"]);
 const approvalStatuses = new Set(["awaiting_approval"]);
 const answerStatuses = new Set([
   "awaiting_answer",
@@ -149,6 +149,7 @@ function localizedStatus(status) {
     completed: "已完成",
     failed: "失败",
     paused: "已暂停",
+    cancelling: "正在取消",
     cancelled: "已取消",
     canceled: "已取消",
     awaiting_approval: "等待审批",
@@ -355,6 +356,7 @@ function renderRun() {
   const total = documents.length;
   const status = String(state.run.status || "").toLowerCase();
   const paused = status === "paused";
+  const cancelling = status === "cancelling";
   const cancelled = status === "cancelled" || status === "canceled";
   const terminal = cancelled || successStatuses.has(status) || failedStatuses.has(status);
   const active = !terminal && (finished < total || activeRunStatuses.has(status));
@@ -366,7 +368,7 @@ function renderRun() {
     compareCurrent.hidden = active || failures > 0 || cancelled;
     compareCurrent.dataset.runId = state.run.run_id;
   }
-  renderRunControls(active, paused, terminal);
+  renderRunControls(active, paused, terminal, cancelling);
   sourceCount.textContent = String(total);
   runProgress.max = Math.max(1, total);
   runProgress.value = finished;
@@ -378,6 +380,8 @@ function renderRun() {
   runState.classList.toggle("cancelled", cancelled);
   runState.querySelector("span:last-child").textContent = cancelled
     ? "已取消"
+    : cancelling
+      ? "正在取消"
     : paused
       ? "已暂停"
       : active
@@ -388,6 +392,8 @@ function renderRun() {
 
   if (cancelled) {
     runSummary.textContent = `运行已取消，${successes} 项已完成，${total - successes} 项未完成。已生成的产物仍可查看。`;
+  } else if (cancelling) {
+    runSummary.textContent = `已提交取消请求，正在等待当前步骤停止。${successes} 项已完成，已生成的产物仍可查看。`;
   } else if (paused) {
     runSummary.textContent = `运行已暂停，${successes} 项已完成，${working} 项处理中，${answers} 项等待答复，${approvals} 项等待审批。`;
   } else if (active) {
@@ -419,14 +425,14 @@ function renderRun() {
   updateSubmitButton();
 }
 
-function renderRunControls(active, paused, terminal) {
-  const canControl = state.run.execution !== "task-recipe" && !terminal && (active || paused);
+function renderRunControls(active, paused, terminal, cancelling = false) {
+  const canControl = state.run.execution !== "task-recipe" && !terminal && !cancelling && (active || paused);
   runControlButtons.hidden = !canControl;
   pauseRunButton.hidden = paused;
   resumeRunButton.hidden = !paused;
   cancelRunButton.hidden = !canControl;
   for (const button of [pauseRunButton, resumeRunButton, cancelRunButton]) {
-    button.disabled = Boolean(state.controlAction);
+    button.disabled = Boolean(state.controlAction) || cancelling;
   }
   if (state.controlAction) {
     runControlMessage.textContent = state.controlAction === "pause"
@@ -435,6 +441,12 @@ function renderRunControls(active, paused, terminal) {
         ? "正在继续运行……"
         : "正在取消运行……";
     runControlMessage.hidden = false;
+  } else if (cancelling) {
+    runControlMessage.textContent = "已提交取消请求，等待当前步骤停止。";
+    runControlMessage.hidden = false;
+  } else if (runControlMessage.textContent === "已提交取消请求，等待当前步骤停止。") {
+    runControlMessage.textContent = "";
+    runControlMessage.hidden = true;
   }
   renderRunControlLog();
 }
@@ -1214,7 +1226,7 @@ function isRunActive() {
   if (successStatuses.has(status) || failedStatuses.has(status)) return false;
   return state.run.documents.some((document) =>
     activeStatuses.has(document.status) || approvalStatuses.has(document.status) || answerStatuses.has(document.status))
-    || ["queued", "running", "awaiting_approval", "awaiting_answer"].includes(state.run.status);
+    || ["queued", "running", "paused", "cancelling", "awaiting_approval", "awaiting_answer"].includes(status);
 }
 
 function schedulePoll(delay = 1200) {
@@ -1243,11 +1255,14 @@ async function controlRun(action) {
       if (updated.run_id) state.run = updated;
       else if (payload.status) state.run = { ...state.run, ...payload };
     }
+    const currentStatus = String(state.run?.status || "").toLowerCase();
     runControlMessage.textContent = action === "pause"
       ? "运行已暂停，当前进度已保留。"
       : action === "resume"
         ? "运行已继续。"
-        : "运行已取消，已生成的产物仍可查看。";
+        : currentStatus === "cancelling"
+          ? "已提交取消请求，等待当前步骤停止。"
+          : "运行已取消，已生成的产物仍可查看。";
     runControlMessage.hidden = false;
   } catch (error) {
     runControlMessage.textContent = `操作失败：${error.message}`;
