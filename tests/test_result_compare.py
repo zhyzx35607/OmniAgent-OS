@@ -103,6 +103,68 @@ def test_binary_artifacts_are_downloadable_without_inline_text(tmp_path):
     assert "data_url" not in artifact["left"]
 
 
+def test_comparison_includes_input_and_output_text_diffs(tmp_path):
+    run_ids = ("8" * 16, "9" * 16)
+    for run_id, input_text, output_text in zip(
+        run_ids,
+        ("old request\n", "new request\n"),
+        ("old result\n", "new result\n"),
+        strict=True,
+    ):
+        save_run(tmp_path, run_id, {"result.txt": (output_text.encode(), "text/plain")})
+        run_dir = tmp_path / "runs" / run_id
+        state_path = run_dir / "state.json"
+        state = json.loads(state_path.read_text(encoding="utf-8"))
+        input_dir = run_dir / "inputs"
+        input_dir.mkdir()
+        values = {
+            "request.txt": (input_text.encode(), "text/plain"),
+            "archive.bin": (
+                b"old binary" if run_id == run_ids[0] else b"new binary",
+                "application/octet-stream",
+            ),
+            "missing.txt": (
+                b"present" if run_id == run_ids[0] else None,
+                "text/plain",
+            ),
+        }
+        state["inputs"] = []
+        for path, (content, media_type) in values.items():
+            if content is not None:
+                (input_dir / path).write_bytes(content)
+            state["inputs"].append(
+                {
+                    "id": hashlib.sha256(path.encode()).hexdigest()[:16],
+                    "path": path,
+                    "media_type": media_type,
+                    "size": len(content) if content is not None else None,
+                }
+            )
+        state_path.write_text(json.dumps(state), encoding="utf-8")
+
+    comparison = ComparisonStore(tmp_path).create(*run_ids)
+
+    input_diff = next(
+        item for item in comparison["input_diffs"] if item["path"] == "request.txt"
+    )
+    assert input_diff["path"] == "request.txt"
+    assert input_diff["status"] == "changed"
+    assert "-old request" in input_diff["diff"]
+    assert "+new request" in input_diff["diff"]
+    binary_diff = next(
+        item for item in comparison["input_diffs"] if item["path"] == "archive.bin"
+    )
+    assert binary_diff["status"] == "changed"
+    assert binary_diff["diff"] is None
+    missing_diff = next(
+        item for item in comparison["input_diffs"] if item["path"] == "missing.txt"
+    )
+    assert missing_diff["status"] == "missing"
+    assert comparison["summary_status"] == "changed"
+    assert "-old result" in comparison["summary_diff"]
+    assert "+new result" in comparison["summary_diff"]
+
+
 def test_saved_document_run_includes_original_input_and_only_recorded_metrics(tmp_path):
     run_id, document_id = "5" * 16, "6" * 16
     run_dir = tmp_path / "runs" / run_id

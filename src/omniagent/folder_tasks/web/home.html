@@ -23,6 +23,7 @@
         <a class="nav-link" href="/folder-inbox">文件收件箱</a>
         <a class="nav-link" href="/table-runs">表格运行</a>
         <a class="nav-link" href="/workflow-schedules">定时工作流</a>
+        <a class="nav-link" href="#saved-comparisons">运行比较</a>
       </nav>
       <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> 本地工作区</span>
     </header>
@@ -51,12 +52,12 @@
 
       <section id="saved-comparisons" class="comparison-section card" aria-labelledby="comparisons-title">
         <div class="panel-heading">
-          <div><p class="eyebrow">SAVED RESULTS</p><h2 id="comparisons-title">Compare completed runs</h2></div>
+          <div><p class="eyebrow">运行记录</p><h2 id="comparisons-title">并排比较工作流运行</h2></div>
         </div>
         <div class="comparison-picker-grid">
-          <label class="field-label" for="compare-left">First run<select id="compare-left" class="execution-select"></select></label>
-          <label class="field-label" for="compare-right">Second run<select id="compare-right" class="execution-select"></select></label>
-          <button id="compare-selected" class="primary-button" type="button">Compare runs</button>
+          <label class="field-label" for="compare-left">运行一<select id="compare-left" class="execution-select"></select></label>
+          <label class="field-label" for="compare-right">运行二<select id="compare-right" class="execution-select"></select></label>
+          <button id="compare-selected" class="primary-button" type="button" disabled>比较运行</button>
         </div>
         <p id="comparison-message" class="message" role="status" hidden></p>
         <div id="comparison-history" class="comparison-history" aria-live="polite"></div>

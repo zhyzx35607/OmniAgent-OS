@@ -260,6 +260,7 @@ class ComparisonStore:
                         "media_type": "text/plain",
                         "size": len(text.encode("utf-8")),
                         "text": text,
+                        "content_hash": hashlib.sha256(text.encode("utf-8")).hexdigest(),
                     }
                 )
 
@@ -329,7 +330,10 @@ class ComparisonStore:
                     "path": path,
                     "media_type": item.get("media_type", "application/octet-stream"),
                     "size": item.get("size", len(content) if content is not None else None),
+                    "missing": content is None,
                 }
+                if content is not None:
+                    record["content_hash"] = hashlib.sha256(content).hexdigest()
                 text = _decode_text(path, record["media_type"], content)
                 if text is not None:
                     record["text"] = text
@@ -344,6 +348,7 @@ class ComparisonStore:
             if content is not None:
                 record["size"] = len(content)
                 record["text"] = content.decode("utf-8", errors="replace")
+                record["content_hash"] = hashlib.sha256(content).hexdigest()
             else:
                 record["missing"] = True
             records.append(record)
@@ -462,6 +467,7 @@ class ComparisonStore:
     def _render(
         self, stored: dict[str, Any], left: dict[str, Any], right: dict[str, Any]
     ) -> dict[str, Any]:
+        input_diffs = _input_diffs(left["inputs"], right["inputs"])
         left_by_path = {item["path"]: item for item in left["artifacts"]}
         right_by_path = {item["path"]: item for item in right["artifacts"]}
         artifacts = []
@@ -496,10 +502,18 @@ class ComparisonStore:
                 {"path": path, "status": status, "kind": kind, "left": left_side,
                  "right": right_side, "diff": diff}
             )
+        summary_status = "unchanged" if left["summary"] == right["summary"] else "changed"
         return {
             "id": stored["id"],
             "left": left,
             "right": right,
+            "input_diffs": input_diffs,
+            "summary_status": summary_status,
+            "summary_diff": (
+                _text_diff(left["summary"], right["summary"], "left/output", "right/output")
+                if summary_status == "changed"
+                else None
+            ),
             "artifacts": artifacts,
             "notes": stored.get("notes", ""),
             "preferred_run_id": stored.get("preferred_run_id"),
@@ -608,3 +622,61 @@ def _safe_svg(content: bytes) -> bytes | None:
 
 def _side_content(side: dict[str, Any]) -> str | None:
     return side.get("text") if side["kind"] == "text" else side.get("content_hash")
+
+
+def _text_diff(left: str, right: str, fromfile: str, tofile: str) -> str:
+    return "".join(
+        difflib.unified_diff(
+            left.splitlines(keepends=True),
+            right.splitlines(keepends=True),
+            fromfile=fromfile,
+            tofile=tofile,
+        )
+    )
+
+
+def _input_diffs(
+    left_inputs: list[dict[str, Any]], right_inputs: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    left_by_path = {item["path"]: item for item in left_inputs}
+    right_by_path = {item["path"]: item for item in right_inputs}
+    diffs = []
+    for path in sorted(left_by_path.keys() | right_by_path.keys()):
+        left, right = left_by_path.get(path), right_by_path.get(path)
+        if (left and left.get("missing")) or (right and right.get("missing")):
+            status = "missing"
+        elif left is None:
+            status = "added"
+        elif right is None:
+            status = "removed"
+        elif _input_content(left) == _input_content(right):
+            status = "unchanged"
+        else:
+            status = "changed"
+        sides = [item for item in (left, right) if item is not None]
+        kind = "text" if any("text" in item for item in sides) else "binary"
+        diff = None
+        if kind == "text" and status in {"added", "removed", "changed"}:
+            diff = _text_diff(
+                left.get("text", "") if left else "",
+                right.get("text", "") if right else "",
+                f"left/{path}",
+                f"right/{path}",
+            )
+        diffs.append(
+            {
+                "path": path,
+                "status": status,
+                "kind": kind,
+                "left": left,
+                "right": right,
+                "diff": diff,
+            }
+        )
+    return diffs
+
+
+def _input_content(item: dict[str, Any]) -> str | None:
+    if "text" in item:
+        return item["text"]
+    return item.get("content_hash")

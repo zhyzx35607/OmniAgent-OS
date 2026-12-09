@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import sys
 import tempfile
 import threading
@@ -62,7 +63,9 @@ def open_comparison_from_history(base: str, left_id: str, right_id: str) -> None
         ) from error
 
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
+        browser = playwright.chromium.launch(
+            executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE")
+        )
         try:
             page = browser.new_page()
             page_errors: list[str] = []
@@ -83,6 +86,12 @@ def open_comparison_from_history(base: str, left_id: str, right_id: str) -> None
             expect(view).to_contain_text(left_id)
             expect(view).to_contain_text(right_id)
             expect(view).to_contain_text("已完成")
+            input_diff = view.locator(".comparison-differences").nth(0)
+            output_diff = view.locator(".comparison-differences").nth(1)
+            expect(input_diff).to_contain_text("内容已变化")
+            expect(input_diff.locator(".comparison-diff")).to_be_visible()
+            expect(output_diff).to_contain_text("输出差异")
+            expect(output_diff.locator(".comparison-diff")).to_be_visible()
 
             # The comparison links each side back to its run detail and exposes
             # artifact URLs that resolve to the artifact preview/download APIs.
@@ -135,6 +144,9 @@ def main() -> int:
             assert right["metrics"]["elapsed_seconds"] >= 0
             assert left["inputs"][0]["text"] != right["inputs"][0]["text"]
             assert left["summary"] != right["summary"]
+            assert any(item["status"] == "changed" for item in comparison["input_diffs"])
+            assert comparison["summary_status"] == "changed"
+            assert comparison["summary_diff"]
             changed_artifacts = [
                 item for item in comparison["artifacts"] if item["status"] == "changed"
             ]
