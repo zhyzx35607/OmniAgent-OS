@@ -304,6 +304,32 @@
             </div>
             <p id="recipe-message" class="message" role="status" aria-live="polite" hidden></p>
             <p id="recipe-approval-message" class="recipe-approval-message" role="status" aria-live="polite" hidden></p>
+            <section class="recipe-schedules-block" aria-labelledby="recipe-schedules-title">
+              <div class="recipe-schedules-heading">
+                <h3 id="recipe-schedules-title">定时运行</h3>
+                <span class="quiet-label">按当前填写内容运行</span>
+              </div>
+              <div class="recipe-schedule-form">
+                <label class="field-label" for="recipe-schedule-frequency">频率
+                  <select id="recipe-schedule-frequency" class="recipe-text-input">
+                    <option value="daily">每天</option>
+                    <option value="weekly">每周</option>
+                    <option value="once">仅一次</option>
+                  </select>
+                </label>
+                <label class="field-label" for="recipe-schedule-start">首次运行时间
+                  <input id="recipe-schedule-start" class="recipe-text-input" type="datetime-local" required />
+                </label>
+                <label class="field-label" for="recipe-schedule-timezone">时区
+                  <input id="recipe-schedule-timezone" class="recipe-text-input" type="text" required />
+                </label>
+                <button id="recipe-schedule-create" class="primary-button" type="button">创建计划</button>
+              </div>
+              <p class="field-hint">使用当前工作流输入和本地时区。保存后的计划可随时暂停或立即运行。</p>
+              <p id="recipe-schedule-message" class="message" role="status" aria-live="polite" hidden></p>
+              <div id="recipe-schedule-list" class="recipe-schedule-list"></div>
+              <p id="recipe-schedule-empty" class="field-hint">此工作流还没有定时计划。</p>
+            </section>
             <section id="recipe-result" class="recipe-result" aria-label="最新模板运行结果" hidden>
               <div class="recipe-result-heading">
                 <h3>最新结果</h3>

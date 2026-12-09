@@ -1,5 +1,6 @@
 const workflowSelect = document.querySelector("#schedule-workflow");
 const frequencySelect = document.querySelector("#schedule-frequency");
+const frequencyHint = document.querySelector("#schedule-frequency-hint");
 const atInput = document.querySelector("#schedule-at");
 const atLabel = document.querySelector("#schedule-at-label");
 const timezoneInput = document.querySelector("#schedule-timezone");
@@ -16,11 +17,20 @@ const runList = document.querySelector("#workflow-runs-list");
 const runEmptyState = document.querySelector("#workflow-runs-empty");
 const runMessage = document.querySelector("#workflow-runs-message");
 
-const state = { workflows: [], schedules: [], runs: [], editing: null, busy: false, runsBusy: false };
+const state = {
+  workflows: [], schedules: [], runs: [], editing: null, busy: false, runsBusy: false,
+  runningScheduleIds: new Set(),
+};
 const frequencyNames = { once: "一次", daily: "每天", weekly: "每周" };
+const frequencyHints = {
+  once: "按运行时间执行一次。",
+  daily: "按运行时间对应的时区，每天执行一次。",
+  weekly: "按运行时间对应的星期和时区，每周执行一次。",
+};
 const runStatusNames = {
   completed: "已完成", succeeded: "已完成", failed: "失败", running: "运行中",
   queued: "排队中", pending: "排队中", paused: "已暂停", cancelled: "已取消", canceled: "已取消",
+  missed: "已跳过",
 };
 
 function element(tag, className, text) {
@@ -171,15 +181,28 @@ function addHistory(card, schedule) {
   const list = element("ul", "schedule-history-list");
   for (const run of [...history].reverse()) {
     const row = element("li", "");
-    row.append(element("span", "schedule-run-status", run.status === "completed" ? "已完成" : run.status || "运行中"));
-    row.append(element("code", "schedule-run-id", run.run_id || ""));
+    const status = String(run.status || "unknown").toLowerCase();
+    row.append(element("span", "schedule-run-status", runStatusNames[status] || run.status || "状态未知"));
+    if (run.planned_at) {
+      row.append(element("span", "schedule-history-time", `计划时间：${formatDate(run.planned_at, schedule.timezone)}`));
+    }
+    if (run.finished_at) {
+      row.append(element("span", "schedule-history-time", `完成时间：${formatDate(run.finished_at, schedule.timezone)}`));
+    }
+    if (run.run_id) row.append(element("code", "schedule-run-id", run.run_id));
+    if (run.run_id) {
+      const view = element("a", "schedule-artifact-link", "查看运行详情");
+      view.href = `/folder-tasks?run_id=${encodeURIComponent(run.run_id)}`;
+      row.append(view);
+    }
     const link = artifactUrl(schedule, run);
-    if (link && run.status === "completed") {
+    if (link && ["completed", "succeeded"].includes(status)) {
       const anchor = element("a", "schedule-artifact-link", "下载成果");
       anchor.href = link;
       anchor.download = "";
       row.append(anchor);
     }
+    if (run.error) row.append(element("span", "schedule-history-error", run.error));
     list.append(row);
   }
   block.append(list);
@@ -194,7 +217,10 @@ function renderRuns() {
     const heading = element("div", "workflow-run-heading");
     const title = element("div", "");
     title.append(element("h3", "schedule-title", run.workflow_name || run.schedule_name || "工作流运行"));
-    const source = run.schedule_name ? "定时计划运行" : "手动运行";
+    const scheduled = Boolean(run.schedule_id || run.schedule_name || run.planned_at);
+    const source = scheduled
+      ? `定时计划运行${run.schedule_name ? ` · ${run.schedule_name}` : ""}`
+      : "手动运行";
     title.append(element("p", "schedule-meta", source));
     heading.append(title);
 
@@ -210,16 +236,27 @@ function renderRuns() {
     card.append(heading);
 
     const metadata = element("div", "workflow-run-metadata");
-    metadata.append(element("span", "", `运行时间：${formatDate(run.created_at || run.planned_at)}`));
+    metadata.append(element("span", "", `执行时间：${formatDate(run.started_at || run.created_at || run.planned_at)}`));
     if (run.planned_at) metadata.append(element("span", "", `计划时间：${formatDate(run.planned_at)}`));
+    if (run.finished_at) metadata.append(element("span", "", `完成时间：${formatDate(run.finished_at)}`));
     metadata.append(element("code", "schedule-run-id", run.run_id || ""));
     card.append(metadata);
     addRunInputs(card, run.inputs);
 
+    if (run.output) {
+      const details = element("details", "workflow-run-inputs");
+      details.append(element("summary", "", "查看执行结果"));
+      const output = typeof run.output === "string" ? run.output : JSON.stringify(run.output, null, 2);
+      details.append(element("pre", "workflow-run-output", output));
+      card.append(details);
+    } else if (run.error) {
+      card.append(element("p", "workflow-run-error", `执行错误：${run.error}`));
+    }
+
     const actions = element("div", "workflow-run-actions");
     if (run.run_id) {
-      const view = element("a", "text-button", "查看运行结果");
-      view.href = `/folder-tasks?run_id=${encodeURIComponent(run.run_id)}`;
+      const view = element("a", "text-button", "查看运行详情");
+      view.href = run.detail_url || `/folder-tasks?run_id=${encodeURIComponent(run.run_id)}`;
       actions.append(view);
     }
     const resultUrl = run.result_url || run.artifact_url || run.output_url;
@@ -259,6 +296,10 @@ function button(label, className, action) {
   control.type = "button";
   control.addEventListener("click", action);
   return control;
+}
+
+function updateFrequencyHint() {
+  frequencyHint.textContent = frequencyHints[frequencySelect.value] || "";
 }
 
 function renderSchedules() {
@@ -307,6 +348,9 @@ function renderSchedules() {
 
     const actions = element("div", "schedule-card-actions");
     actions.append(button("修改", "text-button", () => editSchedule(schedule)));
+    const runNow = button("立即运行", "text-button", () => runScheduleNow(schedule));
+    runNow.disabled = state.runningScheduleIds.has(schedule.id);
+    actions.append(runNow);
     if (!finished) {
       actions.append(button(schedule.enabled ? "暂停" : "恢复", "text-button", () => toggleSchedule(schedule)));
     }
@@ -371,6 +415,25 @@ async function toggleSchedule(schedule) {
   }
 }
 
+async function runScheduleNow(schedule) {
+  if (state.runningScheduleIds.has(schedule.id)) return;
+  state.runningScheduleIds.add(schedule.id);
+  renderSchedules();
+  try {
+    const result = await request(`/api/workflow-schedules/${encodeURIComponent(schedule.id)}/run`, {
+      method: "POST", body: "{}",
+    });
+    await Promise.all([loadSchedules(), loadRuns()]);
+    const runId = result.run_id ? `（${result.run_id}）` : "";
+    showMessage(`已启动立即运行${runId}，可在运行记录中查看进度和结果。`, "success");
+  } catch (error) {
+    showMessage(error.message, "error");
+  } finally {
+    state.runningScheduleIds.delete(schedule.id);
+    renderSchedules();
+  }
+}
+
 async function deleteSchedule(schedule) {
   if (!window.confirm(`删除“${schedule.workflow_name || schedule.workflow_id}”的定时任务？`)) return;
   try {
@@ -417,11 +480,13 @@ scheduleForm.addEventListener("submit", async (event) => {
 });
 
 workflowSelect.addEventListener("change", () => renderFields());
+frequencySelect.addEventListener("change", updateFrequencyHint);
 cancelButton.addEventListener("click", resetForm);
 document.querySelector("#schedule-refresh").addEventListener("click", loadSchedules);
 document.querySelector("#workflow-runs-refresh").addEventListener("click", loadRuns);
 
 timezoneInput.value = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 atInput.value = localDateTime();
+updateFrequencyHint();
 loadSchedules();
 loadRuns();

@@ -17,6 +17,7 @@
 }
 .schedule-input:focus { border-color: var(--blue); outline: 3px solid rgb(49 95 232 / 12%); }
 .schedule-fields { display: grid; gap: 12px; margin-top: 20px; }
+.schedule-frequency-hint { margin: -4px 0 0; }
 .schedule-input-heading { margin: 0; font-size: 15px; }
 .schedule-fields textarea { min-height: 90px; resize: vertical; }
 .schedule-actions { display: flex; align-items: center; gap: 10px; margin-top: 18px; }
@@ -40,6 +41,8 @@
 .workflow-run-input-list { display: grid; grid-template-columns: minmax(90px, max-content) minmax(0, 1fr); gap: 7px 12px; margin: 10px 0 0; }
 .workflow-run-input-list dt { color: var(--muted); font-weight: 600; overflow-wrap: anywhere; }
 .workflow-run-input-list dd { max-height: 18rem; margin: 0; overflow: auto; padding: 7px 9px; border-radius: 5px; color: var(--ink); background: #f5f7fa; white-space: pre-wrap; overflow-wrap: anywhere; }
+.workflow-run-output { max-height: 24rem; margin: 10px 0 0; overflow: auto; padding: 10px 12px; border-radius: 5px; color: var(--ink); background: #f5f7fa; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.workflow-run-error, .schedule-history-error { color: var(--red); font-size: 12px; overflow-wrap: anywhere; }
 .workflow-run-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .workflow-run-actions .text-button { padding: 6px 9px; color: var(--blue); text-decoration: none; }
 .workflow-run-actions .text-button:hover { text-decoration: none; }
@@ -61,6 +64,7 @@
 .schedule-history { margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--line); }
 .schedule-history-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
 .schedule-history-list li { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; color: var(--muted); font-size: 12px; }
+.schedule-history-time { color: var(--muted); }
 .schedule-run-id { color: #53647c; font-size: 11px; }
 .schedule-artifact-link { color: var(--blue); font-weight: 650; text-decoration: none; }
 .schedule-artifact-link:hover { text-decoration: underline; }

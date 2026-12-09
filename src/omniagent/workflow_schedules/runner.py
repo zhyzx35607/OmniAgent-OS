@@ -33,16 +33,30 @@ class WorkflowScheduleRunner:
         if self._thread is not None:
             self._thread.join(timeout=2)
 
+    def run_now(self, schedule_id: str) -> dict[str, str]:
+        schedule = self.store.begin_run(schedule_id)
+        self._dispatch(schedule)
+        run_id = schedule["run_id"]
+        return {
+            "run_id": run_id,
+            "status": "running",
+            "task_url": f"/api/runs/{run_id}",
+            "planned_at": schedule["planned_at"],
+        }
+
     def _run(self) -> None:
         while not self._stop.is_set():
             for schedule in self.store.claim_due():
-                threading.Thread(
-                    target=self._execute,
-                    args=(schedule,),
-                    name=f"workflow-schedule-{schedule['id'][:8]}",
-                    daemon=True,
-                ).start()
+                self._dispatch(schedule)
             self._stop.wait(self.interval)
+
+    def _dispatch(self, schedule: dict[str, Any]) -> None:
+        threading.Thread(
+            target=self._execute,
+            args=(schedule,),
+            name=f"workflow-schedule-{schedule['id'][:8]}",
+            daemon=True,
+        ).start()
 
     def _execute(self, schedule: dict[str, Any]) -> None:
         run_id = schedule["run_id"]

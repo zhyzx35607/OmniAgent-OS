@@ -88,6 +88,11 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
         return WorkflowScheduleStore(self.manager.root / "workflow-schedules.sqlite")
 
+    def _workflow_schedule_runner(self):
+        from ..workflow_schedules import WorkflowScheduleRunner
+
+        return WorkflowScheduleRunner(self.manager.root)
+
     def _choose_folder_inbox_directory(self) -> None:
         origin = self.headers.get("Origin")
         if origin and urlsplit(origin).netloc.lower() != self.headers.get("Host", "").lower():
@@ -157,7 +162,15 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 sources[record["run_id"]] = {
                     "schedule_id": schedule["id"],
                     "schedule_name": schedule["workflow_name"],
+                    "workflow_id": schedule["workflow_id"],
+                    "source": "定时计划",
                     "planned_at": record["planned_at"],
+                    "timezone": schedule["timezone"],
+                    "finished_at": record.get("finished_at"),
+                    "result_url": record.get("output_url"),
+                    "error": record.get("error"),
+                    "status": record.get("status"),
+                    "inputs": schedule["values"],
                 }
         recipe_names = {
             recipe.id: recipe.name for recipe in self._task_recipe_store().list()
@@ -174,6 +187,8 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             sources[event.run_id] = {
                 "schedule_id": schedule_id,
                 "schedule_name": recipe_names.get(recipe_id, "定时工作流"),
+                "workflow_id": recipe_id,
+                "source": "定时计划",
             }
         return sources
 
@@ -194,8 +209,19 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 None,
             )
         if recipe is None:
+            for schedule in self._workflow_schedule_store().list():
+                if any(record["run_id"] == run_id for record in schedule["history"]):
+                    try:
+                        recipe = store.get(schedule["workflow_id"])
+                    except (FileNotFoundError, KeyError):
+                        continue
+                    break
+        if recipe is None:
             raise KeyError(run_id)
         events = EventLedger(self.manager.root / "task-recipe-traces.sqlite").events(run_id)
+        submitted = next(
+            (event for event in events if event.kind == "run.submitted"), None
+        )
         completed = next(
             (event for event in reversed(events) if event.kind == "run.completed"), None
         )
@@ -211,6 +237,10 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             "output": output.payload.get("output", "") if output else "",
             "task_url": f"/api/runs/{run_id}",
         }
+        if submitted is not None:
+            result["created_at"] = datetime.fromtimestamp(
+                submitted.timestamp
+            ).astimezone().isoformat(timespec="seconds")
         record = next(
             (
                 item
@@ -419,7 +449,9 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         if path == "/api/runs":
             schedule_sources = self._workflow_schedule_sources()
             runs: list[dict[str, object]] = []
+            included_run_ids: set[str] = set()
             for run in self.manager.list_runs():
+                included_run_ids.add(run["run_id"])
                 runs.append(
                     {
                         "run_id": run["run_id"],
@@ -440,8 +472,21 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                         recipe,
                         schedule_sources.get(run_id, {}),
                     )
-                    run["created_at"] = record.get("created_at")
+                    run.setdefault("created_at", record.get("created_at"))
                     runs.append(run)
+                    included_run_ids.add(run_id)
+            for run_id, source in schedule_sources.items():
+                if run_id in included_run_ids:
+                    continue
+                workflow_id = source.get("workflow_id")
+                if not isinstance(workflow_id, str):
+                    continue
+                try:
+                    recipe = recipe_store.get(workflow_id)
+                except (FileNotFoundError, KeyError):
+                    continue
+                run = self._recipe_run_detail(run_id, recipe, source)
+                runs.append(run)
             runs.sort(key=lambda run: _run_timestamp(run.get("created_at")), reverse=True)
             self._json({"runs": runs})
             return
@@ -1105,6 +1150,29 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 self._error(str(error), 400)
                 return
             self._json(schedule, 201)
+            return
+        schedule_run = re.fullmatch(
+            r"/api/workflow-schedules/([A-Za-z0-9_-]+)/run", path
+        )
+        if schedule_run:
+            try:
+                request = self._body()
+                if request not in ({}, None):
+                    raise ValueError("立即运行不接受额外参数。")
+                schedule_id = schedule_run.group(1)
+                schedule = self._workflow_schedule_store().get(schedule_id)
+                result = self._workflow_schedule_runner().run_now(
+                    schedule_id
+                )
+                result["schedule_id"] = schedule_id
+                result["schedule_name"] = schedule["workflow_name"]
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此定时任务。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json(result, 202)
             return
         schedule_action = re.fullmatch(
             r"/api/workflow-schedules/([A-Za-z0-9_-]+)/(pause|resume)", path

@@ -309,7 +309,7 @@ class WorkflowScheduleStore:
 
             query = (
                 "SELECT * FROM workflow_schedules "
-                "WHERE next_run_at IS NOT NULL AND next_run_at<=?"
+                "WHERE enabled=1 AND next_run_at IS NOT NULL AND next_run_at<=?"
             )
             query_args: tuple[Any, ...] = (current_text,)
             if schedule_id is not None:
@@ -375,6 +375,39 @@ class WorkflowScheduleStore:
                 })
         return claimed
 
+    def begin_run(
+        self, schedule_id: str, planned_at: datetime | None = None
+    ) -> dict[str, Any]:
+        """Create a history entry for an immediate run without changing its recurrence."""
+        current = _as_utc(planned_at or datetime.now(UTC))
+        current_text = _utc_text(current)
+        run_id = uuid.uuid4().hex
+        with closing(sqlite3.connect(self.path, timeout=15)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            db.row_factory = sqlite3.Row
+            row = db.execute(
+                "SELECT * FROM workflow_schedules WHERE id=?", (schedule_id,)
+            ).fetchone()
+            if row is None:
+                raise KeyError(schedule_id)
+            db.execute(
+                """UPDATE workflow_schedules SET last_run_id=?, last_run_status='running',
+                   last_run_at=?, updated_at=? WHERE id=?""",
+                (run_id, current_text, current_text, schedule_id),
+            )
+            db.execute(
+                """INSERT INTO workflow_schedule_runs
+                   (schedule_id, run_id, status, planned_at) VALUES (?, ?, 'running', ?)""",
+                (schedule_id, run_id, current_text),
+            )
+            return {
+                **dict(row),
+                "values": json.loads(row["values_json"]),
+                "run_id": run_id,
+                "planned_at": current_text,
+                "enabled": bool(row["enabled"]),
+            }
+
     def record_execution(
         self,
         schedule_id: str,
@@ -404,8 +437,8 @@ class WorkflowScheduleStore:
                 )
             db.execute(
                 """UPDATE workflow_schedules SET last_run_id=?, last_run_status=?,
-                   last_run_at=?, updated_at=? WHERE id=?""",
-                (run_id, status, finished_at, finished_at, schedule_id),
+                   last_run_at=?, updated_at=? WHERE id=? AND last_run_id=?""",
+                (run_id, status, finished_at, finished_at, schedule_id, run_id),
             )
             self._require(schedule_id, db)
         return self.get(schedule_id)

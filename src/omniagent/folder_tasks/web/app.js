@@ -77,6 +77,13 @@ const recipeResultOutput = document.querySelector("#recipe-result-output");
 const recipeResultArtifact = document.querySelector("#recipe-result-artifact");
 const recipeHistory = document.querySelector("#recipe-history");
 const recipeHistoryEmpty = document.querySelector("#recipe-history-empty");
+const recipeScheduleFrequency = document.querySelector("#recipe-schedule-frequency");
+const recipeScheduleStart = document.querySelector("#recipe-schedule-start");
+const recipeScheduleTimezone = document.querySelector("#recipe-schedule-timezone");
+const recipeScheduleCreate = document.querySelector("#recipe-schedule-create");
+const recipeScheduleMessage = document.querySelector("#recipe-schedule-message");
+const recipeScheduleList = document.querySelector("#recipe-schedule-list");
+const recipeScheduleEmpty = document.querySelector("#recipe-schedule-empty");
 const recipeCreateDialog = document.querySelector("#recipe-create-dialog");
 const recipeCreateForm = document.querySelector("#recipe-create-form");
 const recipeCreateName = document.querySelector("#recipe-create-name");
@@ -110,12 +117,14 @@ const state = {
   recipes: [],
   recipe: null,
   recipeHistory: [],
+  recipeSchedules: [],
   recipeValues: {},
   recipeFileNames: {},
   recipeSourceDocument: null,
   recipePreviewTimer: null,
   recipePreviewSequence: 0,
   recipeBusy: false,
+  recipeScheduleBusy: false,
   pendingRecipeApproval: null,
   latestRecipeRun: null,
 };
@@ -1547,11 +1556,206 @@ async function selectRecipe(recipeId) {
     recipeEditor.hidden = false;
     renderRecipeFields();
     renderRecipeHistory();
+    await loadRecipeSchedules();
     renderRecipeLibrary();
     showRecipeMessage("");
+    showRecipeScheduleMessage("");
     updateRecipePreview();
   } catch (error) {
     showRecipeMessage(`无法打开此模板。${error.message}`);
+  }
+}
+
+function localDateTimeValue(date) {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
+function formatRecipeScheduleDate(value, timezone) {
+  if (!value) return "未安排";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  try {
+    return new Intl.DateTimeFormat("zh-CN", {
+      year: "numeric", month: "2-digit", day: "2-digit", weekday: "short",
+      hour: "2-digit", minute: "2-digit", timeZone: timezone || "UTC",
+    }).format(date);
+  } catch {
+    return value;
+  }
+}
+
+function showRecipeScheduleMessage(message, kind = "error") {
+  recipeScheduleMessage.replaceChildren();
+  recipeScheduleMessage.classList.toggle("success", kind === "success");
+  recipeScheduleMessage.textContent = message;
+  recipeScheduleMessage.hidden = !message;
+}
+
+function renderRecipeSchedules() {
+  const schedules = state.recipeSchedules.filter((schedule) => schedule.workflow_id === state.recipe?.id);
+  const fragment = document.createDocumentFragment();
+  recipeScheduleEmpty.hidden = schedules.length > 0;
+  for (const schedule of schedules) {
+    const card = document.createElement("article");
+    card.className = "recipe-schedule-card";
+    const heading = document.createElement("div");
+    heading.className = "recipe-schedule-heading";
+    const name = document.createElement("strong");
+    const frequency = ({ once: "仅一次", daily: "每天", weekly: "每周" })[schedule.frequency] || schedule.frequency;
+    name.textContent = `${frequency} · ${schedule.timezone || "UTC"}`;
+    const status = document.createElement("span");
+    status.className = "recipe-schedule-state";
+    status.textContent = schedule.enabled ? "运行中" : "已暂停";
+    heading.append(name, status);
+    card.append(heading);
+
+    const nextRun = document.createElement("p");
+    nextRun.className = "recipe-schedule-detail";
+    nextRun.textContent = `下次运行：${formatRecipeScheduleDate(schedule.next_run_at, schedule.timezone)}`;
+    card.append(nextRun);
+    if (schedule.last_run_at) {
+      const lastRun = document.createElement("p");
+      lastRun.className = "recipe-schedule-detail";
+      lastRun.textContent = `上次运行：${formatRecipeScheduleDate(schedule.last_run_at, schedule.timezone)} · ${localizedStatus(schedule.last_run_status || "状态未知")}`;
+      card.append(lastRun);
+    }
+
+    const actions = document.createElement("div");
+    actions.className = "recipe-schedule-actions";
+    if (schedule.enabled || schedule.next_run_at) {
+      const toggle = document.createElement("button");
+      toggle.className = "text-button";
+      toggle.type = "button";
+      toggle.textContent = schedule.enabled ? "暂停" : "恢复";
+      toggle.addEventListener("click", () => void toggleRecipeSchedule(schedule));
+      actions.append(toggle);
+    }
+    const runNow = document.createElement("button");
+    runNow.className = "text-button";
+    runNow.type = "button";
+    runNow.textContent = "立即运行";
+    runNow.addEventListener("click", () => void runRecipeScheduleNow(schedule));
+    actions.append(runNow);
+    card.append(actions);
+
+    const history = Array.isArray(schedule.history) ? schedule.history : [];
+    if (history.length) {
+      const historyBlock = document.createElement("div");
+      historyBlock.className = "recipe-schedule-history";
+      for (const run of [...history].reverse()) {
+        const row = document.createElement("p");
+        row.className = "recipe-schedule-run";
+        const time = run.started_at || run.executed_at || run.run_at || run.created_at || run.planned_at;
+        row.append(document.createTextNode(`${time ? formatRecipeScheduleDate(time, schedule.timezone) : "运行记录"} · ${localizedStatus(run.status || "状态未知")}`));
+        if (run.run_id) {
+          const link = document.createElement("a");
+          link.href = `/folder-tasks?run_id=${encodeURIComponent(run.run_id)}`;
+          link.textContent = "查看结果";
+          row.append(link);
+        }
+        historyBlock.append(row);
+      }
+      card.append(historyBlock);
+    }
+    fragment.append(card);
+  }
+  recipeScheduleList.replaceChildren(fragment);
+}
+
+async function loadRecipeSchedules() {
+  if (!state.recipe) return;
+  try {
+    const payload = await apiRequest("/api/workflow-schedules");
+    state.recipeSchedules = Array.isArray(payload.schedules) ? payload.schedules : [];
+    renderRecipeSchedules();
+  } catch (error) {
+    showRecipeScheduleMessage(`无法加载定时计划。${error.message}`);
+  }
+}
+
+async function createRecipeSchedule() {
+  if (!state.recipe || state.recipeScheduleBusy) return;
+  if (!recipeScheduleStart.value || !recipeScheduleTimezone.value.trim()) {
+    showRecipeScheduleMessage("请填写首次运行时间和时区。");
+    return;
+  }
+  state.recipeScheduleBusy = true;
+  recipeScheduleCreate.disabled = true;
+  showRecipeScheduleMessage("");
+  try {
+    const definition = currentRecipeDefinition();
+    const saved = await apiRequest(`/api/task-recipes/${encodeURIComponent(state.recipe.id)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(definition),
+    });
+    state.recipe = saved.recipe || saved;
+    await apiRequest("/api/workflow-schedules", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        workflow_id: state.recipe.id,
+        values: currentRecipeValues(),
+        frequency: recipeScheduleFrequency.value,
+        timezone: recipeScheduleTimezone.value.trim(),
+        start_at: recipeScheduleStart.value,
+        provider: null,
+      }),
+    });
+    await loadRecipeSchedules();
+    showRecipeScheduleMessage("定时计划已创建。", "success");
+  } catch (error) {
+    showRecipeScheduleMessage(`无法创建定时计划。${error.message}`);
+  } finally {
+    state.recipeScheduleBusy = false;
+    recipeScheduleCreate.disabled = false;
+  }
+}
+
+async function toggleRecipeSchedule(schedule) {
+  if (state.recipeScheduleBusy) return;
+  const action = schedule.enabled ? "pause" : "resume";
+  state.recipeScheduleBusy = true;
+  showRecipeScheduleMessage("");
+  try {
+    await apiRequest(`/api/workflow-schedules/${encodeURIComponent(schedule.id)}/${action}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    await loadRecipeSchedules();
+    showRecipeScheduleMessage(schedule.enabled ? "定时计划已暂停。" : "定时计划已恢复。", "success");
+  } catch (error) {
+    showRecipeScheduleMessage(`无法${schedule.enabled ? "暂停" : "恢复"}定时计划。${error.message}`);
+  } finally {
+    state.recipeScheduleBusy = false;
+  }
+}
+
+async function runRecipeScheduleNow(schedule) {
+  if (state.recipeScheduleBusy) return;
+  state.recipeScheduleBusy = true;
+  showRecipeScheduleMessage("");
+  try {
+    const result = await apiRequest(`/api/workflow-schedules/${encodeURIComponent(schedule.id)}/run`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+    await loadRecipeSchedules();
+    showRecipeScheduleMessage(result.run_id ? `已立即运行，运行编号 ${result.run_id}。` : "已立即运行工作流。", "success");
+    if (result.run_id) {
+      const link = document.createElement("a");
+      link.href = `/folder-tasks?run_id=${encodeURIComponent(result.run_id)}`;
+      link.textContent = "查看运行结果";
+      link.className = "recipe-schedule-message-link";
+      recipeScheduleMessage.append(document.createTextNode(" "), link);
+    }
+  } catch (error) {
+    showRecipeScheduleMessage(`无法立即运行工作流。${error.message}`);
+  } finally {
+    state.recipeScheduleBusy = false;
   }
 }
 
@@ -2006,6 +2210,7 @@ recipeFields.addEventListener("input", updateRecipePreview);
 document.querySelector("#recipe-add-field").addEventListener("click", addRecipeField);
 recipeSave.addEventListener("click", saveRecipe);
 recipeRun.addEventListener("click", runRecipe);
+recipeScheduleCreate.addEventListener("click", createRecipeSchedule);
 recipeUseInstructions.addEventListener("change", updateRecipeCreateControls);
 recipeUseAttachment.addEventListener("change", updateRecipeCreateControls);
 recipeCreateName.addEventListener("input", updateRecipeCreateControls);
@@ -2017,6 +2222,9 @@ recipeCreateForm.addEventListener("submit", (event) => {
 document.querySelector("#recipe-create-cancel").addEventListener("click", () => {
   recipeCreateDialog.close();
 });
+
+recipeScheduleTimezone.value = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+recipeScheduleStart.value = localDateTimeValue(new Date(Date.now() + 5 * 60_000));
 
 folderInput.addEventListener("change", async () => {
   const selected = Array.from(folderInput.files || []);
