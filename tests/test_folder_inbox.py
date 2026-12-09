@@ -175,3 +175,32 @@ def test_start_can_explicitly_process_files_previously_marked_ignored(tmp_path, 
     assert records[0]["status"] == "completed"
     assert records[0]["run_id"]
     service.close()
+
+
+def test_name_mapping_processes_non_utf8_files(tmp_path, monkeypatch):
+    monkeypatch.setenv("OMNIAGENT_PROVIDER", "local-text")
+    data_dir = tmp_path / "app"
+    folder = tmp_path / "incoming"
+    folder.mkdir()
+    (folder / "说明.bin").write_bytes(b"\xff\x00\xfe")
+    recipe = TaskRecipe.create(
+        name="整理文件名",
+        instruction_template="请整理这个文件名：{{filename}}",
+        fields=[RecipeField("filename", "文件名")],
+    )
+    TaskRecipeStore(data_dir / "task-recipes").save(recipe)
+    service = FolderInboxService(data_dir, interval=0.02, settle_seconds=0.01)
+    service.configure(
+        {
+            "workflow_id": recipe.id,
+            "directory": str(folder),
+            "extensions": ["bin"],
+            "input_mapping": {"filename": "name"},
+        }
+    )
+
+    service.start(process_existing=True)
+    records = _wait_for(service, 1)
+    assert records[0]["status"] == "completed"
+    assert records[0]["file_name"] == "说明.bin"
+    service.close()

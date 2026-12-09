@@ -462,7 +462,9 @@ class FolderInboxService:
             recipe = self._recipes.get(config["workflow_id"])
             path = Path(record["path"])
             before = self._signature(path)
-            content = path.read_text(encoding="utf-8")
+            content = None
+            if "content" in config["input_mapping"].values():
+                content = path.read_text(encoding="utf-8")
             after = self._signature(path)
             with self._lock:
                 record = self._find_record(record_id)
@@ -474,6 +476,7 @@ class FolderInboxService:
             for field in recipe.fields:
                 source = config["input_mapping"].get(field.name)
                 if source == "content":
+                    assert content is not None
                     values[field.name] = content
                 elif source == "name":
                     values[field.name] = path.name

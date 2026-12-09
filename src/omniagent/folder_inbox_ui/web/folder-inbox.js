@@ -186,7 +186,7 @@ function renderRecords() {
     const status = element("span", "record-status", statusLabel(record.status));
     status.dataset.status = statusStyle(record.status);
     const actions = element("div", "record-actions");
-    addLink(actions, "运行详情", record.run_url || (record.run_id ? `/?run_id=${encodeURIComponent(record.run_id)}` : ""));
+    addLink(actions, "运行详情", record.run_url || (record.run_id ? `/folder-tasks?run_id=${encodeURIComponent(record.run_id)}` : ""));
     addLink(actions, "查看成果", record.result_url);
     if (["failed", "error"].includes(record.status)) {
       const retry = element("button", "", "重试启动");
@@ -308,6 +308,7 @@ stopButton.addEventListener("click", () => withBusy(async () => {
   showMessage("收件箱已停止。之后新增的文件不会启动工作流。", true);
 }));
 processExistingButton.addEventListener("click", () => withBusy(async () => {
+  if (formDirty) await saveConfig();
   await api("/api/folder-inbox/process-existing", {});
   showMessage("已开始检查目录内尚未处理的文件。", true);
 }));
@@ -341,7 +342,11 @@ document.querySelector("#paste-directory").addEventListener("click", async () =>
   try {
     if (!navigator.clipboard?.readText) throw new Error("当前浏览器无法读取剪贴板，请直接粘贴路径。");
     const path = await navigator.clipboard.readText();
-    if (path.trim()) directoryInput.value = path.trim().replace(/^['"]|['"]$/g, "");
+    if (path.trim()) {
+      directoryInput.value = path.trim().replace(/^['"]|['"]$/g, "");
+      formDirty = true;
+      showMessage("已粘贴目录路径。请保存设置或开启收件箱。", true);
+    }
   } catch (error) {
     showMessage(error.message || "请直接粘贴目录路径。");
     directoryInput.focus();

@@ -76,6 +76,9 @@ def test_folder_inbox_web_flow_runs_existing_file_and_opens_run_detail(tmp_path,
         assert '"/api/folder-inbox/choose-directory"' in inbox_script
         assert 'chooseDirectoryButton.addEventListener("click"' in inbox_script
         assert "directoryInput.value = result.directory" in inbox_script
+        assert "formDirty = true;" in inbox_script
+        assert "if (formDirty) await saveConfig();" in inbox_script
+        assert '`/folder-tasks?run_id=${encodeURIComponent(record.run_id)}`' in inbox_script
         assert 'workflowSelect.addEventListener("change"' in inbox_script
         assert "select.dataset.field = field.name" in inbox_script
         assert 'new Option("文件内容（UTF-8）", "content")' in inbox_script
@@ -96,9 +99,11 @@ def test_folder_inbox_web_flow_runs_existing_file_and_opens_run_detail(tmp_path,
         )
         assert configured["config"]["input_mapping"] == {"document": "content"}
         _, started = _request(
-            base_url, "/api/folder-inbox/start", {"process_existing": True}
+            base_url, "/api/folder-inbox/start", {"process_existing": False}
         )
         assert started["enabled"] is True
+        _, queued = _request(base_url, "/api/folder-inbox/process-existing", {})
+        assert queued["records"][0]["file_name"] == file_path.name
 
         deadline = time.monotonic() + 10
         record = None

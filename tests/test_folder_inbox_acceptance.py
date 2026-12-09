@@ -62,6 +62,13 @@ def _start_application(data_dir: Path) -> tuple[subprocess.Popen[str], str]:
         part for part in (source_root, env.get("PYTHONPATH", "")) if part
     )
     env["OMNIAGENT_PROVIDER"] = "local-text"
+    for key in (
+        "OMNIAGENT_API_KEY",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+    ):
+        env.pop(key, None)
     process = subprocess.Popen(
         command,
         cwd=Path(__file__).resolve().parents[1],
@@ -263,7 +270,18 @@ def test_real_application_processes_restarts_reprocesses_and_stops_folder_inbox(
                 "input_mapping": {"document": "content"},
             },
         )
+        preexisting = {
+            "开启前已有.txt": "预存记录：归档前请确认发布说明中的版本号。"
+        }
+        for filename, content in preexisting.items():
+            (folder / filename).write_text(content, encoding="utf-8")
         _api(base_url, "/api/folder-inbox/start", {"process_existing": False})
+        _api(base_url, "/api/folder-inbox/process-existing", {})
+
+        existing_records = _wait_for_records(base_url, 1)
+        assert existing_records[0]["file_name"] == "开启前已有.txt"
+        existing_record = existing_records[0]
+        assert existing_record["run_id"]
 
         originals = {
             "项目决定.txt": "原创记录一：团队决定下周发布搜索功能。",
@@ -272,11 +290,11 @@ def test_real_application_processes_restarts_reprocesses_and_stops_folder_inbox(
         for filename, content in originals.items():
             (folder / filename).write_text(content, encoding="utf-8")
 
-        records = _wait_for_records(base_url, 2)
+        records = _wait_for_records(base_url, 3)
         by_name = {record["file_name"]: record for record in records}
-        assert set(by_name) == set(originals)
+        assert set(by_name) == set(preexisting) | set(originals)
         run_ids = []
-        for filename, original in originals.items():
+        for filename, original in {**preexisting, **originals}.items():
             record = by_name[filename]
             run_ids.append(record["run_id"])
             assert record["status"] == "completed"
@@ -293,15 +311,15 @@ def test_real_application_processes_restarts_reprocesses_and_stops_folder_inbox(
         time.sleep(1.7)
         after_restart = _api(base_url, "/api/folder-inbox")
         assert after_restart["enabled"] is True
-        assert len(after_restart["records"]) == 2
+        assert len(after_restart["records"]) == 3
         assert {record["run_id"] for record in after_restart["records"]} == set(run_ids)
 
         first = next(
             record for record in after_restart["records"] if record["file_name"] == "项目决定.txt"
         )
         _api(base_url, f"/api/folder-inbox/records/{first['id']}/reprocess", {})
-        repeated = _wait_for_records(base_url, 3)
-        assert len(repeated) == 3
+        repeated = _wait_for_records(base_url, 4)
+        assert len(repeated) == 4
         repeated_record = next(
             record for record in repeated if record.get("source_record_id") == first["id"]
         )
@@ -314,7 +332,7 @@ def test_real_application_processes_restarts_reprocesses_and_stops_folder_inbox(
         time.sleep(1.7)
         stopped = _api(base_url, "/api/folder-inbox")
         assert stopped["enabled"] is False
-        assert len(stopped["records"]) == 3
+        assert len(stopped["records"]) == 4
         print(f"实际应用启动命令：{command}")
         print(f"收件箱验收运行编号：{', '.join([*run_ids, repeated_record['run_id']])}")
     finally:
