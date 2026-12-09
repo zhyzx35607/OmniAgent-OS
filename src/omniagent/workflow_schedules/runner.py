@@ -75,6 +75,8 @@ class WorkflowScheduleRunner:
                 run_id=run_id,
                 schedule_id=schedule_id,
                 schedule_values=schedule["values"],
+                schedule_trigger=schedule["trigger"],
+                schedule_planned_at=schedule["planned_at"],
             )
             if result["status"] != "completed":
                 raise RuntimeError(f"工作流运行状态为 {result['status']}")

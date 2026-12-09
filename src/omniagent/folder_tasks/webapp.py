@@ -160,11 +160,13 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         sources: dict[str, dict[str, object]] = {}
         for schedule in self._workflow_schedule_store().list():
             for record in schedule["history"]:
+                trigger = record.get("trigger", "scheduled")
                 sources[record["run_id"]] = {
                     "schedule_id": schedule["id"],
                     "schedule_name": schedule["workflow_name"],
                     "workflow_id": schedule["workflow_id"],
                     "source": "定时计划",
+                    "trigger": trigger,
                     "planned_at": record["planned_at"],
                     "timezone": schedule["timezone"],
                     "finished_at": record.get("finished_at"),
@@ -190,6 +192,9 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 "schedule_name": recipe_names.get(recipe_id, "定时工作流"),
                 "workflow_id": recipe_id,
                 "source": "定时计划",
+                "trigger": event.payload.get("workflow_schedule_trigger", "scheduled"),
+                "planned_at": event.payload.get("workflow_schedule_planned_at"),
+                "inputs": event.payload.get("schedule_values", {}),
             }
         return sources
 

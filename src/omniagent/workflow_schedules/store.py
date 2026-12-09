@@ -100,6 +100,7 @@ class WorkflowScheduleStore:
                     run_id TEXT NOT NULL UNIQUE,
                     status TEXT NOT NULL,
                     planned_at TEXT NOT NULL,
+                    trigger TEXT NOT NULL DEFAULT 'scheduled',
                     finished_at TEXT,
                     output_url TEXT,
                     error TEXT
@@ -108,6 +109,15 @@ class WorkflowScheduleStore:
                     ON workflow_schedule_runs(schedule_id, id DESC);
                 """
             )
+            run_columns = {
+                row[1]
+                for row in db.execute("PRAGMA table_info(workflow_schedule_runs)")
+            }
+            if "trigger" not in run_columns:
+                db.execute(
+                    """ALTER TABLE workflow_schedule_runs
+                       ADD COLUMN trigger TEXT NOT NULL DEFAULT 'scheduled'"""
+                )
 
     def create(
         self,
@@ -361,7 +371,8 @@ class WorkflowScheduleStore:
                 )
                 db.execute(
                     """INSERT INTO workflow_schedule_runs
-                       (schedule_id, run_id, status, planned_at) VALUES (?, ?, 'running', ?)""",
+                       (schedule_id, run_id, status, planned_at, trigger)
+                       VALUES (?, ?, 'running', ?, 'scheduled')""",
                     (row["id"], run_id, planned_at),
                 )
                 claimed.append({
@@ -370,6 +381,7 @@ class WorkflowScheduleStore:
                     "values": json.loads(row["values_json"]),
                     "run_id": run_id,
                     "planned_at": planned_at,
+                    "trigger": "scheduled",
                     "next_run_at": next_run,
                     "enabled": bool(enabled),
                 })
@@ -397,7 +409,8 @@ class WorkflowScheduleStore:
             )
             db.execute(
                 """INSERT INTO workflow_schedule_runs
-                   (schedule_id, run_id, status, planned_at) VALUES (?, ?, 'running', ?)""",
+                   (schedule_id, run_id, status, planned_at, trigger)
+                   VALUES (?, ?, 'running', ?, 'manual')""",
                 (schedule_id, run_id, current_text),
             )
             return {
@@ -405,6 +418,7 @@ class WorkflowScheduleStore:
                 "values": json.loads(row["values_json"]),
                 "run_id": run_id,
                 "planned_at": current_text,
+                "trigger": "manual",
                 "enabled": bool(row["enabled"]),
             }
 
@@ -431,8 +445,9 @@ class WorkflowScheduleStore:
                     raise KeyError(run_id)
                 db.execute(
                     """INSERT INTO workflow_schedule_runs
-                       (schedule_id, run_id, status, planned_at, finished_at, output_url, error)
-                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                       (schedule_id, run_id, status, planned_at, trigger,
+                        finished_at, output_url, error)
+                       VALUES (?, ?, ?, ?, 'scheduled', ?, ?, ?)""",
                     (schedule_id, run_id, status, planned_at, finished_at, output_url, error),
                 )
             db.execute(
@@ -458,7 +473,7 @@ class WorkflowScheduleStore:
         result["history"] = [
             dict(run)
             for run in db.execute(
-                """SELECT run_id, status, planned_at, finished_at, output_url, error
+                """SELECT run_id, status, trigger, planned_at, finished_at, output_url, error
                    FROM workflow_schedule_runs WHERE schedule_id=? ORDER BY id DESC""",
                 (row["id"],),
             ).fetchall()

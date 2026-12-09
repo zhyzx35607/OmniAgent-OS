@@ -1656,7 +1656,8 @@ function renderRecipeSchedules() {
         const row = document.createElement("p");
         row.className = "recipe-schedule-run";
         const time = run.started_at || run.executed_at || run.run_at || run.created_at || run.planned_at;
-        row.append(document.createTextNode(`${time ? formatRecipeScheduleDate(time, schedule.timezone) : "运行记录"} · ${localizedStatus(run.status || "状态未知")}`));
+        const trigger = run.trigger === "manual" ? "立即运行" : run.trigger === "scheduled" ? "定时触发" : "运行记录";
+        row.append(document.createTextNode(`${time ? formatRecipeScheduleDate(time, schedule.timezone) : "运行记录"} · ${trigger} · ${localizedStatus(run.status || "状态未知")}`));
         if (run.run_id) {
           const link = document.createElement("a");
           link.href = `/folder-tasks?run_id=${encodeURIComponent(run.run_id)}`;

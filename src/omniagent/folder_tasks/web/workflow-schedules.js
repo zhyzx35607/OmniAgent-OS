@@ -183,6 +183,13 @@ function addHistory(card, schedule) {
     const row = element("li", "");
     const status = String(run.status || "unknown").toLowerCase();
     row.append(element("span", "schedule-run-status", runStatusNames[status] || run.status || "状态未知"));
+    if (run.trigger) {
+      row.append(element(
+        "span",
+        "schedule-history-time",
+        run.trigger === "manual" ? "触发来源：立即运行" : "触发来源：定时计划",
+      ));
+    }
     if (run.planned_at) {
       row.append(element("span", "schedule-history-time", `计划时间：${formatDate(run.planned_at, schedule.timezone)}`));
     }
@@ -218,9 +225,12 @@ function renderRuns() {
     const title = element("div", "");
     title.append(element("h3", "schedule-title", run.workflow_name || run.schedule_name || "工作流运行"));
     const scheduled = Boolean(run.schedule_id || run.schedule_name || run.planned_at);
-    const source = scheduled
-      ? `定时计划运行${run.schedule_name ? ` · ${run.schedule_name}` : ""}`
-      : "手动运行";
+    const trigger = run.trigger === "manual"
+      ? "立即运行"
+      : run.trigger === "scheduled" ? "定时触发" : scheduled ? "定时计划运行" : "手动运行";
+    const source = scheduled && run.schedule_name
+      ? `${trigger} · ${run.schedule_name}`
+      : trigger;
     title.append(element("p", "schedule-meta", source));
     heading.append(title);
 

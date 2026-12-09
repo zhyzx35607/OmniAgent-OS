@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import time
 from datetime import datetime, timedelta
 from http.server import ThreadingHTTPServer
@@ -30,6 +31,40 @@ def _schedule_request(base_url: str, path: str, *, method: str = "GET", body=Non
     )
     with urlopen(request) as response:
         return response.status, json.loads(response.read())
+
+
+def test_store_migrates_existing_run_history_with_scheduled_source(tmp_path):
+    path = tmp_path / "workflow-schedules.sqlite"
+    with sqlite3.connect(path) as db:
+        db.execute(
+            """CREATE TABLE workflow_schedule_runs (
+                   id INTEGER PRIMARY KEY AUTOINCREMENT,
+                   schedule_id TEXT NOT NULL,
+                   run_id TEXT NOT NULL UNIQUE,
+                   status TEXT NOT NULL,
+                   planned_at TEXT NOT NULL,
+                   finished_at TEXT,
+                   output_url TEXT,
+                   error TEXT
+               )"""
+        )
+        db.execute(
+            """INSERT INTO workflow_schedule_runs
+               (schedule_id, run_id, status, planned_at)
+               VALUES ('legacy-schedule', 'legacy-run', 'completed', '2026-01-01T00:00:00Z')"""
+        )
+
+    store = WorkflowScheduleStore(path)
+    schedule = store.create("daily-summary", {}, "once", "UTC", _local_start())
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "UPDATE workflow_schedule_runs SET schedule_id=? WHERE run_id='legacy-run'",
+            (schedule["id"],),
+        )
+
+    history = store.get(schedule["id"])["history"]
+    assert history[0]["run_id"] == "legacy-run"
+    assert history[0]["trigger"] == "scheduled"
 
 
 def test_schedule_store_shows_timezone_next_runs_and_missed_occurrences(tmp_path):
@@ -121,6 +156,9 @@ def test_older_run_completion_does_not_replace_newer_last_run(tmp_path):
     planned_time = datetime.fromisoformat(planned_at.replace("Z", "+00:00"))
     scheduled_run = store.claim_due(planned_time)[0]
     immediate_run = store.begin_run(schedule["id"])
+    history = {item["run_id"]: item for item in store.get(schedule["id"])["history"]}
+    assert history[scheduled_run["run_id"]]["trigger"] == "scheduled"
+    assert history[immediate_run["run_id"]]["trigger"] == "manual"
 
     store.record_execution(
         schedule["id"],
@@ -170,6 +208,7 @@ def test_runner_executes_saved_recipe_and_publishes_downloadable_run(tmp_path):
 
     history = schedules.get(schedule["id"])["history"]
     assert history[0]["status"] == "completed"
+    assert history[0]["trigger"] == "scheduled"
     assert history[0]["output_url"].endswith(f"/runs/{history[0]['run_id']}/artifact")
     assert recipes.run_history(recipe.id)[0]["run_id"] == history[0]["run_id"]
 
@@ -289,11 +328,13 @@ def test_schedule_web_flow_runs_saved_workflow_and_lists_its_result(tmp_path):
         assert listed_run["schedule_id"] == schedule_id
         assert listed_run["schedule_name"] == recipe.name
         assert listed_run["planned_at"] == execution["planned_at"]
+        assert listed_run["trigger"] == "manual"
 
         _, detail = _schedule_request(base_url, f"/api/runs/{execution['run_id']}")
         assert detail["schedule_id"] == schedule_id
         assert detail["schedule_name"] == recipe.name
         assert detail["planned_at"] == execution["planned_at"]
+        assert detail["trigger"] == "manual"
         assert detail["status"] == "completed"
         assert "已更新的资料" in detail["output"]
         with urlopen(base_url + detail["result_url"]) as response:
@@ -311,6 +352,8 @@ def test_schedule_web_flow_runs_saved_workflow_and_lists_its_result(tmp_path):
         )
         assert listed_after_delete["schedule_id"] == schedule_id
         assert listed_after_delete["schedule_name"] == recipe.name
+        assert listed_after_delete["trigger"] == "manual"
+        assert listed_after_delete["planned_at"] == execution["planned_at"]
     finally:
         runner.stop()
         server.shutdown()

@@ -38,6 +38,8 @@ def submit_request(
     run_id: str | None = None,
     schedule_id: str | None = None,
     schedule_values: dict[str, str] | None = None,
+    schedule_trigger: str | None = None,
+    schedule_planned_at: str | None = None,
 ) -> dict[str, Any]:
     """Run one new request, recording its scheduler task, trace, and output artifact.
 
@@ -75,6 +77,10 @@ def submit_request(
         reusable_metadata.update(
             {"workflow_schedule_id": schedule_id, "schedule_values": schedule_values}
         )
+        if schedule_trigger is not None:
+            reusable_metadata["workflow_schedule_trigger"] = schedule_trigger
+        if schedule_planned_at is not None:
+            reusable_metadata["workflow_schedule_planned_at"] = schedule_planned_at
     selected_policy = (
         Policy.load(str(policy_path))
         if policy_path

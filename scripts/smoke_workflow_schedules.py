@@ -78,6 +78,7 @@ def main() -> int:
             schedule_id = created["id"]
             execution = wait_for_execution(base_url, schedule_id)
             assert execution["status"] == "completed", execution
+            assert execution["trigger"] == "scheduled", execution
 
             _, runs = request_json(base_url, "/api/runs")
             listed_run = next(
@@ -85,13 +86,19 @@ def main() -> int:
             )
             assert listed_run["schedule_id"] == schedule_id
             assert listed_run["schedule_name"] == "本地文件摘要"
+            assert listed_run["source"] == "定时计划"
+            assert listed_run["trigger"] == "scheduled"
             assert listed_run["planned_at"] == execution["planned_at"]
+            assert listed_run["finished_at"]
 
             _, detail = request_json(base_url, f"/api/runs/{execution['run_id']}")
             assert detail["status"] == "completed", detail
             assert detail["schedule_id"] == schedule_id
             assert detail["schedule_name"] == "本地文件摘要"
+            assert detail["source"] == "定时计划"
+            assert detail["trigger"] == "scheduled"
             assert detail["planned_at"] == execution["planned_at"]
+            assert detail["finished_at"]
             assert marker in detail["output"]
             with urlopen(base_url + detail["result_url"], timeout=10) as response:
                 assert marker in response.read().decode("utf-8")
