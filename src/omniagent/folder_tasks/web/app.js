@@ -2139,11 +2139,24 @@ function renderRecipeHistory() {
   for (const record of records) {
     const row = document.createElement("div");
     row.className = "recipe-history-row";
+    row.dataset.compareRun = record.run_id;
     const main = document.createElement("div");
     main.className = "recipe-history-row-main";
     const description = document.createElement("span");
     description.textContent = `${record.run_id} · ${localizedStatus(record.status || "completed")}`;
     main.append(description);
+    const compareLabel = document.createElement("label");
+    compareLabel.className = "recipe-history-compare-choice";
+    const compareInput = document.createElement("input");
+    compareInput.type = "checkbox";
+    compareInput.dataset.compareRun = record.run_id;
+    compareInput.setAttribute("aria-label", `选择运行 ${record.run_id} 参与比较`);
+    compareLabel.append(compareInput, document.createTextNode("选择比较"));
+    main.append(compareLabel);
+    const detailLink = document.createElement("a");
+    detailLink.href = `/folder-tasks?run_id=${encodeURIComponent(record.run_id)}`;
+    detailLink.textContent = "运行详情";
+    main.append(detailLink);
     if (record.artifact_url) {
       const link = document.createElement("a");
       link.href = record.artifact_url;
@@ -2175,6 +2188,9 @@ function renderRecipeHistory() {
     fragment.append(row);
   }
   recipeHistory.replaceChildren(fragment);
+  const selected = recipeHistory.querySelectorAll("[data-compare-run]:checked").length;
+  const compareButton = document.querySelector("#recipe-compare-selected");
+  if (compareButton) compareButton.disabled = selected !== 2;
 }
 
 function recipeOutputText(value) {

@@ -22,6 +22,7 @@
         <a class="nav-link" href="/folder-inbox">文件收件箱</a>
         <a class="nav-link" href="/table-runs">表格运行</a>
         <a class="nav-link" href="/workflow-schedules">定时工作流</a>
+        <a class="nav-link" href="#saved-comparisons">运行比较</a>
         <a class="nav-link" href="#task-recipes">任务模板</a>
       </nav>
       <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> 本地工作区</span>
@@ -246,12 +247,12 @@
 
       <section id="saved-comparisons" class="comparison-section card" aria-labelledby="comparisons-title">
         <div class="panel-heading">
-          <div><p class="eyebrow">已保存结果</p><h2 id="comparisons-title">对比已完成的运行</h2></div>
+          <div><p class="eyebrow">运行记录</p><h2 id="comparisons-title">并排比较工作流运行</h2></div>
         </div>
         <div class="comparison-picker-grid">
-          <label class="field-label" for="compare-left">第一个运行<select id="compare-left" class="execution-select"></select></label>
-          <label class="field-label" for="compare-right">第二个运行<select id="compare-right" class="execution-select"></select></label>
-          <button id="compare-selected" class="primary-button" type="button">对比运行</button>
+          <label class="field-label" for="compare-left">运行一<select id="compare-left" class="execution-select"></select></label>
+          <label class="field-label" for="compare-right">运行二<select id="compare-right" class="execution-select"></select></label>
+          <button id="compare-selected" class="primary-button" type="button" disabled>比较运行</button>
         </div>
         <p id="comparison-message" class="message" role="status" hidden></p>
         <div id="comparison-history" class="comparison-history" aria-live="polite"></div>
@@ -340,6 +341,10 @@
             </section>
             <div class="recipe-history-block">
               <h3>最近运行</h3>
+              <div class="recipe-history-compare-toolbar">
+                <button id="recipe-compare-selected" class="primary-button" type="button" aria-label="比较所选的两次工作流运行" disabled>比较所选运行</button>
+                <span id="recipe-compare-message" class="field-hint" role="status" aria-live="polite" hidden></span>
+              </div>
               <div id="recipe-history" class="recipe-history"></div>
               <p id="recipe-history-empty" class="field-hint">暂无运行记录。</p>
             </div>

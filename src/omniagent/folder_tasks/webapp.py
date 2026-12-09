@@ -424,7 +424,9 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             file_path = TABLE_RUNS_WEB_ROOT / name
         elif path.startswith("/folder-tasks/assets/"):
             name = path.removeprefix("/folder-tasks/assets/")
-            if name not in {"app.js", "clarifications.js", "inbox.js", "styles.css"}:
+            if name not in {
+                "app.js", "clarifications.js", "inbox.js", "result_compare.js", "styles.css"
+            }:
                 self._error("未找到请求的界面资源。", 404)
                 return
             file_path = WEB_ROOT / name

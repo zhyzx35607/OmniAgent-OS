@@ -51,6 +51,39 @@ def _completed_runs(manager: FolderTaskManager, monkeypatch) -> tuple[str, str]:
     return ids[0], ids[1]
 
 
+def _workflow_runs_with_different_outcomes(
+    manager: FolderTaskManager, monkeypatch
+) -> tuple[str, str]:
+    import omniagent.folder_tasks.manager as manager_module
+
+    attempts = 0
+
+    def finish(documents, instruction, **kwargs):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise RuntimeError("deliberate workflow failure")
+        return {
+            "documents": {
+                document.document_id: {
+                    "status": "succeeded",
+                    "text": f"Result for {document.path}: updated input",
+                }
+                for document in documents
+            }
+        }
+
+    monkeypatch.setattr(manager_module, "run_documents", finish)
+    ids = []
+    for content in ("original input", "updated input"):
+        run = manager.start_run(
+            "Write a concise brief", [{"path": "brief.txt", "content": content}]
+        )
+        manager.wait(run["run_id"])
+        ids.append(run["run_id"])
+    return ids[0], ids[1]
+
+
 def test_workspace_saves_and_reopens_comparison_notes_preference_and_html(tmp_path, monkeypatch):
     manager = FolderTaskManager(tmp_path / "workspace")
     left_id, right_id = _completed_runs(manager, monkeypatch)
@@ -86,6 +119,56 @@ def test_workspace_saves_and_reopens_comparison_notes_preference_and_html(tmp_pa
         assert headers.get_content_type() == "text/html"
         assert b"Choose the warmer tone." in html_bytes
         assert b"Write a concise brief" in html_bytes
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+
+
+def test_workspace_compares_workflow_inputs_outcomes_and_links(tmp_path, monkeypatch):
+    manager = FolderTaskManager(tmp_path / "workspace")
+    failed_id, completed_id = _workflow_runs_with_different_outcomes(manager, monkeypatch)
+    handler = type("ComparisonHandler", (FolderTaskHandler,), {"manager": manager})
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    try:
+        _, runs_bytes = _request(base, "/api/result-comparisons/runs")
+        runs = {item["run_id"]: item for item in json.loads(runs_bytes)["runs"]}
+        assert runs[failed_id]["status"] == "failed"
+        assert runs[completed_id]["status"] == "completed"
+
+        _, comparison_bytes = _request(
+            base,
+            "/api/result-comparisons",
+            "POST",
+            {"left_run_id": failed_id, "right_run_id": completed_id},
+        )
+        comparison = json.loads(comparison_bytes)
+        left, right = comparison["left"], comparison["right"]
+        assert left["status"] == "failed"
+        assert right["status"] == "completed"
+        assert left["inputs"][0]["text"] == "original input"
+        assert right["inputs"][0]["text"] == "updated input"
+        assert left["instruction"] == right["instruction"] == "Write a concise brief"
+        assert "Result for brief.txt: updated input" in right["summary"]
+        assert left["metrics"]["elapsed_seconds"] >= 0
+        assert right["metrics"]["elapsed_seconds"] >= 0
+        assert left["detail_url"] == f"/folder-tasks?run_id={failed_id}"
+        assert right["detail_url"] == f"/folder-tasks?run_id={completed_id}"
+
+        result = next(
+            item
+            for item in comparison["artifacts"]
+            if item["path"].endswith("brief.txt.result.md")
+        )
+        assert result["status"] == "added"
+        assert result["right"]["download_url"].startswith(f"/api/runs/{completed_id}/")
+        with urlopen(base + result["right"]["download_url"]) as response:
+            assert "Result for brief.txt: updated input" in response.read().decode("utf-8")
+        _, detail_bytes = _request(base, f"/api/runs/{completed_id}")
+        assert json.loads(detail_bytes)["run_id"] == completed_id
     finally:
         server.shutdown()
         server.server_close()

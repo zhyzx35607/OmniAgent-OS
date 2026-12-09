@@ -10,6 +10,7 @@ OmniAgent-OS 是一个轻量级 Python 智能体运行框架。它通过可重�
 - 在运行详情页或 CLI 查看代理任务状态与进度，暂停后检查并继续，或取消任务。运行详情和已有成果仍可查看。
 - 将 CSV 行映射到工作流，逐行运行并保留每行对应的真实运行详情。
 - 为已保存的工作流设置每日或每周定时运行，可暂停、恢复或立即运行，并从运行记录查看每次执行结果。
+- 在运行记录中选择两次已完成的工作流运行，并排比较输入、状态、耗时、输出和产物；可从比较结果打开对应运行详情或产物。
 - 使用 SQLite 保存事件记录，支持追踪查询、运行比较、回放、审批和检查点恢复。
 - 通过能力授权、JSON Schema 校验和超时控制限制工具调用；通过 `LLMRouter` 接入 OpenAI、Anthropic 和 Gemini，也可显式使用本地执行器处理无需模型的任务。
 
@@ -31,7 +32,7 @@ python3 -m pip install -e '.[dev]'
 omniagent folder-tasks web --data-dir .folder_tasks
 ```
 
-浏览器打开 <http://127.0.0.1:8765/folder-tasks>。工作区还提供批量任务、表格运行、定时工作流和运行比较页面。默认只监听本机回环地址，不提供匿名公网执行入口。
+浏览器打开 <http://127.0.0.1:8765/folder-tasks>。工作区还提供批量任务、表格运行、定时工作流和运行比较页面；从运行记录选择两次已完成的运行即可并排查看差异。默认只监听本机回环地址，不提供匿名公网执行入口。
 
 ## 配置工作流启动表单
 
@@ -191,6 +192,16 @@ python3 -m zipfile -l .smoke/项目进展交付包-CLI.zip
 python3 -m pip install -e '.[dev,browser]'
 python3 -m playwright install chromium
 python3 scripts/smoke_delivery_browser.py --output-dir .smoke/delivery-bundles
+```
+
+### 比较两次工作流运行
+
+同一工作流使用不同输入运行，或修改工作流后再次运行，都可以在工作区的运行记录中选择两次已完成的运行并点击“对比运行”。比较页并排展示两次运行的输入、状态、耗时、输出和产物，并突出显示不同内容；点击运行详情或产物链接可继续检查对应结果。
+
+可以沿用上文“本地文件摘要”示例验证：启动本地工作区后，在工作流表单（例如 <http://127.0.0.1:8765/workflow-forms/file-summary>）提交两组不同的“待整理文本”，待两次运行完成后打开 <http://127.0.0.1:8765/folder-tasks>，选择这两次运行进行比较。此示例使用 `local-text`，无需模型 API 密钥：
+
+```sh
+OMNIAGENT_PROVIDER=local-text omniagent folder-tasks web --data-dir .folder_tasks
 ```
 
 其他常用命令：

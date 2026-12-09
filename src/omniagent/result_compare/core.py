@@ -8,10 +8,15 @@ import hashlib
 import json
 import re
 import xml.etree.ElementTree as ET
+from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import quote
 
+from ..artifact_store import ArtifactStoreError
+from ..submission import open_artifact
+from ..task_recipes import TaskRecipeStore
+from ..trace import EventLedger
 from ..folder_tasks.manager import FolderTaskManager
 
 IMAGE_TYPES = {
@@ -49,7 +54,7 @@ class ComparisonStore:
                 run = self._run(run_id)
             except (KeyError, OSError, ValueError):
                 continue
-            if run["status"] == "completed":
+            if run["status"] in {"completed", "failed"}:
                 run["artifact_count"] = len(run["artifacts"])
                 run["input_count"] = len(run["inputs"])
                 run["artifacts"] = [
@@ -64,6 +69,24 @@ class ComparisonStore:
                     for item in run["inputs"]
                 ]
                 runs.append(run)
+        for run_id in self._recipe_run_ids():
+            try:
+                run = self._run(run_id)
+            except (KeyError, OSError, ValueError, RuntimeError):
+                continue
+            if run["status"] not in {"completed", "failed"}:
+                continue
+            run["artifact_count"] = len(run["artifacts"])
+            run["input_count"] = len(run["inputs"])
+            run["artifacts"] = [
+                {key: artifact[key] for key in ("path", "media_type", "size", "kind", "missing")}
+                for artifact in run["artifacts"]
+            ]
+            run["inputs"] = [
+                {key: item.get(key) for key in ("path", "media_type", "size")}
+                for item in run["inputs"]
+            ]
+            runs.append(run)
         return runs
 
     def list_comparisons(self) -> list[dict[str, Any]]:
@@ -91,8 +114,10 @@ class ComparisonStore:
         if left_run_id == right_run_id:
             raise ValueError("choose two different runs")
         left, right = self._run(left_run_id), self._run(right_run_id)
-        if left["status"] != "completed" or right["status"] != "completed":
-            raise ValueError("both runs must be completed")
+        if left["status"] not in {"completed", "failed"} or right["status"] not in {
+            "completed", "failed"
+        }:
+            raise ValueError("both runs must be finished")
         identity = hashlib.sha256(f"{left_run_id}\0{right_run_id}".encode()).hexdigest()[:20]
         stored = self._read(identity) or {
             "id": identity,
@@ -138,7 +163,10 @@ class ComparisonStore:
         return self.get(comparison_id)
 
     def _run(self, run_id: str) -> dict[str, Any]:
-        state = self.manager.get_run(run_id)
+        try:
+            state = self.manager.get_run(run_id)
+        except KeyError:
+            return self._recipe_run(run_id)
         run_dir = self.root / "runs" / run_id
         instruction_path = run_dir / "instruction.txt"
         instruction = (
@@ -173,6 +201,121 @@ class ComparisonStore:
             "metrics": state.get("metrics", {}),
             "artifacts": artifacts,
             "download_url": f"/api/runs/{quote(run_id, safe='')}/results.zip",
+            "detail_url": f"/folder-tasks?run_id={quote(run_id, safe='')}",
+        }
+
+    def _recipe_run_ids(self) -> list[str]:
+        store = TaskRecipeStore(self.root / "task-recipes")
+        run_ids = []
+        for recipe in store.list():
+            for record in store.run_history(recipe.id):
+                if record.get("status") in {"completed", "failed"}:
+                    run_id = record.get("run_id")
+                    if isinstance(run_id, str):
+                        run_ids.append(run_id)
+        return list(dict.fromkeys(run_ids))
+
+    def _recipe_run(self, run_id: str) -> dict[str, Any]:
+        store = TaskRecipeStore(self.root / "task-recipes")
+        recipe = None
+        record = None
+        for candidate in store.list():
+            match = next(
+                (item for item in store.run_history(candidate.id) if item.get("run_id") == run_id),
+                None,
+            )
+            if match is not None:
+                recipe, record = candidate, match
+                break
+        if recipe is None or record is None:
+            raise KeyError(run_id)
+
+        events = EventLedger(self.root / "task-recipe-traces.sqlite").events(run_id)
+        submitted = next((event for event in events if event.kind == "run.submitted"), None)
+        completed = next(
+            (event for event in reversed(events) if event.kind == "run.completed"), None
+        )
+        failed = next((event for event in reversed(events) if event.kind == "run.failed"), None)
+        output = next((event for event in reversed(events) if event.kind == "llm.completed"), None)
+        status = "completed" if completed else "failed" if failed else record.get("status")
+        if status not in {"completed", "failed"}:
+            raise ValueError("recipe run has not finished")
+
+        start_time = submitted.timestamp if submitted is not None else None
+        end_event = completed or failed
+        metrics: dict[str, Any] = {}
+        if start_time is not None and end_event is not None:
+            metrics["elapsed_seconds"] = max(0.0, end_event.timestamp - start_time)
+
+        raw_inputs = record.get("inputs", {})
+        inputs = []
+        if isinstance(raw_inputs, dict):
+            for name, value in raw_inputs.items():
+                if not isinstance(name, str):
+                    continue
+                text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+                inputs.append(
+                    {
+                        "path": name,
+                        "media_type": "text/plain",
+                        "size": len(text.encode("utf-8")),
+                        "text": text,
+                    }
+                )
+
+        output_text = output.payload.get("output", "") if output is not None else ""
+        artifacts = []
+        if completed is not None:
+            references = completed.payload.get("artifacts", [])
+            reference = next(
+                (item.get("reference", item) for item in references if isinstance(item, dict)),
+                None,
+            ) if isinstance(references, list) else None
+            if isinstance(reference, dict) and "digest" in reference:
+                try:
+                    content = open_artifact(
+                        reference,
+                        self.root / "task-recipe-artifacts",
+                        authorized_runs=[run_id],
+                    )
+                except (ArtifactStoreError, KeyError, OSError, ValueError, RuntimeError):
+                    content = None
+                side = self._artifact_side(
+                    run_id,
+                    f"results/{recipe.id}/output.txt",
+                    None,
+                    reference.get("media_type", "text/plain"),
+                    content,
+                    reference.get("size"),
+                    document=False,
+                )
+                side["download_url"] = (
+                    f"/api/task-recipes/{quote(recipe.id, safe='')}/runs/"
+                    f"{quote(run_id, safe='')}/artifact"
+                )
+                artifacts.append(side)
+
+        created_at = (
+            _timestamp(start_time)
+            if start_time is not None
+            else record.get("created_at")
+        )
+        completed_at = _timestamp(end_event.timestamp) if end_event is not None else None
+        return {
+            "run_id": run_id,
+            "status": status,
+            "instruction": recipe.instruction_template,
+            "created_at": created_at,
+            "started_at": created_at,
+            "completed_at": completed_at,
+            "inputs": inputs,
+            "summary": output_text,
+            "metrics": metrics,
+            "artifacts": artifacts,
+            "download_url": artifacts[0]["download_url"] if artifacts else None,
+            "detail_url": f"/folder-tasks?run_id={quote(run_id, safe='')}",
+            "workflow_id": recipe.id,
+            "workflow_name": recipe.name,
         }
 
     def _inputs(self, state: dict[str, Any], run_dir: Path) -> list[dict[str, Any]]:
@@ -383,6 +526,10 @@ class ComparisonStore:
 
 def _logical_path(value: str) -> str:
     return PurePosixPath(value.replace("\\", "/")).as_posix()
+
+
+def _timestamp(value: float) -> str:
+    return datetime.fromtimestamp(value).astimezone().isoformat(timespec="seconds")
 
 
 def _read_if_file(path: Path) -> bytes | None:

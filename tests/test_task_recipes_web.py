@@ -109,6 +109,59 @@ def test_recipe_web_flow_saves_selected_instructions_and_launches_fresh_approved
         assert "A different local file C." in second["output"]
         assert first["artifacts"] and second["artifacts"]
 
+        _, run_list = _json_request(base_url, "/api/runs")
+        listed_runs = {run["run_id"]: run for run in run_list["runs"]}
+        expected_inputs = {
+            first["run_id"]: {"document": "Replacement text from file B."},
+            second["run_id"]: {"document": "A different local file C."},
+        }
+        for result in (first, second):
+            run = listed_runs[result["run_id"]]
+            assert run["execution"] == "task-recipe"
+            assert run["output"] == result["output"]
+            assert run["task_url"] == f"/api/runs/{result['run_id']}"
+            _, detail = _json_request(base_url, run["task_url"])
+            assert detail["run_id"] == result["run_id"]
+            assert detail["status"] == "completed"
+            assert detail["inputs"] == expected_inputs[result["run_id"]]
+            assert detail["output"] == result["output"]
+            assert detail["result_url"] == result["artifact_url"]
+            with urlopen(base_url + detail["result_url"]) as response:
+                assert response.read().decode("utf-8") == result["output"]
+
+        _, available = _json_request(base_url, "/api/result-comparisons/runs")
+        assert {run["run_id"] for run in available["runs"]} >= {
+            first["run_id"], second["run_id"]
+        }
+        _, comparison = _json_request(
+            base_url,
+            "/api/result-comparisons",
+            {
+                "left_run_id": first["run_id"],
+                "right_run_id": second["run_id"],
+            },
+        )
+        left, right = comparison["left"], comparison["right"]
+        assert left["status"] == right["status"] == "completed"
+        assert left["inputs"][0]["text"] == "Replacement text from file B."
+        assert right["inputs"][0]["text"] == "A different local file C."
+        assert left["summary"] == first["output"]
+        assert right["summary"] == second["output"]
+        assert left["summary"] != right["summary"]
+        for result, side in ((first, left), (second, right)):
+            assert side["detail_url"] == f"/folder-tasks?run_id={result['run_id']}"
+            with urlopen(base_url + side["detail_url"]) as response:
+                assert response.status == 200
+        compared_artifact = comparison["artifacts"][0]
+        assert compared_artifact["status"] == "changed"
+        compared_sides = (
+            (first, compared_artifact["left"]),
+            (second, compared_artifact["right"]),
+        )
+        for result, side in compared_sides:
+            with urlopen(base_url + side["download_url"]) as response:
+                assert response.read().decode("utf-8") == result["output"]
+
         artifact_url = base_url + second["artifact_url"]
         with urlopen(artifact_url) as response:
             assert response.read().decode("utf-8") == second["output"]
