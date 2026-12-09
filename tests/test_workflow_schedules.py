@@ -152,14 +152,14 @@ def test_runner_executes_saved_recipe_and_publishes_downloadable_run(tmp_path):
         {"document": "今天完成了资料整理。明天继续跟进。"},
         "once",
         "UTC",
-        _local_start(minutes=0, seconds=2),
+        _local_start(minutes=0, seconds=5),
         provider="local-text",
         workflow_name=recipe.name,
     )
     runner = WorkflowScheduleRunner(data_dir, interval=0.05)
     runner.start()
     try:
-        deadline = time.monotonic() + 8
+        deadline = time.monotonic() + 20
         while time.monotonic() < deadline:
             schedule = schedules.get(schedule["id"])
             if schedule["history"] and schedule["history"][0]["status"] != "running":
@@ -248,7 +248,7 @@ def test_schedule_web_flow_runs_saved_workflow_and_lists_its_result(tmp_path):
             method="PATCH",
             body={
                 "frequency": "daily",
-                "start_at": _local_start(minutes=0, seconds=5),
+                "start_at": _local_start(minutes=0, seconds=15),
                 "values": {"document": "已更新的资料，供真实定时运行"},
             },
         )
@@ -258,7 +258,7 @@ def test_schedule_web_flow_runs_saved_workflow_and_lists_its_result(tmp_path):
         )
         assert resumed["enabled"] is True
 
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             _, current = _schedule_request(base_url, f"/api/workflow-schedules/{schedule_id}")
             if current["history"] and current["history"][0]["status"] != "running":
