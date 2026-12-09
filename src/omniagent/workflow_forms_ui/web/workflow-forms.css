@@ -49,6 +49,43 @@ h2 { margin: 0; font-size: 22px; letter-spacing: -.02em; }
 .text-button { display: inline-flex; align-items: center; min-height: 36px; color: var(--blue); font-size: 14px; font-weight: 650; text-decoration: none; }
 .text-button:hover { color: var(--blue-dark); text-decoration: underline; }
 .form-intro { margin: 17px 0 24px; color: var(--muted); line-height: 1.6; }
+.preset-panel { margin-bottom: 22px; padding: 17px; border: 1px solid #d6e5eb; border-radius: 11px; background: #f6fafb; }
+.preset-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+.preset-control { display: grid; align-content: start; gap: 7px; }
+.preset-control label { color: var(--ink); font-size: 13px; font-weight: 650; }
+.preset-control input, .preset-control select {
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 11px;
+  border: 1px solid #ccd7de;
+  border-radius: 8px;
+  outline: none;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+}
+.preset-control input:focus, .preset-control select:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgb(30 106 132 / 12%); }
+.preset-control input:disabled, .preset-control select:disabled { background: #f0f3f5; color: var(--muted); }
+.preset-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 13px; }
+.secondary-button {
+  min-height: 35px;
+  padding: 0 11px;
+  border: 1px solid #cbd8de;
+  border-radius: 7px;
+  background: #fff;
+  color: #315161;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.secondary-button:hover:not(:disabled) { border-color: #8daab8; background: #f2f8fa; }
+.secondary-button:focus-visible { outline: 3px solid rgb(30 106 132 / 20%); outline-offset: 2px; }
+.secondary-button:disabled { opacity: .48; cursor: not-allowed; }
+.secondary-button.danger-button { border-color: #e4c9c6; color: var(--danger); }
+.secondary-button.danger-button:hover:not(:disabled) { border-color: #c9948e; background: #fff8f7; }
+.preset-message { margin-top: 11px; }
 .field-list, .configure-fields { display: grid; gap: 20px; }
 .user-field { min-width: 0; }
 .user-field-label, .field-label { display: block; margin-bottom: 7px; color: var(--ink); font-size: 14px; font-weight: 680; }
@@ -129,6 +166,9 @@ h2 { margin: 0; font-size: 22px; letter-spacing: -.02em; }
   .form-card { padding: 19px; }
   .form-footer { align-items: stretch; flex-direction: column; }
   .form-footer .primary-button { width: 100%; }
+  .preset-grid { grid-template-columns: 1fr; }
+  .preset-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .secondary-button { min-height: 39px; padding: 0 7px; }
   .configure-grid { grid-template-columns: 1fr; }
   .page-footer { width: min(100% - 28px, 820px); flex-direction: column; gap: 6px; }
 }

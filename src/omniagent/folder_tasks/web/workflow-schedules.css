@@ -35,6 +35,11 @@
 .workflow-run-status.active { color: var(--blue); background: var(--blue-pale); }
 .workflow-run-metadata { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; color: var(--muted); font-size: 12px; }
 .workflow-run-metadata code { color: #53647c; font-size: 11px; }
+.workflow-run-inputs { margin-top: 11px; color: var(--muted); font-size: 12px; }
+.workflow-run-inputs summary { width: fit-content; color: #34445b; cursor: pointer; font-weight: 650; }
+.workflow-run-input-list { display: grid; grid-template-columns: minmax(90px, max-content) minmax(0, 1fr); gap: 7px 12px; margin: 10px 0 0; }
+.workflow-run-input-list dt { color: var(--muted); font-weight: 600; overflow-wrap: anywhere; }
+.workflow-run-input-list dd { max-height: 18rem; margin: 0; overflow: auto; padding: 7px 9px; border-radius: 5px; color: var(--ink); background: #f5f7fa; white-space: pre-wrap; overflow-wrap: anywhere; }
 .workflow-run-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .workflow-run-actions .text-button { padding: 6px 9px; color: var(--blue); text-decoration: none; }
 .workflow-run-actions .text-button:hover { text-decoration: none; }

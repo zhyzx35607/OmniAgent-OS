@@ -140,6 +140,29 @@ function artifactUrl(schedule, run) {
   return null;
 }
 
+function displayRunInput(value) {
+  if (value === "") return "（空）";
+  if (value === null) return "null";
+  if (typeof value === "object") return JSON.stringify(value, null, 2);
+  return String(value);
+}
+
+function addRunInputs(card, inputs) {
+  if (!inputs || typeof inputs !== "object" || Array.isArray(inputs)) return;
+  const entries = Object.entries(inputs);
+  if (!entries.length) return;
+
+  const details = element("details", "workflow-run-inputs");
+  details.append(element("summary", "", "本次实际输入"));
+  const list = element("dl", "workflow-run-input-list");
+  for (const [name, value] of entries) {
+    list.append(element("dt", "", name));
+    list.append(element("dd", "", displayRunInput(value)));
+  }
+  details.append(list);
+  card.append(details);
+}
+
 function addHistory(card, schedule) {
   const history = Array.isArray(schedule.history) ? schedule.history : [];
   if (!history.length) return;
@@ -191,6 +214,7 @@ function renderRuns() {
     if (run.planned_at) metadata.append(element("span", "", `计划时间：${formatDate(run.planned_at)}`));
     metadata.append(element("code", "schedule-run-id", run.run_id || ""));
     card.append(metadata);
+    addRunInputs(card, run.inputs);
 
     const actions = element("div", "workflow-run-actions");
     if (run.run_id) {

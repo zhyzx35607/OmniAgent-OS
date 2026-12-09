@@ -127,26 +127,70 @@ def main() -> int:
                 runs = []
                 groups = [
                     {
+                        "preset": True,
+                        "document": "从已保存预设调整后的独特文件正文。补充本次新增事实。",
+                        "style": "brief",
+                        "count": "5",
+                        "title": "调整后的周报成果",
+                        "expected": "从已保存预设调整后的独特文件正文。",
+                    },
+                    {
                         "document": "第一组输入的独特文件正文。第一组补充事实。",
                         "style": "bullets",
                         "count": "4",
                         "title": "甲组成果",
                         "expected": "第一组输入的独特文件正文。",
                     },
-                    {
-                        "document": "第二组输入的独特文件正文。第二组补充说明。",
-                        "style": "brief",
-                        "count": "2",
-                        "title": "乙组成果",
-                        "expected": "第二组输入的独特文件正文。",
-                    },
                 ]
                 for group in groups:
                     page.goto(base + "/workflow-forms/file-summary")
-                    page.locator('[name="document"]').fill(group["document"])
-                    page.locator('[name="style"]').select_option(group["style"])
-                    page.locator('[name="count"]').fill(group["count"])
-                    page.locator('[name="title"]').fill(group["title"])
+                    if group.get("preset"):
+                        page.locator('[name="document"]').fill("预设原始正文：每周项目进展和风险。")
+                        page.locator('[name="style"]').select_option("brief")
+                        page.locator('[name="count"]').fill("3")
+                        page.locator('[name="title"]').fill("每周项目周报")
+                        page.locator("#preset-name").fill("每周项目周报")
+                        page.locator("#save-preset").click()
+                        page.get_by_text("已保存预设“每周项目周报”。", exact=True).wait_for()
+
+                        page.reload()
+                        page.locator("#preset-select option").filter(
+                            has_text="每周项目周报"
+                        ).wait_for()
+                        page.locator("#preset-select").select_option(label="每周项目周报")
+                        assert page.locator('[name="document"]').input_value() == (
+                            "预设原始正文：每周项目进展和风险。"
+                        )
+                        assert page.locator('[name="count"]').input_value() == "3"
+                        assert page.locator('[name="title"]').input_value() == "每周项目周报"
+
+                        page.locator('[name="count"]').fill("4")
+                        page.locator("#update-preset").click()
+                        page.get_by_text("已更新预设“每周项目周报”。", exact=True).wait_for()
+                        page.reload()
+                        page.locator("#preset-select").select_option(label="每周项目周报")
+                        assert page.locator('[name="count"]').input_value() == "4"
+
+                        page.locator("#copy-preset").click()
+                        page.get_by_text(
+                            "已复制为“每周项目周报 副本”，可继续调整字段。", exact=True
+                        ).wait_for()
+                        assert page.locator("#preset-select option").count() == 3
+                        page.once("dialog", lambda dialog: dialog.accept())
+                        page.locator("#delete-preset").click()
+                        page.get_by_text("已删除预设“每周项目周报 副本”。", exact=True).wait_for()
+                        assert page.locator("#preset-select option").count() == 2
+                        page.locator("#preset-select").select_option(label="每周项目周报")
+                        assert page.locator('[name="count"]').input_value() == "4"
+
+                        page.locator('[name="document"]').fill(group["document"])
+                        page.locator('[name="count"]').fill(str(group["count"]))
+                        page.locator('[name="title"]').fill(group["title"])
+                    else:
+                        page.locator('[name="document"]').fill(group["document"])
+                        page.locator('[name="style"]').select_option(group["style"])
+                        page.locator('[name="count"]').fill(str(group["count"]))
+                        page.locator('[name="title"]').fill(group["title"])
                     page.locator("#submit-form").click()
                     page.locator("#approve-form-run").wait_for(state="visible")
                     assert "审批" in page.locator("#approval-note").inner_text()
@@ -165,6 +209,12 @@ def main() -> int:
                     assert detail["status"] == "completed"
                     assert len(detail["documents"]) == 1
                     assert group["expected"] in detail["documents"][0]["output"]
+                    assert detail["inputs"] == {
+                        "document": group["document"],
+                        "style": group["style"],
+                        "count": group["count"],
+                        "title": group["title"],
+                    }
 
                 from omniagent.task_recipes import TaskRecipeStore
                 from omniagent.trace import EventLedger
@@ -172,6 +222,31 @@ def main() -> int:
                 history = TaskRecipeStore(data_dir / "task-recipes").run_history("file-summary")
                 assert {record["run_id"] for record in history} == {run[0] for run in runs}
                 assert len(history) == 2
+                history_by_id = {record["run_id"]: record for record in history}
+                for run_id, group in runs:
+                    assert history_by_id[run_id]["inputs"] == {
+                        "document": group["document"],
+                        "style": group["style"],
+                        "count": group["count"],
+                        "title": group["title"],
+                    }
+                listed_runs = get_json(base + "/api/runs")["runs"]
+                listed_by_id = {run["run_id"]: run for run in listed_runs}
+                for run_id, group in runs:
+                    assert listed_by_id[run_id]["inputs"] == {
+                        "document": group["document"],
+                        "style": group["style"],
+                        "count": group["count"],
+                        "title": group["title"],
+                    }
+
+                page.goto(base + "/workflow-schedules")
+                listed_card = page.locator(".workflow-run-card").filter(
+                    has_text=runs[0][0]
+                )
+                listed_card.locator("summary", has_text="本次实际输入").click()
+                assert runs[0][1]["document"] in listed_card.inner_text()
+                assert runs[0][1]["title"] in listed_card.inner_text()
                 trace = EventLedger(data_dir / "task-recipe-traces.sqlite")
                 for run_id, group in runs:
                     completed = next(
@@ -183,7 +258,7 @@ def main() -> int:
                     assert group["title"] in prompt
 
                 browser.close()
-                print("浏览器冒烟通过：四类字段已保存并重开，必填校验、默认值、选项映射、审批和两条真实运行均符合预期。")
+                print("浏览器冒烟通过：表单配置与输入预设已保存并重开，预设经调整后完成真实运行，运行历史记录实际输入，手动填写和审批流程也正常。")
         finally:
             server.terminate()
             try:

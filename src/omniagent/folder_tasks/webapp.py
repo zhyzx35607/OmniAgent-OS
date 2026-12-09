@@ -27,6 +27,7 @@ from ..task_recipes import RecipeField, TaskRecipe, TaskRecipeStore, submit_reci
 from ..trace import EventLedger
 from ..workflow_forms import WorkflowForm, WorkflowFormStore, map_form_values
 from ..workflow_forms_ui import WEB_ROOT as WORKFLOW_FORMS_WEB_ROOT
+from ..workflow_input_presets import WorkflowInputPresetStore
 from .manager import FolderTaskManager
 
 WEB_ROOT = Path(__file__).with_name("web")
@@ -78,6 +79,9 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def _workflow_form_store(self) -> WorkflowFormStore:
         return WorkflowFormStore(self.manager.root / "workflow-forms")
+
+    def _workflow_input_preset_store(self) -> WorkflowInputPresetStore:
+        return WorkflowInputPresetStore(self.manager.root / "workflow-input-presets")
 
     def _workflow_schedule_store(self):
         from ..workflow_schedules import WorkflowScheduleStore
@@ -207,6 +211,16 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             "output": output.payload.get("output", "") if output else "",
             "task_url": f"/api/runs/{run_id}",
         }
+        record = next(
+            (
+                item
+                for item in store.run_history(recipe.id)
+                if item.get("run_id") == run_id
+            ),
+            None,
+        )
+        if record is not None and "inputs" in record:
+            result["inputs"] = record["inputs"]
         source = (
             self._workflow_schedule_sources().get(run_id, {})
             if schedule_source is None
@@ -450,6 +464,22 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 self._error(str(error), 409)
                 return
             self._json({"form": form.to_dict()})
+            return
+        preset_match = re.fullmatch(
+            r"/api/workflow-input-presets/([A-Za-z0-9_-]+)", path
+        )
+        if preset_match:
+            workflow_id = preset_match.group(1)
+            try:
+                self._task_recipe_store().get(workflow_id)
+                presets = self._workflow_input_preset_store().list(workflow_id)
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此工作流。", 404)
+                return
+            except ValueError as error:
+                self._error(str(error), 400)
+                return
+            self._json({"presets": presets})
             return
         if path == "/api/workflow-schedules":
             store = self._workflow_schedule_store()
@@ -743,6 +773,58 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        preset_copy_match = re.fullmatch(
+            r"/api/workflow-input-presets/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)/copy",
+            path,
+        )
+        if preset_copy_match:
+            workflow_id, preset_id = preset_copy_match.groups()
+            try:
+                request = self._body()
+                if not isinstance(request, dict) or set(request) - {"name"}:
+                    raise ValueError("复制预设的请求只能包含可选名称。")
+                name = request.get("name")
+                if name is not None and not isinstance(name, str):
+                    raise ValueError("预设名称必须是文本。")
+                self._task_recipe_store().get(workflow_id)
+                preset = self._workflow_input_preset_store().copy(
+                    workflow_id, preset_id, name
+                )
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此工作流。", 404)
+                return
+            except ValueError as error:
+                status = 404 if str(error) == "未找到此工作流输入预设。" else 400
+                self._error(str(error), status)
+                return
+            except (TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json({"preset": preset}, 201)
+            return
+        preset_match = re.fullmatch(
+            r"/api/workflow-input-presets/([A-Za-z0-9_-]+)", path
+        )
+        if preset_match:
+            workflow_id = preset_match.group(1)
+            try:
+                request = self._body()
+                if not isinstance(request, dict) or set(request) != {"name", "values"}:
+                    raise ValueError("新建预设必须包含名称和输入值。")
+                if not isinstance(request["values"], dict):
+                    raise ValueError("预设输入必须是 JSON 对象。")
+                self._task_recipe_store().get(workflow_id)
+                preset = self._workflow_input_preset_store().create(
+                    workflow_id, request["name"], request["values"]
+                )
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此工作流。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json({"preset": preset}, 201)
+            return
         if path == "/api/folder-inbox/choose-directory":
             self._choose_folder_inbox_directory()
             return
@@ -891,7 +973,7 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                     approved=approved,
                 )
                 if result.get("status") == "completed":
-                    store.record_run(recipe.id, result)
+                    store.record_run(recipe.id, {**result, "inputs": mapped})
                     run_id = result["run_id"]
                     result["task_url"] = f"/folder-tasks?run_id={run_id}"
                     result["artifact_url"] = (
@@ -1218,7 +1300,7 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                     approved=approved,
                 )
                 if result.get("status") == "completed":
-                    store.record_run(recipe.id, result)
+                    store.record_run(recipe.id, {**result, "inputs": values})
                     result["artifact_url"] = (
                         f"/api/task-recipes/{recipe.id}/runs/{result['run_id']}/artifact"
                     )
@@ -1432,6 +1514,24 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_DELETE(self) -> None:
         path = urlsplit(self.path).path
+        preset_match = re.fullmatch(
+            r"/api/workflow-input-presets/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)",
+            path,
+        )
+        if preset_match:
+            workflow_id, preset_id = preset_match.groups()
+            try:
+                self._task_recipe_store().get(workflow_id)
+                self._workflow_input_preset_store().delete(workflow_id, preset_id)
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此工作流。", 404)
+                return
+            except ValueError as error:
+                status = 404 if str(error) == "未找到此工作流输入预设。" else 400
+                self._error(str(error), status)
+                return
+            self._json({"deleted": True})
+            return
         schedule_match = re.fullmatch(r"/api/workflow-schedules/([A-Za-z0-9_-]+)", path)
         if not schedule_match:
             self._error("未找到请求的接口。", 404)
@@ -1448,6 +1548,34 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_PUT(self) -> None:
         path = urlsplit(self.path).path
+        preset_match = re.fullmatch(
+            r"/api/workflow-input-presets/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)",
+            path,
+        )
+        if preset_match:
+            workflow_id, preset_id = preset_match.groups()
+            try:
+                request = self._body()
+                if not isinstance(request, dict) or set(request) != {"name", "values"}:
+                    raise ValueError("更新预设必须包含名称和输入值。")
+                if not isinstance(request["values"], dict):
+                    raise ValueError("预设输入必须是 JSON 对象。")
+                self._task_recipe_store().get(workflow_id)
+                preset = self._workflow_input_preset_store().update(
+                    workflow_id, preset_id, request["name"], request["values"]
+                )
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此工作流。", 404)
+                return
+            except ValueError as error:
+                status = 404 if str(error) == "未找到此工作流输入预设。" else 400
+                self._error(str(error), status)
+                return
+            except (TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json({"preset": preset})
+            return
         form_match = re.fullmatch(r"/api/workflow-forms/([A-Za-z0-9_-]+)", path)
         if not form_match:
             self._error("未找到请求的接口。", 404)

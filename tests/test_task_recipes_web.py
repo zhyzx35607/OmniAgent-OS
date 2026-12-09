@@ -116,9 +116,16 @@ def test_recipe_web_flow_saves_selected_instructions_and_launches_fresh_approved
         store = TaskRecipeStore(tmp_path / "workspace" / "task-recipes")
         history = store.run_history(recipe["id"])
         assert {record["run_id"] for record in history} == {first["run_id"], second["run_id"]}
-        assert "Replacement text from file B." not in json.dumps(history)
+        inputs_by_run = {record["run_id"]: record["inputs"] for record in history}
+        assert inputs_by_run == {
+            first["run_id"]: {"document": "Replacement text from file B."},
+            second["run_id"]: {"document": "A different local file C."},
+        }
         _, detail = _json_request(base_url, f"/api/task-recipes/{recipe['id']}")
         assert all(record["artifact_url"] for record in detail["history"])
+        assert {
+            record["run_id"]: record["inputs"] for record in detail["history"]
+        } == inputs_by_run
     finally:
         server.shutdown()
         server.server_close()

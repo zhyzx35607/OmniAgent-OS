@@ -33,6 +33,27 @@
         </div>
         <p id="intro-copy" class="form-intro">填写后将创建一条新的工作流运行。</p>
         <form id="launch-form" novalidate>
+          <section class="preset-panel" aria-label="工作流输入预设">
+            <div class="preset-grid">
+              <div class="preset-control">
+                <label for="preset-select">选择常用输入</label>
+                <select id="preset-select">
+                  <option value="">不使用预设</option>
+                </select>
+              </div>
+              <div class="preset-control">
+                <label for="preset-name">预设名称</label>
+                <input id="preset-name" type="text" maxlength="80" placeholder="例如：每周项目周报" autocomplete="off" />
+              </div>
+            </div>
+            <div class="preset-actions" aria-label="预设操作">
+              <button id="save-preset" class="secondary-button" type="button">保存为新预设</button>
+              <button id="update-preset" class="secondary-button" type="button" disabled>更新所选预设</button>
+              <button id="copy-preset" class="secondary-button" type="button" disabled>复制预设</button>
+              <button id="delete-preset" class="secondary-button danger-button" type="button" disabled>删除预设</button>
+            </div>
+            <p id="preset-message" class="message preset-message" role="status" aria-live="polite" hidden></p>
+          </section>
           <div id="field-list" class="field-list"></div>
           <div class="form-footer">
             <p id="form-message" class="message" role="status" aria-live="polite" hidden></p>

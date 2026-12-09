@@ -280,7 +280,7 @@ class TaskRecipeStore:
         return self.save(recipe)
 
     def record_run(self, recipe_id: str, record: Mapping[str, Any]) -> None:
-        """Append status metadata without retaining rendered prompts or user inputs."""
+        """Append run status and, when supplied, the exact submitted recipe inputs."""
         self.get(recipe_id)
         run_id = record.get("run_id")
         status = record.get("status")
@@ -293,6 +293,13 @@ class TaskRecipeStore:
             "status": status,
             "created_at": datetime.now(UTC).isoformat(),
         }
+        if "inputs" in record:
+            inputs = record["inputs"]
+            if not isinstance(inputs, Mapping) or any(
+                not isinstance(name, str) for name in inputs
+            ):
+                raise ValueError("recipe run inputs must be a string-keyed mapping")
+            summary["inputs"] = dict(inputs)
         path = self._history_path(recipe_id)
         with path.open("a", encoding="utf-8") as output:
             output.write(json.dumps(summary, sort_keys=True, separators=(",", ":")) + "\n")

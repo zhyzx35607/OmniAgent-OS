@@ -7,8 +7,18 @@ const fieldList = document.querySelector("#field-list");
 const launchButton = document.querySelector("#submit-form");
 const approveButton = document.querySelector("#approve-form-run");
 const message = document.querySelector("#form-message");
+const presetSelect = document.querySelector("#preset-select");
+const presetName = document.querySelector("#preset-name");
+const presetMessage = document.querySelector("#preset-message");
+const savePresetButton = document.querySelector("#save-preset");
+const updatePresetButton = document.querySelector("#update-preset");
+const copyPresetButton = document.querySelector("#copy-preset");
+const deletePresetButton = document.querySelector("#delete-preset");
 const runResult = document.querySelector("#run-result");
 let submittedValues;
+let formFields = [];
+let presets = [];
+let presetsBusy = false;
 
 configureLink.href = `/workflow-forms/${encodeURIComponent(workflowId)}/configure`;
 
@@ -33,6 +43,181 @@ function showMessage(text, kind = "info") {
   message.textContent = text;
   message.className = `message ${kind}`;
   message.hidden = !text;
+}
+
+function showPresetMessage(text, kind = "info") {
+  presetMessage.textContent = text;
+  presetMessage.className = `message preset-message ${kind}`;
+  presetMessage.hidden = !text;
+}
+
+function selectedPreset() {
+  return presets.find((preset) => preset.id === presetSelect.value) || null;
+}
+
+function updatePresetButtons() {
+  const selected = Boolean(selectedPreset());
+  savePresetButton.disabled = presetsBusy || !formFields.length;
+  updatePresetButton.disabled = presetsBusy || !selected;
+  copyPresetButton.disabled = presetsBusy || !selected;
+  deletePresetButton.disabled = presetsBusy || !selected;
+  presetSelect.disabled = presetsBusy || presets.length === 0;
+  presetName.disabled = presetsBusy;
+}
+
+function setPresetsBusy(busy) {
+  presetsBusy = busy;
+  updatePresetButtons();
+}
+
+function renderPresets() {
+  const placeholder = element("option", "", presets.length ? "不使用预设" : "暂无已保存的预设");
+  placeholder.value = "";
+  presetSelect.replaceChildren(placeholder);
+  for (const preset of presets) {
+    const option = element("option", "", preset.name);
+    option.value = preset.id;
+    presetSelect.append(option);
+  }
+  updatePresetButtons();
+}
+
+function readPresetValues(fields = formFields) {
+  const values = {};
+  for (const field of fields) {
+    const input = launchForm.elements.namedItem(field.variable);
+    if (!input) continue;
+    values[field.variable] = input.value;
+  }
+  return values;
+}
+
+function applyPreset(preset) {
+  const values = preset && typeof preset.values === "object" && preset.values !== null
+    ? preset.values
+    : {};
+  for (const field of formFields) {
+    const input = launchForm.elements.namedItem(field.variable);
+    if (!input) continue;
+    const value = Object.hasOwn(values, field.variable) ? values[field.variable] : field.default;
+    input.value = value === undefined || value === null ? "" : String(value);
+  }
+}
+
+function presetNameValue() {
+  const name = presetName.value.trim();
+  if (!name) throw new Error("请填写预设名称。");
+  return name;
+}
+
+async function loadPresets() {
+  try {
+    const payload = await request(`/api/workflow-input-presets/${encodeURIComponent(workflowId)}`);
+    presets = Array.isArray(payload.presets) ? payload.presets : [];
+    renderPresets();
+    if (!presets.length) showPresetMessage("保存常用输入后，下次可直接选择并继续调整。");
+  } catch (error) {
+    presets = [];
+    renderPresets();
+    showPresetMessage(`输入预设暂时无法加载，仍可手动填写并运行。${error.message || ""}`, "error");
+  }
+}
+
+function selectPreset(preset, { apply = true } = {}) {
+  presetSelect.value = preset?.id || "";
+  presetName.value = preset?.name || "";
+  if (apply && preset) applyPreset(preset);
+  updatePresetButtons();
+}
+
+async function saveNewPreset() {
+  setPresetsBusy(true);
+  showPresetMessage("正在保存预设…");
+  try {
+    const name = presetNameValue();
+    const payload = await request(`/api/workflow-input-presets/${encodeURIComponent(workflowId)}`, {
+      method: "POST",
+      body: JSON.stringify({ name, values: readPresetValues() }),
+    });
+    if (!payload.preset) throw new Error("保存结果中没有预设信息。");
+    presets.push(payload.preset);
+    renderPresets();
+    selectPreset(payload.preset, { apply: false });
+    showPresetMessage(`已保存预设“${payload.preset.name}”。`, "success");
+  } catch (error) {
+    showPresetMessage(error.message || "保存预设失败，请重试。", "error");
+  } finally {
+    setPresetsBusy(false);
+  }
+}
+
+async function updateSelectedPreset() {
+  const selected = selectedPreset();
+  if (!selected) return;
+  setPresetsBusy(true);
+  showPresetMessage("正在更新预设…");
+  try {
+    const name = presetNameValue();
+    const payload = await request(
+      `/api/workflow-input-presets/${encodeURIComponent(workflowId)}/${encodeURIComponent(selected.id)}`,
+      { method: "PUT", body: JSON.stringify({ name, values: readPresetValues() }) },
+    );
+    if (!payload.preset) throw new Error("更新结果中没有预设信息。");
+    presets = presets.map((preset) => preset.id === selected.id ? payload.preset : preset);
+    renderPresets();
+    selectPreset(payload.preset, { apply: false });
+    showPresetMessage(`已更新预设“${payload.preset.name}”。`, "success");
+  } catch (error) {
+    showPresetMessage(error.message || "更新预设失败，请重试。", "error");
+  } finally {
+    setPresetsBusy(false);
+  }
+}
+
+async function copySelectedPreset() {
+  const selected = selectedPreset();
+  if (!selected) return;
+  const enteredName = presetName.value.trim();
+  const name = enteredName && enteredName !== selected.name ? enteredName : null;
+  setPresetsBusy(true);
+  showPresetMessage("正在复制预设…");
+  try {
+    const payload = await request(
+      `/api/workflow-input-presets/${encodeURIComponent(workflowId)}/${encodeURIComponent(selected.id)}/copy`,
+      { method: "POST", body: JSON.stringify(name ? { name } : {}) },
+    );
+    if (!payload.preset) throw new Error("复制结果中没有预设信息。");
+    presets.push(payload.preset);
+    renderPresets();
+    selectPreset(payload.preset);
+    showPresetMessage(`已复制为“${payload.preset.name}”，可继续调整字段。`, "success");
+  } catch (error) {
+    showPresetMessage(error.message || "复制预设失败，请重试。", "error");
+  } finally {
+    setPresetsBusy(false);
+  }
+}
+
+async function deleteSelectedPreset() {
+  const selected = selectedPreset();
+  if (!selected) return;
+  if (!window.confirm(`确定删除输入预设“${selected.name}”吗？`)) return;
+  setPresetsBusy(true);
+  showPresetMessage("正在删除预设…");
+  try {
+    await request(
+      `/api/workflow-input-presets/${encodeURIComponent(workflowId)}/${encodeURIComponent(selected.id)}`,
+      { method: "DELETE" },
+    );
+    presets = presets.filter((preset) => preset.id !== selected.id);
+    renderPresets();
+    selectPreset(null);
+    showPresetMessage(`已删除预设“${selected.name}”。`, "success");
+  } catch (error) {
+    showPresetMessage(error.message || "删除预设失败，请重试。", "error");
+  } finally {
+    setPresetsBusy(false);
+  }
 }
 
 function renderField(field, index) {
@@ -173,25 +358,37 @@ async function load() {
   const form = formPayload.form;
   workflowName.textContent = recipe.name;
   workflowDescription.textContent = recipe.description || "填写工作流需要的内容并启动一次新运行。";
-  const fields = Array.isArray(form?.fields) ? form.fields : [];
-  if (!fields.length) {
+  formFields = Array.isArray(form?.fields) ? form.fields : [];
+  if (!formFields.length) {
     fieldList.append(element("p", "empty-state", "此工作流还没有可填写的表单字段，请先配置表单。"));
     launchButton.disabled = true;
     return;
   }
-  fields.forEach((field, index) => fieldList.append(renderField(field, index)));
+  formFields.forEach((field, index) => fieldList.append(renderField(field, index)));
   launchButton.disabled = false;
+  updatePresetButtons();
+  presetSelect.addEventListener("change", () => {
+    const preset = selectedPreset();
+    selectPreset(preset);
+    if (preset) showPresetMessage(`已载入“${preset.name}”，可继续调整后运行。`);
+    else showPresetMessage("已切换为手动输入，可直接填写运行内容。");
+  });
+  savePresetButton.addEventListener("click", saveNewPreset);
+  updatePresetButton.addEventListener("click", updateSelectedPreset);
+  copyPresetButton.addEventListener("click", copySelectedPreset);
+  deletePresetButton.addEventListener("click", deleteSelectedPreset);
   launchForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (!launchForm.reportValidity()) return;
     try {
-      submittedValues = collectValues(fields);
+      submittedValues = collectValues(formFields);
       await submitRun(false);
     } catch (error) {
       showMessage(error.message || "工作流启动失败，请检查输入后重试。", "error");
     }
   });
   approveButton.addEventListener("click", () => submitRun(true));
+  await loadPresets();
 }
 
 load().catch((error) => {

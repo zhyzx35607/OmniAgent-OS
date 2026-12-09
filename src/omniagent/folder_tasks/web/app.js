@@ -1944,6 +1944,16 @@ function renderRecipeHistory() {
       main.append(link);
     }
     row.append(main);
+    if (record.inputs && typeof record.inputs === "object" && !Array.isArray(record.inputs)) {
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = "查看本次输入";
+      const inputs = document.createElement("pre");
+      inputs.className = "recipe-history-output";
+      inputs.textContent = JSON.stringify(record.inputs, null, 2);
+      details.append(summary, inputs);
+      row.append(details);
+    }
     if (state.latestRecipeRun?.run_id === record.run_id && state.latestRecipeRun.output != null) {
       const details = document.createElement("details");
       const summary = document.createElement("summary");
