@@ -11,3 +11,6 @@ __pycache__/
 pytest-results.xml
 .agent-clones/
 .worktrees/
+# Local Cargo dependency caches used by sandbox checks.
+/.ci-rust-sandbox/cargo-home/
+/omniagent/trace_graph/.ci-local/rust-trace/cargo-home/
