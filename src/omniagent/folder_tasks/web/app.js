@@ -616,7 +616,8 @@ function renderArtifacts() {
     [...state.selectedArtifactIds].filter((artifactId) => registeredIds.has(artifactId)),
   );
   const selectedKind = artifactFilter.value;
-  const visible = artifacts.filter((artifact) => selectedKind === "all" || artifact.kind === selectedKind);
+  const visible = artifacts.filter((artifact) =>
+    selectedKind === "all" || artifactDisplayKind(artifact) === selectedKind);
   artifactCount.textContent = String(artifacts.length);
   artifactList.replaceChildren();
   artifactEmpty.hidden = artifacts.length > 0 && visible.length > 0;
@@ -648,7 +649,7 @@ function renderArtifacts() {
     });
     selection.append(checkbox, name);
     const metadata = document.createElement("span");
-    metadata.textContent = `${artifactKindLabel(artifact.kind)} · ${formatBytes(Number(artifact.size || 0))}`;
+    metadata.textContent = `${artifactKindLabel(artifactDisplayKind(artifact))} · ${formatBytes(Number(artifact.size || 0))}`;
     heading.append(selection, metadata);
 
     const source = document.createElement("p");
@@ -793,10 +794,17 @@ function artifactKindLabel(kind) {
   return ({ text: "文本", markdown: "Markdown", image: "图片", csv: "CSV 表格", other: "其他文件" })[kind] || "其他文件";
 }
 
+function artifactDisplayKind(artifact) {
+  if (["markdown", "csv", "image"].includes(artifact.kind)) return artifact.kind;
+  if (artifact.kind === "text" || artifactSupportsTextPreview(artifact)) return "text";
+  return "other";
+}
+
 function createArtifactPreview(artifact, artifactId, name) {
   const preview = document.createElement("div");
   preview.className = "artifact-preview";
-  if (artifact.kind === "image") {
+  const kind = artifactDisplayKind(artifact);
+  if (kind === "image") {
     const image = document.createElement("img");
     image.src = artifact.preview_url;
     image.alt = name;
@@ -807,14 +815,14 @@ function createArtifactPreview(artifact, artifactId, name) {
     preview.append(image);
     return preview;
   }
-  if (artifact.kind !== "markdown" && artifact.kind !== "csv" && !artifactSupportsTextPreview(artifact)) {
+  if (kind !== "markdown" && kind !== "csv" && kind !== "text") {
     preview.textContent = "此文件类型暂不支持在线预览。";
     return preview;
   }
 
   const content = state.artifactPreviewCache.get(artifactId);
   if (content !== undefined) {
-    if (artifact.kind === "csv") renderCsvPreview(preview, content);
+    if (kind === "csv") renderCsvPreview(preview, content);
     else {
       const text = document.createElement("pre");
       text.className = "preview-content";

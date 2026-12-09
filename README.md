@@ -144,6 +144,15 @@ python3 scripts/smoke_table_runs.py
 
 使用“类型筛选”切换全部类型、文本、Markdown、图片、CSV 表格或其他文件。产物卡片直接显示 Markdown 和支持的文本文件内容、图片预览或 CSV 表格预览。较大的 CSV 预览最多显示前 30 行和 12 列。点击卡片上的“下载文件”保存原文件。也可勾选需要交付的成果并导出 ZIP，保留成果相对路径，并附上中文交付说明和文件清单。
 
+也可通过 CLI 查看某次运行登记的成果。先用 `list` 获取成果编号，再用 `preview` 在终端查看 UTF-8 文本、JSON 或 SVG，或用 `download` 保存任意文件。
+
+```sh
+omniagent folder-tasks artifacts list RUN_ID --data-dir .folder_tasks
+omniagent folder-tasks artifacts preview RUN_ID ARTIFACT_ID --data-dir .folder_tasks
+omniagent folder-tasks artifacts download RUN_ID ARTIFACT_ID .folder_tasks/summary.md \
+  --data-dir .folder_tasks
+```
+
 安装 Playwright 和 Chromium 后，运行以下无密钥冒烟示例。脚本通过真实工作流生成 Markdown、SVG 图片和 CSV 表格，验证 HTTP 运行详情和产物来源步骤，并在浏览器中验证类型筛选、预览与下载。
 
 ```sh
@@ -213,11 +222,6 @@ OMNIAGENT_PROVIDER=local-text omniagent folder-tasks web --data-dir .folder_task
 omniagent folder-tasks web --data-dir .folder_tasks
 omniagent folder-tasks questions --data-dir .folder_tasks
 omniagent folder-tasks answer QUESTION_ID "中文答复" --data-dir .folder_tasks
-
-# 列出、预览或下载某次运行登记的成果
-omniagent folder-tasks artifacts list RUN_ID --data-dir .folder_tasks
-omniagent folder-tasks artifacts preview RUN_ID ARTIFACT_ID --data-dir .folder_tasks
-omniagent folder-tasks artifacts download RUN_ID ARTIFACT_ID summary.md --data-dir .folder_tasks
 
 # 查询追踪，运行评测或分布式执行演示
 omniagent trace --store trace.sqlite

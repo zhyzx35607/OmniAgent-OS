@@ -67,6 +67,8 @@ def test_local_csv_run_detail_exposes_artifacts_for_preview_and_download(tmp_pat
             with urlopen(base_url + artifact["preview_url"], timeout=5) as response:
                 assert response.headers["Content-Type"].startswith(media_type)
                 assert response.headers["Content-Disposition"].startswith("inline;")
+                assert response.headers["X-Content-Type-Options"] == "nosniff"
+                assert "sandbox" in response.headers["Content-Security-Policy"]
                 assert response.read() == expected
             with urlopen(base_url + artifact["download_url"], timeout=5) as response:
                 assert response.headers["Content-Disposition"].startswith("attachment;")
@@ -161,3 +163,52 @@ def test_persisted_plain_text_artifact_retains_type_source_and_content(tmp_path)
     assert viewer.read_artifact(run_id, artifact["artifact_id"]) == (
         content, "说明.txt", "Text/Plain; charset=utf-8"
     )
+
+
+def test_active_artifacts_preview_as_plain_text_and_download_original_files(tmp_path):
+    manager = FolderTaskManager(tmp_path)
+    run_id = "b" * 16
+    (tmp_path / "runs" / run_id / "artifacts").mkdir(parents=True)
+    manager._runs[run_id] = {
+        "run_id": run_id,
+        "status": "completed",
+        "documents": [],
+        "artifacts": [],
+    }
+    files = [
+        GeneratedFile("页面.html", "Text/HTML; charset=utf-8", b"<script>alert(1)</script>"),
+        GeneratedFile("页面.xhtml", "application/xhtml+xml", b"<html><script /></html>"),
+        GeneratedFile("数据.xml", "application/xml", b"<?xml version='1.0'?><script />"),
+        GeneratedFile("文本.xml", "text/xml", b"<root><script /></root>"),
+    ]
+    manager._store_file_artifacts(run_id, files, source_step="生成网页和数据")
+    handler = type("GalleryHandler", (FolderTaskHandler,), {
+        "manager": FolderTaskManager(tmp_path),
+        "log_message": lambda *_args: None,
+    })
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base_url = f"http://127.0.0.1:{server.server_port}"
+    try:
+        with urlopen(f"{base_url}/api/runs/{run_id}", timeout=5) as response:
+            artifacts = {item["path"]: item for item in json.load(response)["artifacts"]}
+        assert set(artifacts) == {file.path for file in files}
+        for file in files:
+            artifact = artifacts[file.path]
+            with urlopen(base_url + artifact["preview_url"], timeout=5) as response:
+                assert response.headers["Content-Type"] == "text/plain; charset=utf-8"
+                assert response.headers["Content-Disposition"].startswith("inline;")
+                assert response.headers["X-Content-Type-Options"] == "nosniff"
+                policy = response.headers["Content-Security-Policy"].split("; ")
+                assert "default-src 'none'" in policy
+                assert "sandbox" in policy
+                assert response.read() == file.content
+            with urlopen(base_url + artifact["download_url"], timeout=5) as response:
+                assert response.headers["Content-Type"] == file.media_type
+                assert response.headers["Content-Disposition"].startswith("attachment;")
+                assert response.read() == file.content
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

@@ -18,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "examples" / "delivery_bundles" / "image"
 sys.path.insert(0, str(ROOT / "src"))
 
+from omniagent.file_tasks.local_csv import GeneratedFile  # noqa: E402
 from omniagent.folder_tasks.manager import FolderTaskManager  # noqa: E402
 from omniagent.folder_tasks.webapp import FolderTaskHandler  # noqa: E402
 
@@ -27,6 +28,21 @@ def request(url: str, payload: dict | None = None) -> tuple[bytes, dict[str, str
     headers = {} if data is None else {"Content-Type": "application/json"}
     with urlopen(Request(url, data=data, headers=headers), timeout=30) as response:
         return response.read(), dict(response.headers.items())
+
+
+def display_kind(artifact: dict) -> str:
+    if artifact["kind"] in {"markdown", "image", "csv"}:
+        return artifact["kind"]
+    media_type = artifact["media_type"].split(";", 1)[0].lower()
+    path = artifact["path"].lower()
+    text_extensions = (
+        ".txt", ".text", ".json", ".xml", ".yaml", ".yml", ".log", ".py", ".js", ".css"
+    )
+    if artifact["kind"] == "text" or media_type.startswith("text/"):
+        return "text"
+    if path.endswith(text_extensions):
+        return "text"
+    return "other"
 
 
 def verify_gallery_in_browser(base: str, run_id: str, artifacts: dict, directory: Path) -> None:
@@ -40,8 +56,8 @@ def verify_gallery_in_browser(base: str, run_id: str, artifacts: dict, directory
 
     expected_names = set(artifacts)
     expected_counts = {
-        kind: sum(item["kind"] == kind for item in artifacts.values())
-        for kind in ("markdown", "image", "csv")
+        kind: sum(display_kind(item) == kind for item in artifacts.values())
+        for kind in ("markdown", "image", "csv", "text", "other")
     }
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
@@ -58,12 +74,14 @@ def verify_gallery_in_browser(base: str, run_id: str, artifacts: dict, directory
                 cards = page.locator(".artifact-item")
                 expect(cards).to_have_count(expected_count)
                 assert set(page.locator(".artifact-item-heading strong").all_text_contents()) == {
-                    path for path, item in artifacts.items() if item["kind"] == kind
+                    path for path, item in artifacts.items() if display_kind(item) == kind
                 }
 
             filter_control.select_option("other")
-            expect(page.locator(".artifact-item")).to_have_count(0)
-            expect(page.locator("#artifact-empty")).to_be_visible()
+            other_count = expected_counts["other"]
+            expect(page.locator(".artifact-item")).to_have_count(other_count)
+            if other_count == 0:
+                expect(page.locator("#artifact-empty")).to_be_visible()
             filter_control.select_option("all")
             visible_names = set(page.locator(".artifact-item-heading strong").all_text_contents())
             assert visible_names == expected_names
@@ -71,7 +89,7 @@ def verify_gallery_in_browser(base: str, run_id: str, artifacts: dict, directory
             for path, artifact in artifacts.items():
                 card = page.locator(".artifact-item").filter(has_text=path)
                 expect(card).to_have_count(1)
-                if artifact["kind"] == "markdown":
+                if display_kind(artifact) in {"markdown", "text"}:
                     preview = card.locator(".preview-content")
                     expect(preview).to_be_visible()
                     expected_text = request(base + artifact["preview_url"])[0].decode("utf-8")
@@ -85,7 +103,7 @@ def verify_gallery_in_browser(base: str, run_id: str, artifacts: dict, directory
                                 && image.naturalWidth > 0)""",
                         arg=path,
                     )
-                else:
+                elif artifact["kind"] == "csv":
                     table = card.locator("table.artifact-csv-table")
                     expect(table).to_be_visible()
                     content = request(base + artifact["preview_url"])[0].decode("utf-8")
@@ -95,6 +113,8 @@ def verify_gallery_in_browser(base: str, run_id: str, artifacts: dict, directory
                         "rows => rows.map(row => [...row.cells].map(cell => cell.textContent))"
                     )
                     assert actual_rows == expected_rows, path
+                else:
+                    raise AssertionError(f"未预期的产物类型：{artifact['kind']}（{path}）")
 
                 with page.expect_download() as download_info:
                     card.get_by_role("link", name="下载文件").click()
@@ -140,10 +160,39 @@ def main() -> int:
                     break
                 time.sleep(0.05)
             assert detail["status"] == "completed", detail
+            workflow_artifacts = {item["path"]: item for item in detail["artifacts"]}
+            assert set(workflow_artifacts) == {"summary.md", "chart.svg", "combined.csv"}
+            assert {item["kind"] for item in workflow_artifacts.values()} == {
+                "markdown", "image", "csv"
+            }
+            assert all(
+                item["source_step"] == "CSV 本地汇总"
+                for item in workflow_artifacts.values()
+            )
+
+            generated = [
+                GeneratedFile(
+                    item["path"],
+                    item["media_type"],
+                    manager.artifact_content(run_id, item["artifact_id"])[0],
+                )
+                for item in workflow_artifacts.values()
+            ]
+            text_content = json.dumps(
+                {"run_id": run_id, "verified": True}, ensure_ascii=False, indent=2
+            ).encode("utf-8")
+            generated.append(GeneratedFile("smoke-metrics.json", "application/json", text_content))
+            manager._store_file_artifacts(
+                run_id, generated, source_step="浏览器冒烟附加产物"
+            )
+            raw, _ = request(f"{base}/api/runs/{run_id}")
+            detail = json.loads(raw)
             artifacts = {item["path"]: item for item in detail["artifacts"]}
-            assert set(artifacts) == {"summary.md", "chart.svg", "combined.csv"}
-            assert {item["kind"] for item in artifacts.values()} == {"markdown", "image", "csv"}
-            assert all(item["source_step"] == "CSV 本地汇总" for item in artifacts.values())
+            assert set(artifacts) == {
+                "summary.md", "chart.svg", "combined.csv", "smoke-metrics.json"
+            }
+            assert artifacts["smoke-metrics.json"]["kind"] == "other"
+            assert artifacts["smoke-metrics.json"]["source_step"] == "浏览器冒烟附加产物"
 
             for path, row in artifacts.items():
                 preview, preview_headers = request(base + row["preview_url"])
@@ -159,7 +208,9 @@ def main() -> int:
 
             verify_gallery_in_browser(base, run_id, artifacts, Path(directory))
 
-            print(f"通过：运行 {run_id} 的 Markdown、SVG 图片和 CSV 已验证筛选、预览和下载。")
+            print(
+                f"通过：运行 {run_id} 的 Markdown、SVG、CSV 和 JSON 文本已验证筛选、预览和下载。"
+            )
         finally:
             server.shutdown()
             server.server_close()

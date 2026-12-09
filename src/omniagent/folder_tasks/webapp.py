@@ -736,13 +736,24 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                     self._error("未找到此运行产物。", 404)
                     return
                 disposition = "inline" if action == "preview" else "attachment"
+                base_media_type = media_type.split(";", 1)[0].strip().lower()
+                response_type = media_type
+                if action == "preview" and base_media_type in {
+                    "text/html",
+                    "application/xhtml+xml",
+                    "application/xml",
+                    "text/xml",
+                }:
+                    response_type = "text/plain; charset=utf-8"
                 self.send_response(200)
-                self.send_header("Content-Type", media_type)
-                if media_type.split(";", 1)[0].strip().lower() == "image/svg+xml":
+                self.send_header("Content-Type", response_type)
+                if action == "preview" or base_media_type == "image/svg+xml":
                     self.send_header(
                         "Content-Security-Policy",
                         "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
                     )
+                if action == "preview":
+                    self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header(
                     "Content-Disposition",
                     f"{disposition}; filename*=UTF-8''{quote(filename, safe='')}",
