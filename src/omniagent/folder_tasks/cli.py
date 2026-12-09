@@ -11,6 +11,7 @@ from pathlib import Path, PurePosixPath
 
 from ..artifact_viewer import ArtifactViewer
 from ..clarifications import ClarificationStore
+from ..cli_help import ChineseArgumentParser
 from ..workflow_schedules import WorkflowScheduleRunner
 from .manager import FolderTaskManager
 from .runner import load_policy, scan_documents
@@ -118,7 +119,7 @@ def _run_folder_with_manager(documents, instruction, instruction_path, output, p
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
+    parser = ChineseArgumentParser(
         prog="python -m omniagent.folder_tasks",
         description="运行文件任务、查看产物或导出运行成果包。",
         add_help=False,

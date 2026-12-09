@@ -283,10 +283,20 @@ class FolderInboxService:
 
     def _seed_existing(self, process_existing: bool) -> None:
         paths = self._matching_paths()
-        known_paths = {record["path"] for record in self._records}
         for path in paths:
             value = str(path)
-            if value in known_paths:
+            previous = next(
+                (record for record in reversed(self._records) if record["path"] == value),
+                None,
+            )
+            if previous is not None:
+                if process_existing and previous["status"] == "ignored":
+                    previous.update(
+                        status="waiting",
+                        error=None,
+                        _config=self._config.copy() if self._config is not None else None,
+                    )
+                    self._prepare_candidate(previous)
                 continue
             record = self._new_record(path)
             if process_existing:

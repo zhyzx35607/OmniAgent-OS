@@ -140,3 +140,38 @@ def test_stop_prevents_queued_files_from_starting_runs(tmp_path, monkeypatch):
     assert len(submitted) == 1
     statuses = {record["status"] for record in service.list()}
     assert statuses == {"completed", "waiting"}
+
+
+def test_start_can_explicitly_process_files_previously_marked_ignored(tmp_path, monkeypatch):
+    monkeypatch.setenv("OMNIAGENT_PROVIDER", "local-text")
+    data_dir = tmp_path / "app"
+    folder = tmp_path / "incoming"
+    folder.mkdir()
+    (folder / "已有.txt").write_text("开启前放入的文本", encoding="utf-8")
+    recipe = TaskRecipe.create(
+        name="整理文件",
+        instruction_template="整理文件：{{document}}",
+        fields=[RecipeField("document", "文件内容")],
+    )
+    TaskRecipeStore(data_dir / "task-recipes").save(recipe)
+    service = FolderInboxService(data_dir, interval=0.02, settle_seconds=0.01)
+    service.configure(
+        {
+            "workflow_id": recipe.id,
+            "directory": str(folder),
+            "extensions": ["txt"],
+            "input_mapping": {"document": "content"},
+        }
+    )
+
+    service.start(process_existing=False)
+    record = service.list()[0]
+    assert record["status"] == "ignored"
+    service.stop()
+    service.start(process_existing=True)
+
+    records = _wait_for(service, 1)
+    assert len(records) == 1
+    assert records[0]["status"] == "completed"
+    assert records[0]["run_id"]
+    service.close()

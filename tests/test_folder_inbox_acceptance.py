@@ -1,8 +1,14 @@
 from __future__ import annotations
 
 import json
+import os
+import queue
+import re
+import subprocess
+import sys
 import time
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 from threading import Thread
 from urllib.request import Request, urlopen
 
@@ -34,6 +40,99 @@ def _wait_for_status(inbox: FolderInboxService, record_id: str, status: str):
             return record
         time.sleep(0.02)
     raise AssertionError(f"收件箱记录未进入 {status} 状态：{inbox.list()}")
+
+
+def _start_application(data_dir: Path) -> tuple[subprocess.Popen[str], str]:
+    command = [
+        sys.executable,
+        "-u",
+        "-m",
+        "omniagent.folder_tasks",
+        "web",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "0",
+        "--data-dir",
+        str(data_dir),
+    ]
+    env = os.environ.copy()
+    source_root = str(Path(__file__).resolve().parents[1] / "src")
+    env["PYTHONPATH"] = os.pathsep.join(
+        part for part in (source_root, env.get("PYTHONPATH", "")) if part
+    )
+    env["OMNIAGENT_PROVIDER"] = "local-text"
+    process = subprocess.Popen(
+        command,
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
+    assert process.stdout is not None
+
+    output: queue.Queue[str] = queue.Queue()
+
+    def collect_output() -> None:
+        assert process.stdout is not None
+        for line in process.stdout:
+            output.put(line.rstrip())
+
+    reader = Thread(target=collect_output, daemon=True)
+    reader.start()
+    lines: list[str] = []
+    try:
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if process.poll() is not None:
+                reader.join(timeout=1)
+                while not output.empty():
+                    lines.append(output.get_nowait())
+                raise AssertionError(f"应用启动失败：{' '.join(lines)}")
+            try:
+                line = output.get(timeout=min(0.1, deadline - time.monotonic()))
+            except queue.Empty:
+                continue
+            lines.append(line)
+            match = re.search(r"已启动：http://127\.0\.0\.1:(\d+)/", line)
+            if match:
+                return process, f"http://127.0.0.1:{match.group(1)}"
+        raise AssertionError(f"应用未在 15 秒内启动并打印本地地址：{' '.join(lines)}")
+    except BaseException:
+        process.terminate()
+        process.wait(timeout=5)
+        raise
+
+
+def _stop_application(process: subprocess.Popen[str]) -> None:
+    if process.poll() is None:
+        process.terminate()
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=5)
+
+
+def _api(base_url: str, path: str, body: dict | None = None) -> dict:
+    status, response = _request(base_url, path, body)
+    assert status == 200
+    return json.loads(response)
+
+
+def _wait_for_records(base_url: str, count: int, timeout: float = 20) -> list[dict]:
+    deadline = time.monotonic() + timeout
+    latest: list[dict] = []
+    while time.monotonic() < deadline:
+        latest = _api(base_url, "/api/folder-inbox")["records"]
+        if len(latest) >= count and all(
+            record["status"] == "completed" for record in latest[:count]
+        ):
+            return latest
+        time.sleep(0.05)
+    raise AssertionError(f"收件箱未在时限内完成 {count} 个文件：{latest}")
 
 
 def test_http_folder_inbox_waits_for_complete_file_and_retries_with_reachable_results(
@@ -115,9 +214,7 @@ def test_http_folder_inbox_waits_for_complete_file_and_retries_with_reachable_re
         complete_content = source.read_text(encoding="utf-8")
         assert submitted_contents == [complete_content]
 
-        _, retried = _request(
-            base_url, f"/api/folder-inbox/records/{failed['id']}/retry", {}
-        )
+        _, retried = _request(base_url, f"/api/folder-inbox/records/{failed['id']}/retry", {})
         completed = _wait_for_status(inbox, failed["id"], "completed")
         assert json.loads(retried)["record"]["status"] == "waiting"
         assert submitted_contents == [complete_content, complete_content]
@@ -136,3 +233,89 @@ def test_http_folder_inbox_waits_for_complete_file_and_retries_with_reachable_re
         server.server_close()
         thread.join(timeout=2)
         inbox.close()
+
+
+def test_real_application_processes_restarts_reprocesses_and_stops_folder_inbox(tmp_path):
+    data_dir = tmp_path / "workspace"
+    folder = tmp_path / "incoming"
+    folder.mkdir()
+    recipe = TaskRecipe.create(
+        name="整理收件文本",
+        instruction_template="请提取文本的主要内容并简洁整理：\n{{document}}",
+        fields=[RecipeField("document", "文件内容")],
+    )
+    TaskRecipeStore(data_dir / "task-recipes").save(recipe)
+
+    command = (
+        f"{sys.executable} -u -m omniagent.folder_tasks web --host 127.0.0.1 "
+        f"--port 0 --data-dir {data_dir}"
+    )
+    process, base_url = _start_application(data_dir)
+    try:
+        assert _api(base_url, "/api/folder-inbox/workflows")["workflows"]
+        _api(
+            base_url,
+            "/api/folder-inbox/config",
+            {
+                "workflow_id": recipe.id,
+                "directory": str(folder),
+                "extensions": ["txt"],
+                "input_mapping": {"document": "content"},
+            },
+        )
+        _api(base_url, "/api/folder-inbox/start", {"process_existing": False})
+
+        originals = {
+            "项目决定.txt": "原创记录一：团队决定下周发布搜索功能。",
+            "访谈摘录.txt": "原创记录二：用户希望导出时保留来源链接。",
+        }
+        for filename, content in originals.items():
+            (folder / filename).write_text(content, encoding="utf-8")
+
+        records = _wait_for_records(base_url, 2)
+        by_name = {record["file_name"]: record for record in records}
+        assert set(by_name) == set(originals)
+        run_ids = []
+        for filename, original in originals.items():
+            record = by_name[filename]
+            run_ids.append(record["run_id"])
+            assert record["status"] == "completed"
+            assert record["discovered_at"]
+            assert _request(base_url, record["run_url"])[0] == 200
+            run = _api(base_url, f"/api/runs/{record['run_id']}")
+            assert run["status"] == "completed"
+            status, artifact = _request(base_url, record["result_url"])
+            assert status == 200 and artifact
+            assert (folder / filename).read_text(encoding="utf-8") == original
+
+        _stop_application(process)
+        process, base_url = _start_application(data_dir)
+        time.sleep(1.7)
+        after_restart = _api(base_url, "/api/folder-inbox")
+        assert after_restart["enabled"] is True
+        assert len(after_restart["records"]) == 2
+        assert {record["run_id"] for record in after_restart["records"]} == set(run_ids)
+
+        first = next(
+            record for record in after_restart["records"] if record["file_name"] == "项目决定.txt"
+        )
+        _api(base_url, f"/api/folder-inbox/records/{first['id']}/reprocess", {})
+        repeated = _wait_for_records(base_url, 3)
+        assert len(repeated) == 3
+        repeated_record = next(
+            record for record in repeated if record.get("source_record_id") == first["id"]
+        )
+        assert repeated_record["status"] == "completed"
+        assert repeated_record["run_id"] not in set(run_ids)
+        assert _request(base_url, repeated_record["result_url"])[0] == 200
+
+        _api(base_url, "/api/folder-inbox/stop", {})
+        (folder / "停止后新增.txt").write_text("停止之后放入，不应启动运行。", encoding="utf-8")
+        time.sleep(1.7)
+        stopped = _api(base_url, "/api/folder-inbox")
+        assert stopped["enabled"] is False
+        assert len(stopped["records"]) == 3
+        print(f"实际应用启动命令：{command}")
+        print(f"收件箱验收运行编号：{', '.join([*run_ids, repeated_record['run_id']])}")
+    finally:
+        _stop_application(process)

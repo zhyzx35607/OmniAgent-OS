@@ -267,7 +267,9 @@ def _delivery_command(args: argparse.Namespace) -> int:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
+    from .cli_help import ChineseArgumentParser
+
+    parser = ChineseArgumentParser(
         prog="omniagent",
         description="OmniAgent OS 命令行工具。",
         add_help=False,
