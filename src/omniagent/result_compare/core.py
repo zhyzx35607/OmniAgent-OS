@@ -14,10 +14,10 @@ from typing import Any
 from urllib.parse import quote
 
 from ..artifact_store import ArtifactStoreError
+from ..folder_tasks.manager import FolderTaskManager
 from ..submission import open_artifact
 from ..task_recipes import TaskRecipeStore
 from ..trace import EventLedger
-from ..folder_tasks.manager import FolderTaskManager
 
 IMAGE_TYPES = {
     ".gif": "image/gif",

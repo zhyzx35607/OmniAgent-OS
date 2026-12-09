@@ -30,7 +30,10 @@ def test_recipe_web_flow_saves_selected_instructions_and_launches_fresh_approved
     def complete_source(documents, instruction, **kwargs):
         return {
             "documents": {
-                document.document_id: {"status": "succeeded", "text": "Original summary."}
+                document.document_id: {
+                    "status": "succeeded",
+                    "text": "Original summary.",
+                }
                 for document in documents
             }
         }
@@ -80,17 +83,26 @@ def test_recipe_web_flow_saves_selected_instructions_and_launches_fresh_approved
         _, preview = _json_request(
             base_url,
             "/api/task-recipes/preview",
-            {"definition": recipe, "values": {"document": "Replacement text from file B."}},
+            {
+                "definition": recipe,
+                "values": {"document": "Replacement text from file B."},
+            },
         )
         assert "Replacement text from file B." in preview["request"]
         assert source_content not in preview["request"]
 
         run_path = f"/api/task-recipes/{recipe['id']}/runs"
         _, approval = _json_request(
-            base_url, run_path, {"values": {"document": "Replacement text from file B."}}
+            base_url,
+            run_path,
+            {"values": {"document": "Replacement text from file B."}},
         )
         assert approval["status"] == "approval_required"
-        assert EventLog(tmp_path / "workspace/task-recipe-scheduler.sqlite").replay()["tasks"] == {}
+        assert (
+            EventLog(tmp_path / "workspace/task-recipe-scheduler.sqlite")
+            .replay()["tasks"]
+            == {}
+        )
 
         _, first = _json_request(
             base_url,
@@ -168,7 +180,10 @@ def test_recipe_web_flow_saves_selected_instructions_and_launches_fresh_approved
 
         store = TaskRecipeStore(tmp_path / "workspace" / "task-recipes")
         history = store.run_history(recipe["id"])
-        assert {record["run_id"] for record in history} == {first["run_id"], second["run_id"]}
+        assert {record["run_id"] for record in history} == {
+            first["run_id"],
+            second["run_id"],
+        }
         inputs_by_run = {record["run_id"]: record["inputs"] for record in history}
         assert inputs_by_run == {
             first["run_id"]: {"document": "Replacement text from file B."},
