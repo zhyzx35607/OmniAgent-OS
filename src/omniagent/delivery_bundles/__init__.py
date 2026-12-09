@@ -91,7 +91,12 @@ def _file_list(artifacts: list[dict[str, Any]]) -> str:
         "| 相对路径 | 类型 | 大小 |",
         "| --- | --- | ---: |",
     ]
-    labels = {"markdown": "Markdown 文档", "image": "图片", "csv": "CSV 表格"}
+    labels = {
+        "text": "文本",
+        "markdown": "Markdown 文档",
+        "image": "图片",
+        "csv": "CSV 表格",
+    }
     for row in artifacts:
         path = str(PurePosixPath(row["path"])).replace("|", "\\|").replace("`", "\\`")
         kind = labels.get(row["kind"], "其他文件")

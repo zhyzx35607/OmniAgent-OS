@@ -74,6 +74,7 @@ const recipeApprovalMessage = document.querySelector("#recipe-approval-message")
 const recipeResult = document.querySelector("#recipe-result");
 const recipeResultRun = document.querySelector("#recipe-result-run");
 const recipeResultOutput = document.querySelector("#recipe-result-output");
+const recipeResultDetail = document.querySelector("#recipe-result-detail");
 const recipeResultArtifact = document.querySelector("#recipe-result-artifact");
 const recipeHistory = document.querySelector("#recipe-history");
 const recipeHistoryEmpty = document.querySelector("#recipe-history-empty");
@@ -789,7 +790,7 @@ deliveryClearSelection.addEventListener("click", () => {
 deliveryForm.addEventListener("submit", exportDeliveryBundle);
 
 function artifactKindLabel(kind) {
-  return ({ markdown: "Markdown", image: "图片", csv: "CSV 表格", other: "其他文件" })[kind] || "其他文件";
+  return ({ text: "文本", markdown: "Markdown", image: "图片", csv: "CSV 表格", other: "其他文件" })[kind] || "其他文件";
 }
 
 function createArtifactPreview(artifact, artifactId, name) {
@@ -2205,6 +2206,10 @@ function renderRecipeResult(result) {
   if (!result) return;
   recipeResultRun.textContent = `运行编号 ${result.run_id} · ${localizedStatus(result.status || "状态未知")}`;
   recipeResultOutput.textContent = recipeOutputText(result.output);
+  recipeResultDetail.hidden = !result.run_id;
+  if (result.run_id) {
+    recipeResultDetail.href = `/folder-tasks?run_id=${encodeURIComponent(result.run_id)}`;
+  }
   if (result.artifact_url) {
     recipeResultArtifact.href = result.artifact_url;
     recipeResultArtifact.hidden = false;

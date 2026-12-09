@@ -1,4 +1,4 @@
-"""Read and package the real deliverables registered by a folder-task run."""
+"""Read and package the real deliverables registered by a workflow run."""
 
 from __future__ import annotations
 
@@ -10,7 +10,10 @@ import zipfile
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
+from ..artifact_store import ArtifactRef, FileArtifactStore
 from ..folder_tasks.manager import FolderTaskManager
+from ..submission import open_artifact
+from ..trace import EventLedger
 
 _ARTIFACT_ID = re.compile(r"^[a-f0-9]{16}$")
 _IMAGE_SUFFIXES = {".avif", ".bmp", ".gif", ".jpeg", ".jpg", ".png", ".svg", ".webp"}
@@ -23,7 +26,10 @@ class ArtifactViewer:
         self.manager = manager
 
     def list_artifacts(self, run_id: str) -> list[dict[str, Any]]:
-        state = self.manager.get_run(run_id)
+        try:
+            state = self.manager.get_run(run_id)
+        except KeyError:
+            return [row for row, _ in self._recipe_artifacts(run_id)]
         run_dir = self.manager._run_dir(run_id)
         artifacts = []
 
@@ -91,7 +97,18 @@ class ArtifactViewer:
         if row is None:
             raise KeyError("run artifact not found")
 
-        state = self.manager.get_run(run_id)
+        try:
+            state = self.manager.get_run(run_id)
+        except KeyError:
+            for recipe_row, reference in self._recipe_artifacts(run_id):
+                if recipe_row["artifact_id"] == artifact_id:
+                    content = open_artifact(
+                        reference,
+                        self.manager.root / "task-recipe-artifacts",
+                        authorized_runs=[run_id],
+                    )
+                    return content, recipe_row["name"], recipe_row["media_type"]
+            raise KeyError("run artifact not found") from None
         for item in state.get("artifacts", []):
             if item.get("id") != artifact_id or item.get("status") != "completed":
                 continue
@@ -120,11 +137,65 @@ class ArtifactViewer:
             return result.read_bytes(), PurePosixPath(row["path"]).name, "text/markdown"
         raise KeyError("run artifact not found")
 
+    def _recipe_artifacts(
+        self, run_id: str
+    ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+        trace_path = self.manager.root / "task-recipe-traces.sqlite"
+        if not trace_path.is_file():
+            raise KeyError(run_id)
+        events = EventLedger(trace_path).events(run_id)
+        if not events:
+            raise KeyError(run_id)
+        completion = next(
+            (event for event in reversed(events) if event.kind == "run.completed"), None
+        )
+        if completion is None:
+            return []
+        references = completion.payload.get("artifacts", [])
+        store = FileArtifactStore(self.manager.root / "task-recipe-artifacts")
+        artifacts = []
+        for index, item in enumerate(references):
+            if not isinstance(item, dict):
+                continue
+            reference_data = item.get("reference", item)
+            if not isinstance(reference_data, dict):
+                continue
+            try:
+                reference = ArtifactRef.from_dict(reference_data)
+            except (TypeError, ValueError):
+                continue
+            if reference.run_scope != run_id:
+                continue
+            blob = _file_within(store.objects, store._path(reference.digest))
+            if blob is None:
+                continue
+            extension = mimetypes.guess_extension(reference.media_type.split(";", 1)[0])
+            filename = "result" if len(references) == 1 else f"result-{index + 1}"
+            path = _relative_path(item.get("path")) or filename + (extension or ".bin")
+            artifact_id = hashlib.sha256(
+                f"recipe-result:{run_id}:{index}:{reference.digest}".encode()
+            ).hexdigest()[:16]
+            source_step = item.get("source_step") or reference.task_id
+            if source_step == "response":
+                source_step = "模型生成"
+            row = _artifact_row(
+                artifact_id,
+                path,
+                blob.stat().st_size,
+                reference.media_type,
+                source_step=source_step,
+            )
+            artifacts.append((row, reference_data))
+        return artifacts
+
     def export_run(self, run_id: str, destination: str | Path | None = None) -> bytes | Path:
-        state = self.manager.get_run(run_id)
         artifacts = self.list_artifacts(run_id)
         if not artifacts:
             raise ValueError("本次运行没有可交付的已登记产物")
+        try:
+            state = self.manager.get_run(run_id)
+        except KeyError:
+            state = {"run_id": run_id, "status": "completed", "execution": "task-recipe"}
 
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -181,12 +252,15 @@ def _artifact_row(
     source_step: str,
 ) -> dict[str, Any]:
     suffix = PurePosixPath(path).suffix.lower()
-    if suffix in {".md", ".markdown"} or media_type == "text/markdown":
+    base_media_type = media_type.split(";", 1)[0].strip().lower()
+    if suffix in {".md", ".markdown"} or base_media_type == "text/markdown":
         kind = "markdown"
-    elif suffix == ".csv" or media_type.split(";", 1)[0] == "text/csv":
+    elif suffix == ".csv" or base_media_type == "text/csv":
         kind = "csv"
-    elif suffix in _IMAGE_SUFFIXES or media_type.startswith("image/"):
+    elif suffix in _IMAGE_SUFFIXES or base_media_type.startswith("image/"):
         kind = "image"
+    elif base_media_type.startswith("text/"):
+        kind = "text"
     else:
         kind = "other"
     return {
@@ -219,7 +293,7 @@ def _packet_readme(state: dict[str, Any], artifacts: list[dict[str, Any]]) -> st
     status_summary = "、".join(f"{status} {count} 项" for status, count in sorted(counts.items()))
     run_status = state.get("status", "未知")
     run_status = status_labels.get(run_status, run_status)
-    execution = {"local": "本地执行", "agent": "模型代理"}.get(
+    execution = {"local": "本地执行", "agent": "模型代理", "task-recipe": "工作流模板"}.get(
         state.get("execution"), "未知"
     )
     summary = state.get("summary")
@@ -247,6 +321,7 @@ def _packet_readme(state: dict[str, Any], artifacts: list[dict[str, Any]]) -> st
     for artifact in artifacts:
         safe_path = artifact["path"].replace("|", "\\|").replace("`", "\\`")
         kind = {
+            "text": "文本",
             "markdown": "Markdown 文档",
             "image": "图片",
             "csv": "CSV 表格",

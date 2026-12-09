@@ -145,7 +145,7 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         try:
             run = self.manager.get_run(run_id)
         except KeyError:
-            return self._recipe_run_detail(run_id)
+            run = self._recipe_run_detail(run_id)
         artifacts = ArtifactViewer(self.manager).list_artifacts(run_id)
         for artifact in artifacts:
             artifact_id = artifact["artifact_id"]
@@ -732,7 +732,7 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                     body, filename, media_type = ArtifactViewer(self.manager).read_artifact(
                         run_id, artifact_id
                     )
-                except (KeyError, OSError, ValueError):
+                except (ArtifactStoreError, KeyError, OSError, ValueError):
                     self._error("未找到此运行产物。", 404)
                     return
                 disposition = "inline" if action == "preview" else "attachment"
@@ -758,7 +758,7 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 except KeyError:
                     self._error("未找到此运行。", 404)
                     return
-                except (OSError, ValueError) as error:
+                except (ArtifactStoreError, OSError, ValueError) as error:
                     self._error(str(error), 409)
                     return
                 self.send_response(200)
@@ -948,7 +948,7 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 self._error(str(error), 409)
             return
         delivery_match = re.fullmatch(
-            r"/api/runs/([a-f0-9]{16})/delivery-bundle", path
+            r"/api/runs/([a-f0-9]+)/delivery-bundle", path
         )
         if delivery_match:
             run_id = delivery_match.group(1)
@@ -975,7 +975,7 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             except KeyError:
                 self._error("所选成果不属于此运行或已不可用。", 404)
                 return
-            except OSError:
+            except (ArtifactStoreError, OSError):
                 self._error("成果文件暂时不可读取，请刷新后重试。", 409)
                 return
             except (ValueError, json.JSONDecodeError) as error:

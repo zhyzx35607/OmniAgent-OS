@@ -182,6 +182,7 @@
             <label class="artifact-filter-label" for="artifact-filter">类型筛选
               <select id="artifact-filter" class="execution-select">
                 <option value="all">全部类型</option>
+                <option value="text">文本</option>
                 <option value="markdown">Markdown</option>
                 <option value="image">图片</option>
                 <option value="csv">CSV 表格</option>
@@ -334,7 +335,8 @@
             <section id="recipe-result" class="recipe-result" aria-label="最新模板运行结果" hidden>
               <div class="recipe-result-heading">
                 <h3>最新结果</h3>
-                <a id="recipe-result-artifact" class="recipe-artifact-link" href="#" download hidden>打开产物</a>
+                <a id="recipe-result-detail" class="recipe-artifact-link" href="#" hidden>运行详情与产物</a>
+                <a id="recipe-result-artifact" class="recipe-artifact-link" href="#" download hidden>下载产物</a>
               </div>
               <p id="recipe-result-run" class="recipe-result-run"></p>
               <pre id="recipe-result-output" class="preview-content"></pre>
