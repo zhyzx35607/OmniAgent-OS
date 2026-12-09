@@ -129,12 +129,12 @@ def test_local_agent_run_can_be_paused_resumed_cancelled_and_inspected(tmp_path,
         status_output = cli("状态", run["run_id"])
         assert "运行状态 运行中（running）" in status_output
         assert "任务进度 2/3 项已完成" in status_output
-        assert "pause" in status_output and "resume" in status_output
+        assert "暂停运行" in status_output and "继续运行" in status_output
 
         cancelled_output = cli("取消", run["run_id"])
         assert "正在取消" in cancelled_output
         assert "运行状态 正在取消（cancelling）" in cancelled_output
-        assert "cancel" in cancelled_output
+        assert "取消运行" in cancelled_output
         release["cancel.md"].set()
         wait_for(
             lambda: manager.get_run(run["run_id"])["status"] == "cancelled",
@@ -157,7 +157,10 @@ def test_local_agent_run_can_be_paused_resumed_cancelled_and_inspected(tmp_path,
             assert response.read().decode("utf-8") == "本地代理已完成 pause.md"
         final_status = cli("状态", run["run_id"])
         assert "运行状态 已取消（cancelled）" in final_status
-        assert "pause" in final_status and "resume" in final_status and "cancel" in final_status
+        assert all(
+            label in final_status
+            for label in ("暂停运行", "继续运行", "取消运行")
+        )
     finally:
         for event in release.values():
             event.set()

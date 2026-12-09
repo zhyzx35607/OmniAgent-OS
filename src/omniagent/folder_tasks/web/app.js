@@ -426,7 +426,7 @@ function renderRun() {
 }
 
 function renderRunControls(active, paused, terminal, cancelling = false) {
-  const canControl = state.run.execution !== "task-recipe" && !terminal && !cancelling && (active || paused);
+  const canControl = state.run.execution === "agent" && !terminal && !cancelling && (active || paused);
   runControlButtons.hidden = !canControl;
   pauseRunButton.hidden = paused;
   resumeRunButton.hidden = !paused;

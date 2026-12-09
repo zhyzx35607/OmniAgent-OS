@@ -17,6 +17,12 @@ _ACTIONS = {
     "取消": "cancel",
 }
 
+_ACTION_LABELS = {
+    "pause": "暂停运行",
+    "resume": "继续运行",
+    "cancel": "取消运行",
+}
+
 _STATUS_LABELS = {
     "queued": "排队中",
     "running": "运行中",
@@ -115,7 +121,10 @@ def _print_run(run: dict[str, Any]) -> None:
                 continue
             action = record.get("action", "控制")
             status = record.get("status")
-            message = f"  {_format_timestamp(record.get('timestamp'))}  {action}"
+            message = (
+                f"  {_format_timestamp(record.get('timestamp'))}  "
+                f"{_ACTION_LABELS.get(action, action)}"
+            )
             if status:
                 message += f"，状态 {_status_label(status)}（{status}）"
             print(message)
