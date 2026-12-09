@@ -533,6 +533,7 @@ class FolderTaskManager:
                     if result["status"] == "succeeded":
                         path.write_text(result["text"], encoding="utf-8")
                         current["result_file"] = path.name
+                        current["source_step"] = "文档处理"
                         current["status"] = "succeeded"
                         current["error"] = None
                     elif state.get("control_status") == "cancelled":
@@ -566,6 +567,7 @@ class FolderTaskManager:
             if self._runs[run_id]["execution"] == "local":
                 self._set_document(run_id, task_id, "running")
                 generated = combine_csv_files(attachments)
+                source_step = "CSV 本地汇总"
             else:
                 source = attachment_document(attachments, identity=task_id)
                 outcome = run_documents(
@@ -594,12 +596,13 @@ class FolderTaskManager:
                     self._set_document(run_id, task_id, final_status, result.get("error"))
                     return
                 generated = _response_artifacts(result["text"])
+                source_step = "模型代理输出"
             with self._lock:
                 state = self._runs[run_id]
                 if state.get("control_status") == "cancelled":
                     self._set_document(run_id, task_id, "cancelled", {"type": "cancelled"})
                     return
-                self._store_file_artifacts(run_id, generated)
+                self._store_file_artifacts(run_id, generated, source_step=source_step)
                 self._set_document(run_id, task_id, "succeeded")
         except Exception as error:
             self._set_document(
@@ -623,7 +626,13 @@ class FolderTaskManager:
             for item in inputs
         ]
 
-    def _store_file_artifacts(self, run_id: str, generated: list[GeneratedFile]) -> None:
+    def _store_file_artifacts(
+        self,
+        run_id: str,
+        generated: list[GeneratedFile],
+        *,
+        source_step: str = "未记录",
+    ) -> None:
         if self._runs[run_id].get("control_status") == "cancelled":
             return
         records = []
@@ -648,6 +657,7 @@ class FolderTaskManager:
                 "media_type": item.media_type,
                 "size": len(item.content),
                 "status": "completed",
+                "source_step": source_step,
             })
         with self._lock:
             state = self._runs[run_id]
@@ -738,6 +748,8 @@ class FolderTaskManager:
         result.setdefault("artifacts", [])
         for document in result["documents"]:
             document["document_id"] = document["id"]
+            if document.get("status") == "succeeded" and document.get("result_file"):
+                document.setdefault("source_step", "文档处理")
             document["clarifications"] = [
                 self.clarifications.get(question_id)
                 for question_id in document.get("clarification_ids", [])
@@ -754,6 +766,12 @@ class FolderTaskManager:
             )
         for artifact in result["artifacts"]:
             if artifact.get("status") == "completed":
+                artifact.setdefault(
+                    "source_step",
+                    "CSV 本地汇总"
+                    if result["execution"] == "local"
+                    else "模型代理输出",
+                )
                 artifact["preview_url"] = (
                     f"/api/runs/{run_id}/artifacts/{artifact['id']}/preview"
                 )

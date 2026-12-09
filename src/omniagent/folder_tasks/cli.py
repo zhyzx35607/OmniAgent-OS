@@ -9,9 +9,9 @@ import time
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from ..artifact_viewer import ArtifactViewer
 from ..clarifications import ClarificationStore
 from ..cli_help import ChineseArgumentParser
+from ..run_output_gallery import ArtifactViewer
 from ..workflow_schedules import WorkflowScheduleRunner
 from .manager import FolderTaskManager
 from .runner import load_policy, scan_documents

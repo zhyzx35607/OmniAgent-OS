@@ -11,7 +11,6 @@ from pathlib import Path
 from urllib.parse import quote, urlsplit
 
 from ..artifact_store import ArtifactStoreError
-from ..artifact_viewer import ArtifactViewer
 from ..batch_jobs import BatchJobService
 from ..delivery_bundles import bundle_filename, create_delivery_bundle
 from ..folder_inbox import FolderInboxService
@@ -19,6 +18,7 @@ from ..folder_inbox_ui import WEB_ROOT as FOLDER_INBOX_WEB_ROOT
 from ..policy import Policy
 from ..result_compare.core import ComparisonStore
 from ..result_compare.report import render_html
+from ..run_output_gallery import ArtifactViewer
 from ..submission import open_artifact
 from ..table_runs import TableRunService
 from ..table_runs_ui import WEB_ROOT as TABLE_RUNS_WEB_ROOT

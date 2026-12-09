@@ -641,6 +641,10 @@ function renderArtifacts() {
     metadata.textContent = `${artifactKindLabel(artifact.kind)} · ${formatBytes(Number(artifact.size || 0))}`;
     heading.append(selection, metadata);
 
+    const source = document.createElement("p");
+    source.className = "artifact-source";
+    source.textContent = `来源步骤：${artifact.source_step || "未记录"}`;
+
     const actions = document.createElement("div");
     actions.className = "artifact-actions";
     const download = document.createElement("a");
@@ -651,7 +655,7 @@ function renderArtifacts() {
     actions.append(download);
 
     const preview = createArtifactPreview(artifact, artifactId, nameText);
-    card.append(heading, actions, preview);
+    card.append(heading, source, actions, preview);
     artifactList.append(card);
   }
   deliveryForm.hidden = artifacts.length === 0;

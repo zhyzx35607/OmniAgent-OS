@@ -8,8 +8,8 @@ import zipfile
 from pathlib import PurePosixPath
 from typing import Any
 
-from ..artifact_viewer import ArtifactViewer
 from ..folder_tasks.manager import FolderTaskManager
+from ..run_output_gallery import ArtifactViewer
 
 _RESERVED_PATHS = {"交付说明.md", "文件清单.md"}
 

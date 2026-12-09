@@ -43,9 +43,18 @@ def verify_run(page, expect, base: str, output_dir: Path, kind: str, run: dict) 
     expect(page.locator("#artifact-count")).to_have_text(str(len(artifacts)))
     expect(page.locator("#delivery-form")).to_be_visible()
 
+    kinds = {item["kind"] for item in artifacts.values()}
+    for artifact_kind in kinds:
+        page.locator("#artifact-filter").select_option(artifact_kind)
+        expect(page.locator(".artifact-item")).to_have_count(
+            sum(item["kind"] == artifact_kind for item in artifacts.values())
+        )
+    page.locator("#artifact-filter").select_option("all")
+
     for path in expected_paths:
         checkbox = page.get_by_role("checkbox", name=f"选择交付成果：{path}", exact=True)
         card = page.locator(".artifact-item").filter(has=checkbox)
+        expect(card.locator(".artifact-source")).to_contain_text("来源步骤：")
         if artifacts[path]["kind"] == "image":
             expect(card.locator(".artifact-preview img")).to_be_visible()
             page.wait_for_function(
@@ -58,6 +67,14 @@ def verify_run(page, expect, base: str, output_dir: Path, kind: str, run: dict) 
             preview = card.locator(".preview-content")
             expect(preview).to_be_visible()
             assert preview.text_content() == cli[path].decode("utf-8"), f"文本预览不一致：{path}"
+        with page.expect_download() as download_info:
+            card.get_by_role("link", name="下载文件").click()
+        download = download_info.value
+        assert download.suggested_filename == Path(path).name
+        direct_path = output_dir / f"{label}直接下载-{Path(path).name}"
+        download.save_as(direct_path)
+        assert download.failure() is None
+        assert direct_path.read_bytes() == cli[path], f"直接下载内容不一致：{path}"
 
     page.locator("#delivery-select-all").click()
     expect(page.locator(".artifact-select input:checked")).to_have_count(len(artifacts))
@@ -105,6 +122,8 @@ def verify_run(page, expect, base: str, output_dir: Path, kind: str, run: dict) 
     return {
         "run_id": run["run_id"],
         "preview_verified": True,
+        "type_filter_verified": True,
+        "direct_download_verified": True,
         "selection_verified": True,
         "package_name": package_name,
         "note": note,
