@@ -156,7 +156,7 @@ def main() -> int:
                         page.reload()
                         page.locator("#preset-select option").filter(
                             has_text="每周项目周报"
-                        ).wait_for()
+                        ).wait_for(state="attached")
                         page.locator("#preset-select").select_option(label="每周项目周报")
                         assert page.locator('[name="document"]').input_value() == (
                             "预设原始正文：每周项目进展和风险。"
@@ -204,6 +204,7 @@ def main() -> int:
                     runs.append((run_id, group))
 
                 assert runs[0][0] != runs[1][0]
+                verified_runs = []
                 for run_id, group in runs:
                     detail = get_json(base + f"/api/runs/{run_id}")
                     assert detail["status"] == "completed"
@@ -215,6 +216,13 @@ def main() -> int:
                         "count": group["count"],
                         "title": group["title"],
                     }
+                    verified_runs.append(
+                        {
+                            "run_id": run_id,
+                            "status": detail["status"],
+                            "inputs": detail["inputs"],
+                        }
+                    )
 
                 from omniagent.task_recipes import TaskRecipeStore
                 from omniagent.trace import EventLedger
@@ -258,7 +266,15 @@ def main() -> int:
                     assert group["title"] in prompt
 
                 browser.close()
-                print("浏览器冒烟通过：表单配置与输入预设已保存并重开，预设经调整后完成真实运行，运行历史记录实际输入，手动填写和审批流程也正常。")
+                print(
+                    "浏览器冒烟通过：表单配置与输入预设已保存并重开，预设经调整后完成真实运行，"
+                    "运行历史记录实际输入，手动填写和审批流程也正常。\n"
+                    + json.dumps(
+                        {"workflow_id": "file-summary", "runs": verified_runs},
+                        ensure_ascii=False,
+                        indent=2,
+                    )
+                )
         finally:
             server.terminate()
             try:
