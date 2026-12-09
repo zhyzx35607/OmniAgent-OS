@@ -91,7 +91,8 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
     def _workflow_schedule_runner(self):
         from ..workflow_schedules import WorkflowScheduleRunner
 
-        return WorkflowScheduleRunner(self.manager.root)
+        runner = getattr(self, "workflow_schedule_runner", None)
+        return runner or WorkflowScheduleRunner(self.manager.root)
 
     def _choose_folder_inbox_directory(self) -> None:
         origin = self.headers.get("Origin")
@@ -1678,17 +1679,22 @@ def serve(
     manager = FolderTaskManager(data_dir, policy=policy)
     folder_inbox = FolderInboxService(manager.root)
     folder_inbox.resume()
-    handler = type(
-        "ConfiguredFolderTaskHandler",
-        (FolderTaskHandler,),
-        {
-            "manager": manager,
-            "batch_jobs": BatchJobService(manager.root),
-            "table_runs": TableRunService(manager.root),
-            "folder_inbox": folder_inbox,
-        },
-    )
+    from ..workflow_schedules import WorkflowScheduleRunner
+
+    schedule_runner = WorkflowScheduleRunner(manager.root)
     try:
+        schedule_runner.start()
+        handler = type(
+            "ConfiguredFolderTaskHandler",
+            (FolderTaskHandler,),
+            {
+                "manager": manager,
+                "batch_jobs": BatchJobService(manager.root),
+                "table_runs": TableRunService(manager.root),
+                "folder_inbox": folder_inbox,
+                "workflow_schedule_runner": schedule_runner,
+            },
+        )
         server = ThreadingHTTPServer((host, port), handler)
         print(f"文件任务和定时工作流已启动：http://{host}:{server.server_port}/{landing_path}")
         server.serve_forever()
@@ -1697,4 +1703,5 @@ def serve(
     finally:
         if "server" in locals():
             server.server_close()
+        schedule_runner.stop()
         folder_inbox.close()

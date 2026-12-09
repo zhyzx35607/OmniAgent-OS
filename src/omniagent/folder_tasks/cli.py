@@ -12,7 +12,6 @@ from pathlib import Path, PurePosixPath
 from ..clarifications import ClarificationStore
 from ..cli_help import ChineseArgumentParser
 from ..run_output_gallery import ArtifactViewer
-from ..workflow_schedules import WorkflowScheduleRunner
 from .manager import FolderTaskManager
 from .runner import load_policy, scan_documents
 from .webapp import serve
@@ -287,10 +286,5 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit(str(error)) from error
         print(f"成果包已导出：{output}")
         return 0
-    schedule_runner = WorkflowScheduleRunner(args.data_dir)
-    schedule_runner.start()
-    try:
-        serve(args.host, args.port, args.data_dir, policy=load_policy(args.policy))
-    finally:
-        schedule_runner.stop()
+    serve(args.host, args.port, args.data_dir, policy=load_policy(args.policy))
     return 0

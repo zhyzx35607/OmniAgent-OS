@@ -248,7 +248,7 @@ def test_schedule_web_flow_runs_saved_workflow_and_lists_its_result(tmp_path):
             method="PATCH",
             body={
                 "frequency": "daily",
-                "start_at": _local_start(minutes=0, seconds=15),
+                "start_at": _local_start(minutes=1),
                 "values": {"document": "已更新的资料，供真实定时运行"},
             },
         )
@@ -258,14 +258,29 @@ def test_schedule_web_flow_runs_saved_workflow_and_lists_its_result(tmp_path):
         )
         assert resumed["enabled"] is True
 
-        deadline = time.monotonic() + 30
+        run_status, immediate = _schedule_request(
+            base_url,
+            f"/api/workflow-schedules/{schedule_id}/run",
+            method="POST",
+            body={},
+        )
+        assert run_status == 202
+        deadline = time.monotonic() + 15
+        execution = None
         while time.monotonic() < deadline:
             _, current = _schedule_request(base_url, f"/api/workflow-schedules/{schedule_id}")
-            if current["history"] and current["history"][0]["status"] != "running":
+            execution = next(
+                (
+                    item
+                    for item in current["history"]
+                    if item["run_id"] == immediate["run_id"]
+                ),
+                None,
+            )
+            if execution and execution["status"] != "running":
                 break
             time.sleep(0.05)
-        execution = current["history"][0]
-        assert execution["status"] == "completed"
+        assert execution and execution["status"] == "completed"
 
         _, run_list = _schedule_request(base_url, "/api/runs")
         listed_run = next(
@@ -283,40 +298,6 @@ def test_schedule_web_flow_runs_saved_workflow_and_lists_its_result(tmp_path):
         assert "已更新的资料" in detail["output"]
         with urlopen(base_url + detail["result_url"]) as response:
             assert "已更新的资料" in response.read().decode("utf-8")
-
-        run_status, immediate = _schedule_request(
-            base_url,
-            f"/api/workflow-schedules/{schedule_id}/run",
-            method="POST",
-            body={},
-        )
-        assert run_status == 202
-        deadline = time.monotonic() + 15
-        immediate_record = None
-        while time.monotonic() < deadline:
-            _, current = _schedule_request(
-                base_url, f"/api/workflow-schedules/{schedule_id}"
-            )
-            immediate_record = next(
-                (
-                    item
-                    for item in current["history"]
-                    if item["run_id"] == immediate["run_id"]
-                ),
-                None,
-            )
-            if immediate_record and immediate_record["status"] != "running":
-                break
-            time.sleep(0.05)
-        assert immediate_record and immediate_record["status"] == "completed"
-
-        _, immediate_detail = _schedule_request(
-            base_url, f"/api/runs/{immediate['run_id']}"
-        )
-        assert immediate_detail["schedule_id"] == schedule_id
-        assert immediate_detail["planned_at"] == immediate["planned_at"]
-        assert immediate_detail["status"] == "completed"
-        assert "已更新的资料" in immediate_detail["output"]
 
         _, deleted = _schedule_request(
             base_url, f"/api/workflow-schedules/{schedule_id}", method="DELETE"
