@@ -242,6 +242,12 @@ def test_schedule_web_flow_runs_saved_workflow_and_lists_its_result(tmp_path):
         assert deleted["deleted"] is True
         _, schedules = _schedule_request(base_url, "/api/workflow-schedules")
         assert all(item["id"] != schedule_id for item in schedules["schedules"])
+        _, runs_after_delete = _schedule_request(base_url, "/api/runs")
+        listed_after_delete = next(
+            item for item in runs_after_delete["runs"] if item["run_id"] == execution["run_id"]
+        )
+        assert listed_after_delete["schedule_id"] == schedule_id
+        assert listed_after_delete["schedule_name"] == recipe.name
     finally:
         runner.stop()
         server.shutdown()

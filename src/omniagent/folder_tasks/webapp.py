@@ -155,6 +155,22 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                     "schedule_name": schedule["workflow_name"],
                     "planned_at": record["planned_at"],
                 }
+        recipe_names = {
+            recipe.id: recipe.name for recipe in self._task_recipe_store().list()
+        }
+        for event in EventLedger(
+            self.manager.root / "task-recipe-traces.sqlite"
+        ).events():
+            if event.kind != "run.submitted" or event.run_id in sources:
+                continue
+            schedule_id = event.payload.get("workflow_schedule_id")
+            if not isinstance(schedule_id, str) or not schedule_id:
+                continue
+            recipe_id = event.payload.get("task_recipe_id")
+            sources[event.run_id] = {
+                "schedule_id": schedule_id,
+                "schedule_name": recipe_names.get(recipe_id, "定时工作流"),
+            }
         return sources
 
     def _recipe_run_detail(
