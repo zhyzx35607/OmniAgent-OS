@@ -181,10 +181,16 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         for event in EventLedger(
             self.manager.root / "task-recipe-traces.sqlite"
         ).events():
-            if event.kind != "run.submitted" or event.run_id in sources:
+            if event.kind != "run.submitted":
                 continue
             schedule_id = event.payload.get("workflow_schedule_id")
             if not isinstance(schedule_id, str) or not schedule_id:
+                continue
+            source = sources.get(event.run_id)
+            if source is not None:
+                # The schedule may have been edited since this run was submitted.
+                # Keep the immutable input snapshot recorded with the run.
+                source["inputs"] = event.payload.get("schedule_values", {})
                 continue
             recipe_id = event.payload.get("task_recipe_id")
             sources[event.run_id] = {
