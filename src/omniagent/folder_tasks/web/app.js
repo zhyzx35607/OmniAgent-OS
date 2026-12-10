@@ -88,7 +88,10 @@ const recipeScheduleEmpty = document.querySelector("#recipe-schedule-empty");
 const recipeCreateDialog = document.querySelector("#recipe-create-dialog");
 const recipeCreateForm = document.querySelector("#recipe-create-form");
 const recipeCreateName = document.querySelector("#recipe-create-name");
-const recipeUseInstructions = document.querySelector("#recipe-use-instructions");
+const recipeCreateDescription = document.querySelector("#recipe-create-description");
+const recipeCreateInstruction = document.querySelector("#recipe-create-instruction");
+const recipeAddVariable = document.querySelector("#recipe-add-variable");
+const recipeCreateFields = document.querySelector("#recipe-create-fields");
 const recipeUseAttachment = document.querySelector("#recipe-use-attachment");
 const recipeSourceLabel = document.querySelector("#recipe-source-label");
 const recipeAttachmentLabelWrap = document.querySelector("#recipe-attachment-label-wrap");
@@ -122,6 +125,9 @@ const state = {
   recipeValues: {},
   recipeFileNames: {},
   recipeSourceDocument: null,
+  recipeSourceInstruction: "",
+  recipeVariableFields: [],
+  recipeSourceRequest: 0,
   recipePreviewTimer: null,
   recipePreviewSequence: 0,
   recipeBusy: false,
@@ -1113,7 +1119,7 @@ function renderDocumentDetail() {
     const reusable = document.createElement("button");
     reusable.type = "button";
     reusable.className = "text-button primary";
-    reusable.textContent = "保存为模板";
+    reusable.textContent = "保存为工作流";
     reusable.addEventListener("click", () => openRecipeCreate(item));
     actions.append(download, reusable);
   }
@@ -1771,28 +1777,135 @@ async function runRecipeScheduleNow(schedule) {
 
 function openRecipeCreate(item) {
   state.recipeSourceDocument = item;
+  state.recipeSourceInstruction = "";
+  state.recipeVariableFields = [];
+  const requestId = ++state.recipeSourceRequest;
   recipeCreateForm.reset();
-  recipeCreateName.value = "新建任务模板";
-  recipeUseInstructions.checked = false;
-  recipeUseAttachment.checked = false;
-  recipeAttachmentLabel.value = "源文本文件";
-  recipeSourceLabel.textContent = `${item.path} 仅用于命名新的上传字段，其路径和内容不会保存。`;
+  recipeCreateName.value = "新建工作流";
+  recipeCreateInstruction.value = "正在加载本次运行指令…";
+  recipeCreateInstruction.disabled = true;
+  recipeAddVariable.disabled = true;
+  recipeCreateFields.replaceChildren();
+  recipeUseAttachment.checked = true;
+  recipeAttachmentLabel.value = "源文件";
+  recipeSourceLabel.textContent = `${item.path} 的内容不会复制到工作流。`;
   recipeAttachmentLabelWrap.hidden = true;
   recipeAttachmentLabel.hidden = true;
   showRecipeCreateMessage("");
   recipeCreateSave.disabled = true;
   recipeCreateDialog.showModal();
+  void loadRecipeCreateSource(item, requestId);
+}
+
+async function loadRecipeCreateSource(item, requestId) {
+  try {
+    const payload = await apiRequest(
+      `/api/runs/${encodeURIComponent(state.run.run_id)}/documents/${encodeURIComponent(item.id)}/reusable-source`,
+    );
+    if (requestId !== state.recipeSourceRequest) return;
+    state.recipeSourceInstruction = typeof payload.instruction === "string" ? payload.instruction : "";
+    recipeCreateInstruction.value = state.recipeSourceInstruction;
+    recipeCreateInstruction.disabled = false;
+    recipeSourceLabel.textContent = `${payload.path || item.path} 的内容不会复制到工作流。`;
+    updateRecipeCreateControls();
+  } catch (error) {
+    if (requestId !== state.recipeSourceRequest) return;
+    recipeCreateInstruction.value = "";
+    showRecipeCreateMessage(`无法读取本次运行指令。${error.message}`);
+  }
 }
 
 function updateRecipeCreateControls() {
   const useAttachment = recipeUseAttachment.checked;
   recipeAttachmentLabelWrap.hidden = !useAttachment;
   recipeAttachmentLabel.hidden = !useAttachment;
-  recipeCreateSave.disabled = !recipeUseInstructions.checked || !recipeCreateName.value.trim();
+  recipeAddVariable.disabled = recipeCreateInstruction.disabled
+    || recipeCreateInstruction.selectionStart === recipeCreateInstruction.selectionEnd;
+  recipeCreateSave.disabled = !state.recipeSourceInstruction || !recipeCreateName.value.trim();
+}
+
+function addRecipeVariable() {
+  const start = recipeCreateInstruction.selectionStart;
+  const end = recipeCreateInstruction.selectionEnd;
+  const source = recipeCreateInstruction.value.slice(start, end);
+  if (!source.trim()) {
+    showRecipeCreateMessage("请先选中指令中要替换的内容。");
+    return;
+  }
+  if (state.recipeVariableFields.some((field) => start < field.end && end > field.start)) {
+    showRecipeCreateMessage("此选区与已有可变输入重叠。");
+    return;
+  }
+  let index = 1;
+  while (state.recipeVariableFields.some((field) => field.name === `variable_${index}`)) index += 1;
+  state.recipeVariableFields.push({
+    name: `variable_${index}`,
+    label: `输入 ${index}`,
+    source,
+    start,
+    end,
+    default: source,
+    required: true,
+    kind: "text",
+  });
+  renderRecipeCreateFields();
+  showRecipeCreateMessage("");
+}
+
+function renderRecipeCreateFields() {
+  const fragment = document.createDocumentFragment();
+  state.recipeVariableFields.forEach((field, index) => {
+    const group = document.createElement("fieldset");
+    group.className = "recipe-create-field";
+    group.dataset.variableIndex = String(index);
+    const legend = document.createElement("legend");
+    legend.textContent = `可变输入 ${index + 1}`;
+    const source = document.createElement("code");
+    source.className = "recipe-create-field-source";
+    source.textContent = field.source;
+    const labelWrap = document.createElement("label");
+    labelWrap.className = "field-label";
+    labelWrap.htmlFor = `recipe-variable-label-${index}`;
+    labelWrap.textContent = "字段名称";
+    const label = document.createElement("input");
+    label.id = `recipe-variable-label-${index}`;
+    label.className = "recipe-text-input";
+    label.maxLength = 120;
+    label.value = field.label;
+    label.addEventListener("input", () => { field.label = label.value; });
+    const defaultWrap = document.createElement("label");
+    defaultWrap.className = "field-label";
+    defaultWrap.htmlFor = `recipe-variable-default-${index}`;
+    defaultWrap.textContent = "默认值";
+    const defaultValue = document.createElement("textarea");
+    defaultValue.id = `recipe-variable-default-${index}`;
+    defaultValue.rows = 2;
+    defaultValue.value = field.default;
+    defaultValue.addEventListener("input", () => { field.default = defaultValue.value; });
+    const requiredWrap = document.createElement("label");
+    requiredWrap.className = "recipe-required-toggle";
+    const required = document.createElement("input");
+    required.id = `recipe-variable-required-${index}`;
+    required.type = "checkbox";
+    required.checked = field.required;
+    required.addEventListener("change", () => { field.required = required.checked; });
+    requiredWrap.append(required, document.createTextNode("必填"));
+    const remove = document.createElement("button");
+    remove.className = "recipe-remove-field";
+    remove.type = "button";
+    remove.textContent = "移除此输入";
+    remove.addEventListener("click", () => {
+      state.recipeVariableFields.splice(index, 1);
+      renderRecipeCreateFields();
+    });
+    group.append(legend, source, labelWrap, label, defaultWrap, defaultValue, requiredWrap, remove);
+    fragment.append(group);
+  });
+  recipeCreateFields.replaceChildren(fragment);
 }
 
 async function saveRecipeFromRun() {
-  if (!state.recipeSourceDocument || !recipeUseInstructions.checked) return;
+  if (!state.recipeSourceDocument || !state.recipeSourceInstruction || !recipeCreateName.value.trim()) return;
   recipeCreateSave.disabled = true;
   showRecipeCreateMessage("");
   try {
@@ -1811,17 +1924,22 @@ async function saveRecipeFromRun() {
         run_id: state.run.run_id,
         document_id: state.recipeSourceDocument.id,
         name: recipeCreateName.value.trim(),
+        description: recipeCreateDescription.value.trim(),
         use_instructions: true,
+        variable_fields: state.recipeVariableFields.map((field) => ({
+          ...field,
+          label: field.label.trim() || field.name,
+        })),
         attachment_fields: attachmentFields,
       }),
     });
     const recipe = payload.recipe || payload;
     recipeCreateDialog.close();
     await loadRecipes(recipe.id);
-    showRecipeMessage("模板已保存。添加新输入并检查完整指令后即可启动。", "success");
+    showRecipeMessage("工作流已保存并打开编辑器。修改输入后即可再次运行。", "success");
     recipeEditor.scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
-    showRecipeCreateMessage(`无法保存此模板。${error.message}`);
+    showRecipeCreateMessage(`无法保存此工作流。${error.message}`);
     recipeCreateSave.disabled = false;
   }
 }
@@ -2241,9 +2359,12 @@ document.querySelector("#recipe-add-field").addEventListener("click", addRecipeF
 recipeSave.addEventListener("click", saveRecipe);
 recipeRun.addEventListener("click", runRecipe);
 recipeScheduleCreate.addEventListener("click", createRecipeSchedule);
-recipeUseInstructions.addEventListener("change", updateRecipeCreateControls);
 recipeUseAttachment.addEventListener("change", updateRecipeCreateControls);
 recipeCreateName.addEventListener("input", updateRecipeCreateControls);
+recipeCreateInstruction.addEventListener("select", updateRecipeCreateControls);
+recipeCreateInstruction.addEventListener("keyup", updateRecipeCreateControls);
+recipeCreateInstruction.addEventListener("mouseup", updateRecipeCreateControls);
+recipeAddVariable.addEventListener("click", addRecipeVariable);
 recipeAttachmentLabel.addEventListener("input", updateRecipeCreateControls);
 recipeCreateForm.addEventListener("submit", (event) => {
   event.preventDefault();

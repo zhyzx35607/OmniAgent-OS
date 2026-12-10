@@ -56,6 +56,14 @@ def test_recipe_web_flow_saves_selected_instructions_and_launches_fresh_approved
     thread.start()
     base_url = f"http://127.0.0.1:{server.server_port}"
     try:
+        _, reusable_source = _json_request(
+            base_url,
+            f"/api/runs/{source_run['run_id']}/documents/{document['id']}/reusable-source",
+        )
+        assert reusable_source == {
+            "instruction": "Summarize the supplied text in plain language.",
+            "path": "original.txt",
+        }
         _, created = _json_request(
             base_url,
             "/api/task-recipes/from-run",
@@ -63,13 +71,28 @@ def test_recipe_web_flow_saves_selected_instructions_and_launches_fresh_approved
                 "run_id": source_run["run_id"],
                 "document_id": document["id"],
                 "name": "Summarize a text file",
+                "description": "Summarize a supplied text file in the selected style.",
                 "use_instructions": True,
+                "variable_fields": [
+                    {
+                        "name": "style",
+                        "label": "Writing style",
+                        "source": "plain language",
+                        "default": "plain language",
+                        "required": True,
+                        "kind": "text",
+                    }
+                ],
                 "attachment_fields": [
                     {"name": "document", "label": "Text file", "required": True}
                 ],
             },
         )
         recipe = created["recipe"]
+        assert recipe["description"] == "Summarize a supplied text file in the selected style."
+        assert recipe["instruction_template"] == (
+            "Summarize the supplied text in {{style}}.\n\nText file:\n{{document}}"
+        )
         _, gallery = _json_request(base_url, "/api/task-recipes")
         assert any(item["id"] == recipe["id"] for item in gallery["recipes"])
         definition_path = (
@@ -78,17 +101,24 @@ def test_recipe_web_flow_saves_selected_instructions_and_launches_fresh_approved
         definition = definition_path.read_text(encoding="utf-8")
         assert source_content not in definition
         assert "original.txt" not in definition
-        assert recipe["fields"][0]["kind"] == "attachment"
+        attachment = next(
+            field for field in recipe["fields"] if field["name"] == "document"
+        )
+        assert attachment["kind"] == "attachment"
 
         _, preview = _json_request(
             base_url,
             "/api/task-recipes/preview",
             {
                 "definition": recipe,
-                "values": {"document": "Replacement text from file B."},
+                "values": {
+                    "document": "Replacement text from file B.",
+                    "style": "concise bullet points",
+                },
             },
         )
         assert "Replacement text from file B." in preview["request"]
+        assert "concise bullet points" in preview["request"]
         assert source_content not in preview["request"]
 
         run_path = f"/api/task-recipes/{recipe['id']}/runs"

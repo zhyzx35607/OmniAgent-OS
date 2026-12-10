@@ -19,11 +19,12 @@ from ..policy import Policy
 from ..result_compare.core import ComparisonStore
 from ..result_compare.report import render_html
 from ..run_output_gallery import ArtifactViewer
+from ..run_to_workflow import create_recipe_from_run
 from ..submission import open_artifact
 from ..table_runs import TableRunService
 from ..table_runs_ui import WEB_ROOT as TABLE_RUNS_WEB_ROOT
 from ..task_apps import TaskApp, TaskAppStore
-from ..task_recipes import RecipeField, TaskRecipe, TaskRecipeStore, submit_recipe
+from ..task_recipes import TaskRecipe, TaskRecipeStore, submit_recipe
 from ..trace import EventLedger
 from ..workflow_forms import WorkflowForm, WorkflowFormStore, map_form_values
 from ..workflow_forms_ui import WEB_ROOT as WORKFLOW_FORMS_WEB_ROOT
@@ -708,6 +709,21 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                     return
                 self._json(run)
                 return
+            reusable_source_match = re.fullmatch(
+                r"/api/runs/([a-f0-9]{16})/documents/([a-f0-9]{16})/reusable-source",
+                path,
+            )
+            if reusable_source_match:
+                try:
+                    source = self.manager.reusable_source(*reusable_source_match.groups())
+                except KeyError:
+                    self._error("未找到此运行或文档。", 404)
+                    return
+                except ValueError as error:
+                    self._error(str(error), 409)
+                    return
+                self._json({"instruction": source["instruction"], "path": source["path"]})
+                return
             input_match = re.fullmatch(
                 r"/api/runs/([a-f0-9]{16})/inputs/([a-f0-9]{16})/(preview|download)",
                 path,
@@ -1334,33 +1350,33 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 document_id = request.get("document_id")
                 if not isinstance(run_id, str) or not isinstance(document_id, str):
                     raise ValueError("a successful task document must be selected")
-                source = self.manager.reusable_source(run_id, document_id)
-                selected_fields = request.get("attachment_fields", [])
-                if not isinstance(selected_fields, list):
+                variable_fields = request.get("variable_fields", [])
+                if not isinstance(variable_fields, list):
+                    raise ValueError("variable_fields must be an array")
+                for row in variable_fields:
+                    if not isinstance(row, dict):
+                        raise ValueError("each variable field must be an object")
+                    if not isinstance(row.get("name"), str) or not isinstance(
+                        row.get("source"), str
+                    ):
+                        raise ValueError("each variable field needs a name and selected source")
+                attachment_fields = request.get("attachment_fields", [])
+                if not isinstance(attachment_fields, list):
                     raise ValueError("attachment_fields must be an array")
-                fields = []
-                attachment_instructions = []
-                for row in selected_fields:
+                for row in attachment_fields:
                     if not isinstance(row, dict):
                         raise ValueError("each attachment field must be an object")
-                    field = RecipeField(
-                        name=row.get("name"),
-                        label=row.get("label"),
-                        default="",
-                        required=row.get("required", True),
-                        kind="attachment",
-                    )
-                    fields.append(field)
-                    attachment_instructions.append(f"{field.label}:\n{{{{{field.name}}}}}")
-                instructions = source["instruction"].strip()
-                if attachment_instructions:
-                    instructions += "\n\n" + "\n\n".join(attachment_instructions)
-                recipe = TaskRecipe.create(
+                description = request.get("description", "")
+                recipe = create_recipe_from_run(
+                    self.manager,
+                    self._task_recipe_store(),
+                    run_id=run_id,
+                    document_id=document_id,
                     name=name.strip(),
-                    instruction_template=instructions,
-                    fields=fields,
+                    description=description,
+                    variable_fields=variable_fields,
+                    attachment_fields=attachment_fields,
                 )
-                self._task_recipe_store().save(recipe)
             except KeyError:
                 self._error("successful task document not found", 404)
                 return

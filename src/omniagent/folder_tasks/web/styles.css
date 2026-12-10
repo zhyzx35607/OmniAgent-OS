@@ -774,15 +774,46 @@ progress::-moz-progress-bar { border-radius: 8px; background: #5478e8; }
 .recipe-history-row a:hover { text-decoration: underline; }
 .recipe-history-row details summary { color: #6d7c91; font-size: 9px; cursor: pointer; }
 .recipe-history-output { max-height: 220px; margin-top: 8px; padding: 9px; border: 1px solid #e9edf3; border-radius: 6px; color: #43536a; background: #fbfcfd; font-family: "IBM Plex Mono", "Consolas", monospace; font-size: 9px; line-height: 1.6; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.recipe-create-dialog { width: min(480px, calc(100% - 32px)); border: 1px solid #dce3ec; border-radius: 12px; padding: 22px; color: var(--ink); background: #fff; box-shadow: 0 24px 80px rgb(20 35 58 / 22%); }
+.recipe-create-dialog { width: min(520px, calc(100% - 32px)); max-height: calc(100vh - 32px); overflow: auto; border: 1px solid #dce3ec; border-radius: 12px; padding: 22px; color: var(--ink); background: #fff; box-shadow: 0 24px 80px rgb(20 35 58 / 22%); }
 .recipe-create-dialog::backdrop { background: rgb(20 35 58 / 35%); backdrop-filter: blur(2px); }
+.recipe-create-dialog form { display: grid; }
 .recipe-create-dialog h2 { margin: 0 0 17px; font-size: 20px; letter-spacing: -.04em; }
 .recipe-create-dialog .field-label { display: block; margin: 13px 0 7px; }
+.recipe-create-dialog .recipe-text-input { margin: 0; }
+.recipe-create-description, .recipe-create-instruction, .recipe-create-field textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid #d9e0ea;
+  border-radius: 7px;
+  outline: none;
+  color: #253850;
+  background: #fff;
+  font: 11px/1.55 "DM Sans", sans-serif;
+  resize: vertical;
+}
+.recipe-create-description:focus, .recipe-create-instruction:focus, .recipe-create-field textarea:focus { border-color: #7391ec; box-shadow: 0 0 0 3px rgb(49 95 232 / 10%); }
+.recipe-create-instruction { max-height: 220px; background: #f9fbfd; font-family: "IBM Plex Mono", "Consolas", monospace; font-size: 10px; overflow-wrap: anywhere; }
+.recipe-variable-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 9px; }
+.recipe-variable-toolbar .field-hint { margin: 0; }
+.recipe-variable-toolbar .text-button { flex: 0 0 auto; }
+.recipe-create-fields { display: grid; gap: 10px; margin-top: 12px; }
+.recipe-create-field { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 7px 10px; min-width: 0; margin: 0; padding: 11px; border: 1px solid #e3e8ef; border-radius: 8px; background: #fcfdff; }
+.recipe-create-field legend { padding: 0 5px; color: #43536a; font-size: 10px; font-weight: 700; }
+.recipe-create-field-source { grid-column: 1 / -1; max-height: 80px; padding: 7px 8px; border-radius: 5px; color: #576982; background: #f2f5f9; font: 10px/1.5 "IBM Plex Mono", "Consolas", monospace; overflow-wrap: anywhere; overflow: auto; white-space: pre-wrap; }
+.recipe-create-field > .field-label { grid-column: 1 / -1; margin: 2px 0 0; color: #748298; font-size: 9px; }
+.recipe-create-field .recipe-text-input, .recipe-create-field textarea { grid-column: 1 / -1; }
+.recipe-create-field .recipe-text-input { min-height: 34px; }
+.recipe-required-toggle { display: flex; align-items: center; gap: 7px; color: #748298; font-size: 9px; }
+.recipe-required-toggle input { margin: 0; accent-color: var(--blue); }
+.recipe-remove-field { justify-self: end; border: 0; padding: 4px 0; color: #8d5c5c; background: transparent; font-size: 9px; cursor: pointer; }
+.recipe-create-dialog > form > .field-hint { margin: 8px 0 0; }
 .recipe-choice { display: flex; align-items: flex-start; gap: 10px; margin-top: 13px; padding: 11px; border: 1px solid #e9edf3; border-radius: 8px; cursor: pointer; }
 .recipe-choice > input { margin-top: 2px; accent-color: var(--blue); }
 .recipe-choice span { display: grid; gap: 4px; }
 .recipe-choice strong { color: #34465e; font-size: 10px; }
 .recipe-choice small { color: #78879a; font-size: 9px; line-height: 1.45; }
+.recipe-attachment-label { margin-top: 10px !important; }
 .recipe-create-dialog .recipe-actions { margin-top: 17px; }
 .page-footer {
   display: flex;

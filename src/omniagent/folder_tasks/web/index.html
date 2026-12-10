@@ -23,7 +23,7 @@
         <a class="nav-link" href="/table-runs">表格运行</a>
         <a class="nav-link" href="/workflow-schedules">定时工作流</a>
         <a class="nav-link" href="#saved-comparisons">运行比较</a>
-        <a class="nav-link" href="#task-recipes">任务模板</a>
+        <a class="nav-link" href="#task-recipes">工作流</a>
       </nav>
       <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> 本地工作区</span>
     </header>
@@ -263,25 +263,25 @@
       <section id="task-recipes" class="recipes-section" aria-labelledby="recipes-title">
         <div class="recipes-heading">
           <div>
-            <p class="eyebrow">可复用任务</p>
-            <h2 id="recipes-title">任务模板库</h2>
+            <p class="eyebrow">可复用流程</p>
+            <h2 id="recipes-title">工作流库</h2>
           </div>
           <p class="field-hint">选择模板、添加输入，并在启动前检查指令。</p>
         </div>
         <div class="recipes-layout">
-          <aside class="recipe-library card" aria-label="已保存的任务模板">
+          <aside class="recipe-library card" aria-label="已保存的工作流">
             <div id="recipe-library" class="recipe-list"></div>
-            <p id="recipe-empty" class="recipe-empty">将成功任务保存为模板，开始建立模板库。</p>
+            <p id="recipe-empty" class="recipe-empty">将成功任务保存为工作流，之后可修改并再次运行。</p>
           </aside>
-          <section id="recipe-editor" class="recipe-editor card" aria-label="任务模板编辑器" hidden>
+          <section id="recipe-editor" class="recipe-editor card" aria-label="工作流编辑器" hidden>
             <div class="recipe-editor-heading">
               <div>
-                <p class="eyebrow">模板设置</p>
-                <h2 id="recipe-editor-title">可复用任务</h2>
+                <p class="eyebrow">工作流设置</p>
+                <h2 id="recipe-editor-title">编辑工作流</h2>
               </div>
               <span id="recipe-source" class="quiet-label"></span>
             </div>
-            <label class="field-label" for="recipe-name">模板名称</label>
+            <label class="field-label" for="recipe-name">工作流名称</label>
             <input id="recipe-name" class="recipe-text-input" type="text" maxlength="120" />
             <label class="field-label" for="recipe-template">任务指令</label>
             <textarea id="recipe-template" rows="7" spellcheck="false"></textarea>
@@ -332,7 +332,7 @@
               <div id="recipe-schedule-list" class="recipe-schedule-list"></div>
               <p id="recipe-schedule-empty" class="field-hint">此工作流还没有定时计划。</p>
             </section>
-            <section id="recipe-result" class="recipe-result" aria-label="最新模板运行结果" hidden>
+            <section id="recipe-result" class="recipe-result" aria-label="最新工作流运行结果" hidden>
               <div class="recipe-result-heading">
                 <h3>最新结果</h3>
                 <a id="recipe-result-detail" class="recipe-artifact-link" href="#" hidden>运行详情与产物</a>
@@ -356,24 +356,30 @@
 
       <dialog id="recipe-create-dialog" class="recipe-create-dialog" aria-labelledby="recipe-create-title">
         <form id="recipe-create-form" method="dialog">
-          <p class="eyebrow">保存已完成任务</p>
-          <h2 id="recipe-create-title">创建任务模板</h2>
-          <label class="field-label" for="recipe-create-name">模板名称</label>
+          <p class="eyebrow">从本次成功运行生成</p>
+          <h2 id="recipe-create-title">保存为工作流</h2>
+          <label class="field-label" for="recipe-create-name">工作流名称</label>
           <input id="recipe-create-name" class="recipe-text-input" type="text" maxlength="120" required />
+          <label class="field-label" for="recipe-create-description">说明</label>
+          <textarea id="recipe-create-description" class="recipe-create-description" rows="2" maxlength="1000" placeholder="说明工作流的用途（可选）"></textarea>
+          <label class="field-label" for="recipe-create-instruction">本次运行指令</label>
+          <textarea id="recipe-create-instruction" class="recipe-create-instruction" rows="6" readonly></textarea>
+          <div class="recipe-variable-toolbar">
+            <span class="field-hint">选中指令中的可变内容，再添加为输入字段。</span>
+            <button id="recipe-add-variable" class="text-button" type="button" disabled>添加选中内容</button>
+          </div>
+          <div id="recipe-create-fields" class="recipe-create-fields"></div>
+          <p class="field-hint">未添加变量时，指令将按本次运行内容固定保存。</p>
           <label class="recipe-choice">
-            <input id="recipe-use-instructions" type="checkbox" />
-            <span><strong>复用此任务的指令</strong><small>将任务指令保存为可复用模板。</small></span>
-          </label>
-          <label class="recipe-choice">
-            <input id="recipe-use-attachment" type="checkbox" />
-            <span><strong>添加可替换的文件输入</strong><small id="recipe-source-label">已完成任务中的源文件不会复制到模板。</small></span>
+            <input id="recipe-use-attachment" type="checkbox" checked />
+            <span><strong>添加可替换的文件输入</strong><small id="recipe-source-label">本次运行所用文件的内容不会复制到工作流。</small></span>
           </label>
           <label id="recipe-attachment-label-wrap" class="field-label recipe-attachment-label" for="recipe-attachment-label" hidden>文件字段名称</label>
           <input id="recipe-attachment-label" class="recipe-text-input" type="text" maxlength="120" hidden />
           <p id="recipe-create-message" class="message" role="status" aria-live="polite" hidden></p>
           <div class="recipe-actions">
             <button id="recipe-create-cancel" class="text-button" type="button">取消</button>
-            <button id="recipe-create-save" class="primary-button" type="submit" disabled>保存模板</button>
+            <button id="recipe-create-save" class="primary-button" type="submit" disabled>保存并打开编辑器</button>
           </div>
         </form>
       </dialog>

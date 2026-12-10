@@ -156,25 +156,78 @@ class TaskRecipe:
         description: str = "",
     ) -> TaskRecipe:
         """Make fields only from explicitly selected substrings of task instructions."""
-        template = instructions
         definitions = []
-        for row in fields:
-            field_name = row["name"]
-            source = row.get("source")
-            if not isinstance(source, str) or not source:
-                raise ValueError(f"field {field_name!r} needs selected source text")
-            if source not in template:
-                raise ValueError(f"selected source text for field {field_name!r} was not found")
-            template = template.replace(source, "{{" + field_name + "}}", 1)
-            definitions.append(
-                RecipeField(
-                    name=field_name,
-                    label=row.get("label", field_name.replace("_", " ").title()),
-                    default=redact_credentials(row.get("default", "")),
-                    required=row.get("required", True),
-                    kind=row.get("kind", "text"),
+        has_offsets = any("start" in row or "end" in row for row in fields)
+        if has_offsets:
+            encoded = instructions.encode("utf-16-le")
+            selections = []
+            for row in fields:
+                field_name = row["name"]
+                source = row.get("source")
+                start = row.get("start")
+                end = row.get("end")
+                if (
+                    not isinstance(source, str)
+                    or not source
+                    or type(start) is not int
+                    or type(end) is not int
+                    or start < 0
+                    or end <= start
+                    or end * 2 > len(encoded)
+                ):
+                    raise ValueError(f"field {field_name!r} needs a valid selected range")
+                try:
+                    prefix = encoded[: start * 2].decode("utf-16-le")
+                    selected = encoded[start * 2 : end * 2].decode("utf-16-le")
+                except UnicodeDecodeError as error:
+                    raise ValueError("selected range splits a Unicode character") from error
+                if selected != source:
+                    raise ValueError(f"selected source text for field {field_name!r} changed")
+                start_index = len(prefix)
+                selections.append((start_index, start_index + len(selected), field_name))
+                definitions.append(
+                    RecipeField(
+                        name=field_name,
+                        label=row.get("label", field_name.replace("_", " ").title()),
+                        default=redact_credentials(row.get("default", "")),
+                        required=row.get("required", True),
+                        kind=row.get("kind", "text"),
+                    )
                 )
-            )
+            selections.sort()
+            if any(
+                current[0] < previous[1]
+                for previous, current in zip(selections, selections[1:])
+            ):
+                raise ValueError("selected variable ranges must not overlap")
+            template = instructions
+            for start_index, end_index, field_name in reversed(selections):
+                template = (
+                    template[:start_index]
+                    + "{{" + field_name + "}}"
+                    + template[end_index:]
+                )
+        else:
+            template = instructions
+            for row in fields:
+                field_name = row["name"]
+                source = row.get("source")
+                if not isinstance(source, str) or not source:
+                    raise ValueError(f"field {field_name!r} needs selected source text")
+                if source not in template:
+                    raise ValueError(
+                        f"selected source text for field {field_name!r} was not found"
+                    )
+                template = template.replace(source, "{{" + field_name + "}}", 1)
+                definitions.append(
+                    RecipeField(
+                        name=field_name,
+                        label=row.get("label", field_name.replace("_", " ").title()),
+                        default=redact_credentials(row.get("default", "")),
+                        required=row.get("required", True),
+                        kind=row.get("kind", "text"),
+                    )
+                )
         return cls.create(
             name=name,
             description=description,
