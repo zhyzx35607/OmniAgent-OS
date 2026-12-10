@@ -19,6 +19,13 @@ const executeMessage = document.querySelector("#execute-message");
 const latestRun = document.querySelector("#latest-run");
 const editorSave = document.querySelector("#editor-save");
 const executeSubmit = document.querySelector("#execute-submit");
+const saveTemplateDialog = document.querySelector("#save-template-dialog");
+const saveTemplateForm = document.querySelector("#save-template-form");
+const saveTemplateName = document.querySelector("#template-name");
+const saveTemplateDescription = document.querySelector("#template-description");
+const saveTemplateTags = document.querySelector("#template-tags");
+const saveTemplateMessage = document.querySelector("#save-template-message");
+const saveTemplateSubmit = document.querySelector("#save-template-submit");
 let currentWorkflow = null;
 
 function el(tag, className, text) {
@@ -42,6 +49,11 @@ function message(node, text, kind = "info") {
   node.textContent = text;
   node.className = `message rt-message ${kind}`;
   node.hidden = !text;
+}
+
+function closeSaveTemplateDialog() {
+  if (typeof saveTemplateDialog?.close === "function") saveTemplateDialog.close();
+  else saveTemplateDialog?.removeAttribute("open");
 }
 
 function safeJson(value) {
@@ -187,6 +199,57 @@ editorForm.addEventListener("submit", async (event) => {
     message(editorMessage, error.message, "error");
   } finally {
     editorSave.disabled = false;
+  }
+});
+
+document.querySelector("#save-template-open")?.addEventListener("click", () => {
+  if (!currentWorkflow || !saveTemplateDialog) return;
+  saveTemplateName.value = `${editorName.value.trim() || currentWorkflow.name} 模板`;
+  saveTemplateDescription.value = editorDescription.value.trim();
+  saveTemplateTags.value = "";
+  message(saveTemplateMessage, "");
+  if (typeof saveTemplateDialog.showModal === "function") saveTemplateDialog.showModal();
+  else saveTemplateDialog.setAttribute("open", "");
+  saveTemplateName.focus();
+});
+
+document.querySelector("#save-template-close")?.addEventListener("click", () => {
+  closeSaveTemplateDialog();
+});
+
+saveTemplateForm?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!currentWorkflow || saveTemplateSubmit.disabled) return;
+  const name = saveTemplateName.value.trim();
+  if (!name) {
+    message(saveTemplateMessage, "请填写模板名称。", "error");
+    return;
+  }
+  saveTemplateSubmit.disabled = true;
+  message(saveTemplateMessage, "正在保存工作流并创建模板…");
+  try {
+    const workflow = collectEditedWorkflow();
+    const updated = await request(`/api/run-workflows/${encodeURIComponent(currentWorkflow.id)}`, {
+      method: "PUT", body: JSON.stringify({ workflow }),
+    });
+    currentWorkflow = updated.workflow || workflow;
+    showEditor(currentWorkflow);
+    const tags = saveTemplateTags.value.split(/[，,]/).map((tag) => tag.trim()).filter(Boolean);
+    await request("/api/workflow-templates", {
+      method: "POST",
+      body: JSON.stringify({
+        workflow_id: currentWorkflow.id,
+        name,
+        description: saveTemplateDescription.value.trim(),
+        tags,
+      }),
+    });
+    closeSaveTemplateDialog();
+    message(editorMessage, "模板已保存，可在模板库中查看。", "success");
+  } catch (error) {
+    message(saveTemplateMessage, error.message, "error");
+  } finally {
+    saveTemplateSubmit.disabled = false;
   }
 });
 

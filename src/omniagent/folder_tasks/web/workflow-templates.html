@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>工作流模板 · OmniAgent</title>
+    <link rel="stylesheet" href="/folder-tasks/assets/styles.css" />
+    <link rel="stylesheet" href="/workflow-templates/assets/workflow-templates.css" />
+    <script src="/workflow-templates/assets/workflow-templates.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="OmniAgent 首页"><span class="brand-mark" aria-hidden="true">O</span><span>OmniAgent</span></a>
+      <nav aria-label="主导航">
+        <a class="nav-link" href="/">首页</a>
+        <a class="nav-link" href="/run-replay">运行记录</a>
+        <a class="nav-link" href="/run-workflows">工作流</a>
+        <a class="nav-link active" href="/workflow-templates">模板库</a>
+        <a class="nav-link" href="/folder-tasks">文件任务</a>
+      </nav>
+      <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> 本地工作区</span>
+    </header>
+
+    <main class="page-shell wt-shell">
+      <div class="page-heading">
+        <div><p class="eyebrow">可复用工作流</p><h1>模板库</h1><p class="heading-copy">从模板创建独立工作流，也可以导入或导出单文件模板。</p></div>
+        <div class="wt-heading-actions"><a class="text-button" href="/run-workflows">工作流列表</a><button id="templates-refresh" class="text-button" type="button">刷新</button></div>
+      </div>
+
+      <section class="card wt-import" aria-labelledby="import-title">
+        <div><p class="eyebrow">分享模板</p><h2 id="import-title">导入模板文件</h2></div>
+        <form id="template-import-form" class="wt-import-form">
+          <label class="field-label" for="template-file">选择 OmniAgent 模板 JSON 文件<input id="template-file" class="wt-file" type="file" accept="application/json,.json" required /></label>
+          <button id="template-import-submit" class="primary-button" type="submit">导入模板</button>
+        </form>
+      </section>
+
+      <p id="templates-message" class="message" role="status" aria-live="polite" hidden></p>
+      <section id="templates-list" class="wt-list" aria-label="已保存模板" aria-live="polite"></section>
+      <p id="templates-empty" class="wt-empty card" hidden>模板库还是空的。打开一个工作流，选择“保存为模板”来创建模板。</p>
+    </main>
+    <footer class="page-footer"><span>OMNIAGENT</span><span>工作流模板库</span></footer>
+  </body>
+</html>

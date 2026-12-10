@@ -1,0 +1,28 @@
+.wt-shell { padding-bottom: 48px; }
+.wt-heading-actions, .wt-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.wt-import { margin: 0 0 20px; padding: 19px 22px; display: grid; grid-template-columns: minmax(180px, .7fr) minmax(280px, 1.3fr); align-items: center; gap: 18px; }
+.wt-import h2 { margin: 0; color: #1b2d45; font-size: 17px; }
+.wt-import .eyebrow { margin-bottom: 6px; }
+.wt-import-form { display: flex; align-items: end; gap: 12px; }
+.wt-import-form .field-label { flex: 1; margin: 0; }
+.wt-file { display: block; width: 100%; margin-top: 6px; color: #52647b; font: inherit; font-size: 12px; }
+.wt-list { display: grid; gap: 12px; }
+.wt-card { padding: 19px 21px; display: grid; gap: 12px; }
+.wt-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.wt-card h2 { margin: 0 0 5px; color: #21344d; font-size: 17px; }
+.wt-description { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; white-space: pre-wrap; }
+.wt-actions { justify-content: flex-end; }
+.wt-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: #7a8798; font-size: 11px; }
+.wt-tag { border-radius: 999px; padding: 3px 9px; background: #edf2fb; color: #47608a; }
+.wt-defaults { min-width: 0; border-top: 1px solid #edf0f5; padding-top: 10px; }
+.wt-defaults h3 { margin: 0 0 6px; color: #52647b; font-size: 11px; }
+.wt-defaults pre { max-height: 180px; overflow: auto; margin: 0; border-radius: 7px; padding: 10px 12px; background: #f7f9fc; color: #43546a; font: 11px/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wt-empty { padding: 22px; color: var(--muted); font-size: 13px; }
+.wt-message { margin: 0 0 13px; }
+@media (max-width: 700px) {
+  .wt-import { grid-template-columns: 1fr; }
+  .wt-import-form { align-items: stretch; flex-direction: column; }
+  .wt-card-heading { flex-direction: column; }
+  .wt-actions { justify-content: flex-start; width: 100%; }
+  .wt-actions .primary-button { width: 100%; }
+}

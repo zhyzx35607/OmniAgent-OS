@@ -44,8 +44,15 @@
 .rt-latest-run { margin-top: 16px; padding: 12px 14px; border: 1px solid #dce9df; border-radius: 8px; background: #f6fbf7; color: #416b50; font-size: 12px; }
 .rt-latest-run a { margin-left: 8px; color: #386ad8; }
 .rt-step .rt-step-parameters { margin-top: 7px; color: #66768a; font: 11px/1.45 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rt-dialog { width: min(560px, calc(100vw - 28px)); max-height: calc(100vh - 32px); overflow: auto; border: 1px solid #dfe5ee; border-radius: 13px; padding: 22px 24px; color: #263b55; box-shadow: 0 20px 70px #15243b33; }
+.rt-dialog::backdrop { background: #17263b77; }
+.rt-dialog .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.rt-dialog .panel-heading h2 { margin: 0; color: #1b2d45; font-size: 20px; }
+.rt-dialog .field-label { margin: 14px 0 0; }
+.rt-dialog .rt-hint-inline { display: block; margin-top: 5px; }
 @media (max-width: 680px) {
   .rt-panel { padding: 17px; }
+  .rt-dialog { padding: 17px; }
   .rt-step-content { grid-template-columns: 1fr; }
   .rt-variable-row { grid-template-columns: auto 1fr; }
   .rt-variable-row textarea { grid-column: 1 / -1; }
