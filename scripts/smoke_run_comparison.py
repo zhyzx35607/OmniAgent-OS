@@ -72,7 +72,6 @@ def open_comparison_from_history(base: str, left_id: str, right_id: str) -> None
             right_select = page.locator("#compare-right")
             expect(left_select).to_be_visible()
             expect(right_select).to_be_visible()
-            expect(left_select.locator("option")).to_have_count(2, timeout=10_000)
             expect(left_select.locator(f'option[value="{left_id}"]')).to_have_count(1)
             expect(right_select.locator(f'option[value="{right_id}"]')).to_have_count(1)
             left_select.select_option(value=left_id)

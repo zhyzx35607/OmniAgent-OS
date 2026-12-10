@@ -64,6 +64,9 @@ if (comparisonSection) {
   function fillRunPicker(select, selectedId) {
     if (!select) return;
     select.replaceChildren();
+    const placeholder = node("option", "请选择运行记录");
+    placeholder.value = "";
+    select.append(placeholder);
     for (const run of runs) {
       const detail = [localizedStatus(run.status)];
       if (Number.isFinite(Number(run.metrics?.elapsed_seconds))) {
@@ -73,7 +76,7 @@ if (comparisonSection) {
       option.value = run.run_id;
       select.append(option);
     }
-    if (runs.some((run) => run.run_id === selectedId)) select.value = selectedId;
+    select.value = runs.some((run) => run.run_id === selectedId) ? selectedId : "";
     updateCompareButton();
   }
 
@@ -379,9 +382,11 @@ if (comparisonSection) {
       ]);
       runs = runPayload.runs || [];
       const query = new URLSearchParams(window.location.search);
-      const compareRunId = query.get("compare_run_id") || query.get("run_id");
-      fillRunPicker(leftPicker, compareRunId);
-      fillRunPicker(rightPicker, runs.find((run) => run.run_id !== leftPicker?.value)?.run_id);
+      const requestedLeft = query.get("compare_run_id") || query.get("run_id");
+      const leftId = runs.some((run) => run.run_id === requestedLeft) ? requestedLeft : runs[0]?.run_id;
+      const rightId = runs.find((run) => run.run_id !== leftId)?.run_id;
+      fillRunPicker(leftPicker, leftId);
+      fillRunPicker(rightPicker, rightId);
       updateCompareButton();
       const comparisonId = query.get("comparison_id");
       if (comparisonId) await showComparison(comparisonId);

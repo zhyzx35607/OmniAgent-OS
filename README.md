@@ -207,12 +207,22 @@ python3 scripts/smoke_delivery_browser.py --output-dir .smoke/delivery-bundles
 
 ### 比较两次工作流运行
 
-同一工作流使用不同输入运行，或修改工作流后再次运行，都可以在工作区的运行记录中选择两次已完成的运行并点击“对比运行”。比较页并排展示两次运行的输入、状态、耗时、输出和产物，并突出显示不同内容；点击运行详情或产物链接可继续检查对应结果。
+同一工作流使用不同输入运行，或修改工作流后再次运行，都可以在工作区的“运行记录”选择两次运行并点击“比较运行”。也可以在工作流的“最近运行”列表中勾选两次运行，再点击“比较所选运行”。比较结果并排展示两次运行的输入、状态、耗时、输出和产物，并突出显示不同内容；点击任一侧的运行详情或产物链接，可继续查看对应运行及文件。
 
-可以沿用上文“本地文件摘要”示例验证：启动本地工作区后，在工作流表单（例如 <http://127.0.0.1:8765/workflow-forms/file-summary>）提交两组不同的“待整理文本”，待两次运行完成后打开 <http://127.0.0.1:8765/folder-tasks>，选择这两次运行进行比较。此示例使用 `local-text`，无需模型 API 密钥：
+可以沿用上文“本地文件摘要”示例手动验证：启动本地工作区后，在工作流表单（例如 <http://127.0.0.1:8765/workflow-forms/file-summary>）提交两组不同的“待整理文本”，待两次运行完成后打开 <http://127.0.0.1:8765/folder-tasks> 并比较这两次运行。此示例使用 `local-text`，无需模型 API 密钥：
 
 ```sh
 OMNIAGENT_PROVIDER=local-text omniagent folder-tasks web --data-dir .folder_tasks
+```
+
+也可运行精简浏览器冒烟验证。脚本启动真实本地工作区服务，通过同一 CSV 工作流执行两次输入不同的任务，然后在浏览器打开比较结果，并验证运行详情及产物链接：
+
+```sh
+python3 -m venv "${TMPDIR:-/tmp}/venv"
+"${TMPDIR:-/tmp}/venv/bin/python" -m pip install -e '.[dev,browser]'
+mkdir -p .tmp/pw-browsers
+PLAYWRIGHT_BROWSERS_PATH=.tmp/pw-browsers "${TMPDIR:-/tmp}/venv/bin/python" -m playwright install chromium
+PLAYWRIGHT_BROWSERS_PATH=.tmp/pw-browsers "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_run_comparison.py
 ```
 
 其他常用命令：
