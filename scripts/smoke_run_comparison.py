@@ -98,9 +98,14 @@ def open_comparison_from_history(base: str, left_id: str, right_id: str) -> None
             hrefs = detail_links.evaluate_all("links => links.map(link => link.href)")
             assert any(f"run_id={left_id}" in href for href in hrefs), hrefs
             assert any(f"run_id={right_id}" in href for href in hrefs), hrefs
-            artifact_links = view.locator('a[href*="/api/runs/"]')
+            artifact_links = view.locator('a[href*="/artifacts/"][href$="/download"]')
             artifact_hrefs = artifact_links.evaluate_all("links => links.map(link => link.href)")
             assert any("/artifacts/" in href for href in artifact_hrefs), artifact_hrefs
+            with page.expect_download() as artifact_download:
+                artifact_links.first.click()
+            download = artifact_download.value
+            assert download.suggested_filename, "产物链接没有触发下载"
+            assert download.failure() is None, download.failure()
 
             first_detail = next(href for href in hrefs if f"run_id={left_id}" in href)
             detail_page = browser.new_page()
