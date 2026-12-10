@@ -11,7 +11,8 @@ const editorName = document.querySelector("#editor-name");
 const editorDescription = document.querySelector("#editor-description");
 const editorConcurrency = document.querySelector("#editor-concurrency");
 const editorTasks = document.querySelector("#editor-tasks");
-const editorFields = document.querySelector("#editor-fields");
+const editorInputFields = document.querySelector("#editor-input-fields");
+const editorFieldAdd = document.querySelector("#editor-field-add");
 const editorMessage = document.querySelector("#editor-message");
 const executeForm = document.querySelector("#execute-form");
 const executeFields = document.querySelector("#execute-fields");
@@ -65,6 +66,23 @@ function fieldList(workflow) {
   return Array.isArray(fields) ? fields : [];
 }
 
+function workflowTasks(workflow = currentWorkflow) {
+  return Array.isArray(workflow?.tasks) ? workflow.tasks : [];
+}
+
+function taskId(task) {
+  return task.id || task.task_id || "";
+}
+
+function editorTaskList() {
+  try {
+    const tasks = JSON.parse(editorTasks.value);
+    return Array.isArray(tasks) ? tasks.filter((task) => task && typeof task === "object") : [];
+  } catch {
+    return [];
+  }
+}
+
 function renderWorkflows(items) {
   workflowsList.replaceChildren();
   workflowsEmpty.hidden = items.length > 0;
@@ -80,8 +98,8 @@ function renderWorkflows(items) {
     heading.append(link);
     card.append(heading);
     const meta = el("div", "rt-meta");
-    meta.append(el("span", "", `步骤：${(workflow.tasks || []).length}`));
-    meta.append(el("span", "", `可变输入：${fieldList(workflow).length}`));
+    meta.append(el("span", "", `步骤：${workflowTasks(workflow).length}`));
+    meta.append(el("span", "", `输入字段：${fieldList(workflow).length}`));
     if (workflow.source_run_id) {
       const source = el("a", "", "查看来源运行");
       source.href = `/run-replay/${encodeURIComponent(workflow.source_run_id)}`;
@@ -103,29 +121,374 @@ async function loadWorkflows() {
   }
 }
 
+function optionRows(card) {
+  return [...card.querySelectorAll(".rt-field-option")].map((row) => ({
+    label: row.querySelector('[data-option="label"]').value.trim(),
+    valueText: row.querySelector('[data-option="value"]').value.trim(),
+  }));
+}
+
+function rawDefaultValue(card) {
+  const control = card.querySelector('[data-field="default"]');
+  if (control.tagName !== "SELECT") return control.value;
+  if (control.value === "") return "";
+  const row = optionRows(card)[Number(control.value)];
+  return row?.valueText || "";
+}
+
+function addTaskOptions(select, selectedTaskId) {
+  select.replaceChildren();
+  const tasks = editorTaskList();
+  const ids = tasks.map(taskId).filter(Boolean);
+  if (selectedTaskId && !ids.includes(selectedTaskId)) {
+    const missing = el("option", "", `${selectedTaskId}（任务编号不存在）`);
+    missing.value = selectedTaskId;
+    select.append(missing);
+  }
+  for (const id of ids) {
+    const task = tasks.find((item) => taskId(item) === id);
+    const option = el("option", "", `${task.name || id}（${id}）`);
+    option.value = id;
+    select.append(option);
+  }
+  if (!ids.length && !selectedTaskId) {
+    const empty = el("option", "", "请先在任务定义中添加任务");
+    empty.value = "";
+    select.append(empty);
+  }
+  select.value = selectedTaskId || ids[0] || "";
+}
+
+function parseOptionValue(raw, index) {
+  let value;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    throw new Error(`选项 ${index + 1} 的值必须是 JSON 字符串、数字或布尔值。`);
+  }
+  if (!["string", "number", "boolean"].includes(typeof value) ||
+      (typeof value === "number" && !Number.isFinite(value))) {
+    throw new Error(`选项 ${index + 1} 的值必须是字符串、有限数字或布尔值。`);
+  }
+  return value;
+}
+
+function editorDefaultControl(kind, options, rawDefault) {
+  let control;
+  if (kind === "select") {
+    control = el("select", "rt-input rt-field-default");
+    control.append(new Option("不设置默认值", ""));
+    for (const [index, option] of options.entries()) {
+      let label = option.label || `选项 ${index + 1}`;
+      try {
+        const value = JSON.parse(option.valueText);
+        if (rawDefault !== "" && typeof value === typeof JSON.parse(rawDefault) && value === JSON.parse(rawDefault)) {
+          control.value = String(index);
+        }
+      } catch {
+        // The option editor reports malformed values when the workflow is saved.
+      }
+      const element = el("option", "", label);
+      element.value = String(index);
+      control.append(element);
+    }
+    if (rawDefault !== "" && control.value === "") {
+      try {
+        const defaultValue = JSON.parse(rawDefault);
+        const selected = options.findIndex((option) => {
+          try {
+            const value = JSON.parse(option.valueText);
+            return typeof value === typeof defaultValue && value === defaultValue;
+          } catch {
+            return false;
+          }
+        });
+        if (selected >= 0) control.value = String(selected);
+      } catch {
+        // Keep the empty option selected until the user chooses a valid default.
+      }
+    }
+  } else if (kind === "number") {
+    control = el("input", "rt-input rt-field-default");
+    control.type = "number";
+    control.step = "any";
+    control.value = rawDefault;
+  } else if (kind === "json" || kind === "textarea") {
+    control = el("textarea", "rt-input rt-field-default");
+    control.rows = 2;
+    control.value = rawDefault;
+  } else {
+    control = el("input", "rt-input rt-field-default");
+    control.type = "text";
+    control.value = rawDefault;
+  }
+  control.dataset.field = "default";
+  return control;
+}
+
+function defaultForKindChange(rawValue, fromKind, toKind) {
+  if (rawValue === "" || fromKind === toKind) return rawValue;
+  if ((toKind === "text" || toKind === "textarea") && (fromKind === "select" || fromKind === "json")) {
+    try {
+      const value = JSON.parse(rawValue);
+      return typeof value === "string" ? value : safeJson(value);
+    } catch {
+      return rawValue;
+    }
+  }
+  if (toKind === "json" && (fromKind === "text" || fromKind === "textarea")) {
+    return safeJson(rawValue);
+  }
+  if (toKind === "select" && (fromKind === "text" || fromKind === "textarea")) {
+    return safeJson(rawValue);
+  }
+  if (toKind === "number" && (fromKind === "select" || fromKind === "json")) {
+    try {
+      const value = JSON.parse(rawValue);
+      return typeof value === "number" && Number.isFinite(value) ? String(value) : "";
+    } catch {
+      return "";
+    }
+  }
+  return rawValue;
+}
+
+function editorDefaultValue(field) {
+  if (field.defaultRaw !== undefined) return field.defaultRaw;
+  if (field.default === null || field.default === undefined) return "";
+  if (field.kind === "text" || field.kind === "textarea") return String(field.default);
+  return safeJson(field.default);
+}
+
+function createOptionRow(option = {}) {
+  const row = el("div", "rt-field-option");
+  const label = el("input", "rt-input");
+  label.type = "text";
+  label.placeholder = "显示名称";
+  label.setAttribute("aria-label", "选项显示名称");
+  label.dataset.option = "label";
+  label.value = option.label || "";
+  const value = el("input", "rt-input");
+  value.type = "text";
+  value.placeholder = '值，例如 "summary"、1 或 true';
+  value.setAttribute("aria-label", "选项值");
+  value.dataset.option = "value";
+  value.value = option.valueText ?? safeJson(option.value ?? "");
+  const remove = el("button", "text-button rt-option-remove", "删除");
+  remove.type = "button";
+  row.append(label, value, remove);
+  return row;
+}
+
+function createEditorField(field = {}, index = editorInputFields.children.length) {
+  const options = field.optionsRaw || (field.options || []).map((option) => ({
+    label: option.label,
+    valueText: safeJson(option.value),
+  }));
+  const defaultValue = editorDefaultValue(field);
+  const card = el("article", "rt-input-field-card");
+  const heading = el("div", "rt-field-card-heading");
+  heading.append(el("strong", "", `输入字段 ${index + 1}`));
+  const remove = el("button", "text-button rt-field-remove", "删除字段");
+  remove.type = "button";
+  heading.append(remove);
+  card.append(heading);
+
+  const top = el("div", "rt-field-editor-grid");
+  const taskLabel = el("label", "field-label", "关联任务");
+  const taskSelect = el("select", "rt-input");
+  taskSelect.dataset.field = "task_id";
+  addTaskOptions(taskSelect, field.task_id || field.taskId || "");
+  taskLabel.append(taskSelect);
+  top.append(taskLabel);
+  for (const [key, labelText, value] of [
+    ["name", "字段编号", field.name || ""],
+    ["label", "字段名称", field.label || field.name || ""],
+  ]) {
+    const label = el("label", "field-label", labelText);
+    const input = el("input", "rt-input");
+    input.type = "text";
+    input.dataset.field = key;
+    input.required = true;
+    input.value = value;
+    label.append(input);
+    top.append(label);
+  }
+  const kindLabel = el("label", "field-label", "输入类型");
+  const kindSelect = el("select", "rt-input");
+  kindSelect.dataset.field = "kind";
+  for (const [kind, label] of [["text", "单行文本"], ["textarea", "多行文本"], ["number", "数字"], ["select", "下拉选项"], ["json", "JSON"]]) {
+    const option = el("option", "", label);
+    option.value = kind;
+    kindSelect.append(option);
+  }
+  kindSelect.value = field.kind || "json";
+  kindLabel.append(kindSelect);
+  top.append(kindLabel);
+  card.append(top);
+
+  const descriptionLabel = el("label", "field-label", "填写说明");
+  const description = el("textarea", "rt-input");
+  description.rows = 2;
+  description.dataset.field = "description";
+  description.value = field.description || "";
+  descriptionLabel.append(description);
+  card.append(descriptionLabel);
+
+  const requiredLabel = el("label", "rt-required-toggle");
+  const required = el("input", "");
+  required.type = "checkbox";
+  required.dataset.field = "required";
+  required.checked = field.required === true;
+  requiredLabel.append(required, el("span", "", "必填"));
+  card.append(requiredLabel);
+
+  const defaultLabel = el("label", "field-label rt-field-default-wrap", "默认值");
+  defaultLabel.append(editorDefaultControl(kindSelect.value, options, defaultValue));
+  const defaultHint = el("span", "rt-hint-inline", "留空时使用任务中保存的输入；选项类型的默认值从选项中选择。");
+  defaultLabel.append(defaultHint);
+  card.append(defaultLabel);
+
+  const optionsSection = el("section", "rt-field-options");
+  optionsSection.hidden = kindSelect.value !== "select";
+  const optionsHeading = el("div", "rt-field-options-heading");
+  optionsHeading.append(el("strong", "", "下拉选项"));
+  const addOption = el("button", "text-button rt-option-add", "添加选项");
+  addOption.type = "button";
+  optionsHeading.append(addOption);
+  optionsSection.append(optionsHeading);
+  const optionList = el("div", "rt-field-option-list");
+  for (const option of options) optionList.append(createOptionRow(option));
+  optionsSection.append(optionList);
+  card.append(optionsSection);
+  card.dataset.fieldIndex = String(index);
+  card.dataset.kind = kindSelect.value;
+  editorInputFields.append(card);
+  return card;
+}
+
+function renumberEditorFields() {
+  for (const [index, card] of [...editorInputFields.children].entries()) {
+    card.dataset.fieldIndex = String(index);
+    card.querySelector(".rt-field-card-heading strong").textContent = `输入字段 ${index + 1}`;
+  }
+}
+
+function readEditorCard(card) {
+  const read = (key) => card.querySelector(`[data-field="${key}"]`);
+  const kind = read("kind").value;
+  const options = optionRows(card);
+  const field = {
+    task_id: read("task_id").value,
+    name: read("name").value.trim(),
+    label: read("label").value.trim(),
+    description: read("description").value.trim(),
+    kind,
+    required: read("required").checked,
+    default: null,
+    options: [],
+  };
+  if (kind === "select") {
+    if (!options.length) throw new Error(`字段“${field.label || field.name}”至少需要一个下拉选项。`);
+    field.options = options.map((option, index) => {
+      if (!option.label) throw new Error(`字段“${field.label || field.name}”的第 ${index + 1} 个选项缺少名称。`);
+      return { label: option.label, value: parseOptionValue(option.valueText, index) };
+    });
+    const selected = read("default").value;
+    if (selected !== "") field.default = field.options[Number(selected)].value;
+  } else {
+    const value = read("default").value;
+    if (value !== "") {
+      if (kind === "number") {
+        field.default = Number(value);
+        if (!Number.isFinite(field.default)) throw new Error(`字段“${field.label || field.name}”的默认值必须是数字。`);
+      } else if (kind === "json") {
+        try { field.default = JSON.parse(value); }
+        catch { throw new Error(`字段“${field.label || field.name}”的默认值不是有效 JSON。`); }
+      } else {
+        field.default = value;
+      }
+    }
+  }
+  return field;
+}
+
+function refreshEditorTaskOptions() {
+  for (const card of editorInputFields.querySelectorAll(".rt-input-field-card")) {
+    const select = card.querySelector('[data-field="task_id"]');
+    const selected = select.value;
+    addTaskOptions(select, selected);
+  }
+}
+
+function renderInputFieldEditor(fields) {
+  editorInputFields.replaceChildren();
+  fields.forEach((field, index) => createEditorField(field, index));
+}
+
+function runControl(field, index, workflow) {
+  const kind = field.kind || "json";
+  const task = workflowTasks(workflow).find((item) => taskId(item) === (field.task_id || field.taskId));
+  const initialValue = field.default !== null && field.default !== undefined
+    ? field.default
+    : task?.payload && Object.hasOwn(task.payload, "input") ? task.payload.input : null;
+  let input;
+  if (kind === "select") {
+    input = el("select", "rt-input rt-execute-value");
+    input.append(new Option("请选择…", ""));
+    for (const [optionIndex, option] of (field.options || []).entries()) {
+      const element = el("option", "", option.label);
+      element.value = String(optionIndex);
+      input.append(element);
+      if (initialValue !== null && typeof initialValue === typeof option.value && initialValue === option.value) {
+        input.value = String(optionIndex);
+      }
+    }
+    input.dataset.options = JSON.stringify(field.options || []);
+    if (field.required) input.required = true;
+  } else if (kind === "number") {
+    input = el("input", "rt-input rt-execute-value");
+    input.type = "number";
+    input.step = "any";
+    if (initialValue !== null && initialValue !== undefined && initialValue !== "") input.value = String(initialValue);
+    if (field.required) input.required = true;
+  } else if (kind === "textarea" || kind === "json") {
+    input = el("textarea", "rt-input rt-execute-value");
+    input.rows = kind === "json" ? 4 : 3;
+    if (initialValue !== null && initialValue !== undefined) {
+      input.value = kind === "json" ? safeJson(initialValue) : String(initialValue);
+    }
+    input.placeholder = kind === "json" ? "输入有效 JSON" : "请输入内容";
+    if (field.required) input.required = true;
+  } else {
+    input = el("input", "rt-input rt-execute-value");
+    input.type = "text";
+    if (initialValue !== null && initialValue !== undefined) input.value = String(initialValue);
+    input.placeholder = "请输入内容";
+    if (field.required) input.required = true;
+  }
+  const taskIdValue = field.task_id || field.taskId || "";
+  input.id = `execute-field-${index + 1}`;
+  input.dataset.taskId = taskIdValue;
+  input.dataset.kind = kind;
+  return input;
+}
+
 function renderExecuteFields(workflow) {
   executeFields.replaceChildren();
   const fields = fieldList(workflow);
   if (!fields.length) {
-    executeFields.append(el("p", "field-hint", "此工作流未配置可变输入，将使用已保存的参数运行。"));
+    executeFields.append(el("p", "field-hint", "此工作流未配置输入字段，将使用已保存的参数运行。"));
     return;
   }
-  for (const field of fields) {
-    const taskId = field.task_id || field.taskId;
-    const name = field.name || taskId;
-    const label = el("label", "field-label", `${field.label || name}（${taskId}）`);
-    label.htmlFor = `execute-${name}`;
-    const input = el("textarea", "rt-input rt-execute-value");
-    input.id = label.htmlFor;
-    input.dataset.taskId = taskId;
-    input.dataset.name = name;
-    input.rows = 3;
-    input.placeholder = "留空使用保存的参数；也可输入 JSON 值，例如 \"新的文本\" 或 12";
-    const tasks = Array.isArray(workflow.tasks) ? workflow.tasks : [];
-    const task = tasks.find((item) => item.id === taskId || item.task_id === taskId);
-    if (Object.hasOwn(task?.payload || {}, "input")) input.value = safeJson(task.payload.input);
-    label.append(input);
-    executeFields.append(label);
+  for (const [index, field] of fields.entries()) {
+    const group = el("div", "rt-execute-field");
+    const label = el("label", "field-label", `${field.label || field.name || "输入字段"}${field.required ? "（必填）" : ""}`);
+    const input = runControl(field, index, workflow);
+    label.htmlFor = input.id;
+    group.append(label, input);
+    if (field.description) group.append(el("p", "rt-execute-description", field.description));
+    executeFields.append(group);
   }
 }
 
@@ -140,8 +503,9 @@ function showEditor(workflow) {
   editorDescription.value = workflow.description || "";
   editorConcurrency.value = workflow.max_concurrency || 1;
   editorTasks.value = safeJson(workflow.tasks || []);
-  editorFields.value = safeJson(fieldList(workflow));
+  renderInputFieldEditor(fieldList(workflow));
   renderExecuteFields(workflow);
+  latestRun.hidden = true;
 }
 
 async function loadWorkflow(workflowId) {
@@ -161,15 +525,24 @@ async function loadWorkflow(workflowId) {
 
 function collectEditedWorkflow() {
   let tasks;
-  let inputFields;
   try {
     tasks = JSON.parse(editorTasks.value);
-    inputFields = JSON.parse(editorFields.value || "[]");
   } catch (error) {
-    throw new Error(`任务或输入字段 JSON 无效：${error.message}`);
+    throw new Error(`任务定义 JSON 无效：${error.message}`);
   }
-  if (!Array.isArray(tasks) || !Array.isArray(inputFields)) {
-    throw new Error("任务和可变输入字段必须是 JSON 数组。");
+  if (!Array.isArray(tasks)) throw new Error("任务定义必须是 JSON 数组。");
+  const inputFields = [...editorInputFields.querySelectorAll(".rt-input-field-card")].map(readEditorCard);
+  const taskIds = new Set(tasks.map(taskId).filter(Boolean));
+  const names = new Set();
+  const assignedTasks = new Set();
+  for (const field of inputFields) {
+    if (!field.task_id || !taskIds.has(field.task_id)) throw new Error(`字段“${field.label || field.name}”关联的任务不存在。`);
+    if (!/^[A-Za-z][A-Za-z0-9_-]{0,127}$/.test(field.name)) throw new Error(`字段编号“${field.name}”格式无效，请使用英文字母开头的字母、数字、下划线或连字符。`);
+    if (!field.label) throw new Error(`字段“${field.name}”需要填写名称。`);
+    if (names.has(field.name)) throw new Error(`字段编号“${field.name}”重复。`);
+    if (assignedTasks.has(field.task_id)) throw new Error(`任务“${field.task_id}”只能关联一个输入字段。`);
+    names.add(field.name);
+    assignedTasks.add(field.task_id);
   }
   const concurrency = Number(editorConcurrency.value);
   if (!Number.isInteger(concurrency) || concurrency < 1) throw new Error("最大并发数必须是正整数。");
@@ -182,6 +555,62 @@ function collectEditedWorkflow() {
     input_fields: inputFields,
   };
 }
+
+editorInputFields.addEventListener("change", (event) => {
+  if (!event.target.matches('[data-field="kind"]')) return;
+  const card = event.target.closest(".rt-input-field-card");
+  const nextCard = card.nextElementSibling;
+  const previousKind = card.dataset.kind;
+  const state = {
+    task_id: card.querySelector('[data-field="task_id"]').value,
+    name: card.querySelector('[data-field="name"]').value,
+    label: card.querySelector('[data-field="label"]').value,
+    description: card.querySelector('[data-field="description"]').value,
+    required: card.querySelector('[data-field="required"]').checked,
+    kind: event.target.value,
+    defaultRaw: defaultForKindChange(rawDefaultValue(card), previousKind, event.target.value),
+    optionsRaw: optionRows(card),
+  };
+  const index = [...editorInputFields.children].indexOf(card);
+  card.remove();
+  const replacement = createEditorField(state, index);
+  if (nextCard) editorInputFields.insertBefore(replacement, nextCard);
+  renumberEditorFields();
+});
+
+editorInputFields.addEventListener("click", (event) => {
+  if (event.target.closest(".rt-field-remove")) {
+    event.target.closest(".rt-input-field-card").remove();
+    renumberEditorFields();
+  } else if (event.target.closest(".rt-option-add")) {
+    const card = event.target.closest(".rt-input-field-card");
+    const options = card.querySelector(".rt-field-option-list");
+    const index = options.children.length + 1;
+    options.append(createOptionRow({ label: `选项 ${index}`, value: `option_${index}` }));
+  } else if (event.target.closest(".rt-option-remove")) {
+    event.target.closest(".rt-field-option").remove();
+  }
+});
+
+editorTasks.addEventListener("input", refreshEditorTaskOptions);
+editorFieldAdd.addEventListener("click", () => {
+  const index = editorInputFields.children.length;
+  const usedNames = new Set([...editorInputFields.querySelectorAll('[data-field="name"]')].map((input) => input.value.trim()));
+  const assignedTasks = new Set([...editorInputFields.querySelectorAll('[data-field="task_id"]')].map((select) => select.value));
+  const tasks = editorTaskList();
+  let nameIndex = 1;
+  while (usedNames.has(`input_${nameIndex}`)) nameIndex += 1;
+  const task = tasks.find((item) => !assignedTasks.has(taskId(item))) || tasks[0];
+  createEditorField({
+    task_id: task ? taskId(task) : "",
+    name: `input_${nameIndex}`,
+    label: `输入字段 ${index + 1}`,
+    kind: "text",
+    required: false,
+    options: [],
+  }, index);
+  renumberEditorFields();
+});
 
 editorForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -237,12 +666,8 @@ saveTemplateForm?.addEventListener("submit", async (event) => {
     const tags = saveTemplateTags.value.split(/[，,]/).map((tag) => tag.trim()).filter(Boolean);
     await request("/api/workflow-templates", {
       method: "POST",
-      body: JSON.stringify({
-        workflow_id: currentWorkflow.id,
-        name,
-        description: saveTemplateDescription.value.trim(),
-        tags,
-      }),
+      body: JSON.stringify({ workflow_id: currentWorkflow.id, name,
+        description: saveTemplateDescription.value.trim(), tags }),
     });
     closeSaveTemplateDialog();
     message(editorMessage, "模板已保存，可在模板库中查看。", "success");
@@ -256,10 +681,20 @@ saveTemplateForm?.addEventListener("submit", async (event) => {
 function collectValues() {
   const values = {};
   for (const input of executeFields.querySelectorAll(".rt-execute-value")) {
-    if (!input.value.trim()) continue;
+    if (input.value === "") continue;
     let value;
-    try { value = JSON.parse(input.value); }
-    catch { value = input.value; }
+    if (input.dataset.kind === "json") {
+      try { value = JSON.parse(input.value); }
+      catch { throw new Error(`“${input.closest(".rt-execute-field").querySelector("label").textContent}”必须填写有效 JSON。`); }
+    } else if (input.dataset.kind === "number") {
+      value = Number(input.value);
+      if (!Number.isFinite(value)) throw new Error("数字字段必须填写有限数字。");
+    } else if (input.dataset.kind === "select") {
+      const options = JSON.parse(input.dataset.options || "[]");
+      value = options[Number(input.value)]?.value;
+    } else {
+      value = input.value;
+    }
     values[input.dataset.taskId] = value;
   }
   return values;

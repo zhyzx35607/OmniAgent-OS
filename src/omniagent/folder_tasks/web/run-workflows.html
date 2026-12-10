@@ -45,12 +45,15 @@
           <label class="field-label" for="editor-description">说明<textarea id="editor-description" class="rt-input" rows="2" maxlength="1000"></textarea></label>
           <label class="field-label" for="editor-concurrency">最大并发数<input id="editor-concurrency" class="rt-input rt-short-input" type="number" min="1" step="1" required /></label>
           <label class="field-label" for="editor-tasks">任务与连接关系 <span class="rt-hint-inline">JSON 数组；用 `id`、`depends_on`、`payload` 编辑步骤、依赖与参数</span><textarea id="editor-tasks" class="rt-code-input" rows="15" spellcheck="false" required></textarea></label>
-          <label class="field-label" for="editor-fields">可变输入字段 <span class="rt-hint-inline">JSON 数组；字段对应的 task_id 会在运行时接收新值</span><textarea id="editor-fields" class="rt-code-input" rows="6" spellcheck="false"></textarea></label>
+          <section class="rt-input-field-editor" aria-labelledby="input-fields-title">
+            <div class="rt-field-editor-heading"><div><h3 id="input-fields-title">运行表单字段</h3><p class="rt-copy">为任务配置名称、填写说明和输入类型，运行者只需填写这里的内容。</p></div><button id="editor-field-add" class="text-button" type="button">添加输入字段</button></div>
+            <div id="editor-input-fields" class="rt-input-field-list"></div>
+          </section>
           <div class="rt-actions"><button id="editor-save" class="primary-button" type="submit">保存修改</button><button id="save-template-open" class="text-button" type="button">保存为模板</button></div>
         </form>
         <section class="card rt-panel" aria-labelledby="execute-title">
           <div class="panel-heading"><div><p class="eyebrow">开始执行</p><h2 id="execute-title">运行此工作流</h2></div></div>
-          <p class="rt-copy">为可变字段填写本次运行的 JSON 值；留空时使用工作流中保存的默认参数。</p>
+          <p class="rt-copy">填写本次运行的参数。未修改的字段使用表单默认值，选填字段留空时沿用工作流参数。</p>
           <form id="execute-form" class="rt-form"><div id="execute-fields" class="rt-variable-fields"></div>
             <p id="execute-message" class="message" role="status" aria-live="polite" hidden></p>
             <div class="rt-actions"><button id="execute-submit" class="primary-button" type="submit">运行工作流</button></div>

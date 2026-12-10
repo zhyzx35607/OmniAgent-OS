@@ -35,6 +35,28 @@
 .rt-variable-set { min-width: 0; margin: 0; border: 1px solid #e4eaf2; border-radius: 8px; padding: 12px 14px; }
 .rt-variable-set legend { padding: 0 5px; color: #34475f; font-size: 12px; font-weight: 700; }
 .rt-variable-fields { display: grid; gap: 10px; }
+.rt-input-field-editor { display: grid; gap: 12px; padding-top: 4px; }
+.rt-field-editor-heading, .rt-field-options-heading, .rt-field-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.rt-field-editor-heading h3 { margin: 0 0 4px; color: #263a54; font-size: 15px; }
+.rt-field-editor-heading .rt-copy { max-width: 620px; }
+.rt-input-field-list { display: grid; gap: 12px; }
+.rt-input-field-card { display: grid; gap: 12px; min-width: 0; border: 1px solid #e1e7f0; border-radius: 9px; padding: 14px; background: #fbfcfe; }
+.rt-field-card-heading { min-height: 28px; color: #34475f; font-size: 12px; }
+.rt-field-editor-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; }
+.rt-field-editor-grid > * { min-width: 0; }
+.rt-required-toggle { display: inline-flex; align-items: center; gap: 8px; width: fit-content; color: #52647b; font-size: 12px; }
+.rt-required-toggle input { margin: 0; }
+.rt-field-default-wrap { min-width: 0; }
+.rt-field-default-wrap .rt-hint-inline { display: block; margin-top: 5px; }
+.rt-field-options { display: grid; gap: 8px; }
+.rt-field-options[hidden] { display: none; }
+.rt-field-options-heading strong { color: #52647b; font-size: 11px; }
+.rt-field-option-list { display: grid; gap: 7px; }
+.rt-field-option { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.rt-field-option .rt-input { margin-top: 0; }
+.rt-execute-field { min-width: 0; border: 1px solid #e6ebf2; border-radius: 8px; padding: 12px 14px; background: #fcfdff; }
+.rt-execute-field .field-label { margin: 0; }
+.rt-execute-description { margin: 7px 0 0; color: #77869a; font-size: 11px; line-height: 1.5; }
 .rt-variable-row { display: grid; grid-template-columns: auto minmax(130px, .7fr) minmax(180px, 1fr); align-items: center; gap: 10px; padding: 9px 10px; border-radius: 7px; background: #f7f9fc; }
 .rt-variable-row label { color: #52647b; font-size: 11px; }
 .rt-variable-row input[type="text"], .rt-variable-row textarea { width: 100%; border: 1px solid #dbe2ec; border-radius: 6px; padding: 7px 8px; color: #2d4058; background: #fff; font: inherit; font-size: 11px; }
@@ -58,4 +80,8 @@
   .rt-variable-row textarea { grid-column: 1 / -1; }
   .rt-card-heading { flex-direction: column; }
   .rt-card-heading .primary-button { width: 100%; }
+  .rt-field-editor-heading { align-items: flex-start; flex-direction: column; }
+  .rt-field-editor-grid { grid-template-columns: 1fr; }
+  .rt-field-option { grid-template-columns: 1fr; }
+  .rt-field-option .rt-option-remove { justify-self: start; }
 }

@@ -14,6 +14,10 @@ from typing import TYPE_CHECKING, Any
 
 from ..execution_engine import TaskGraph, TaskSpec
 from ..task_recipes import RecipeField, TaskRecipe, TaskRecipeStore
+from ..workflow_input_forms import (
+    WorkflowInputField,
+    validate_workflow_input_values,
+)
 
 if TYPE_CHECKING:
     from ..folder_tasks.manager import FolderTaskManager
@@ -21,34 +25,6 @@ if TYPE_CHECKING:
 
 DEFINITION_VERSION = 1
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
-_FIELD_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,127}$")
-
-
-@dataclass(frozen=True)
-class WorkflowInputField:
-    """A task input that users may replace when running a saved workflow."""
-
-    task_id: str
-    name: str
-    label: str
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.task_id, str) or not self.task_id.strip():
-            raise ValueError("workflow input task_id is required")
-        if not isinstance(self.name, str) or not _FIELD_NAME.fullmatch(self.name):
-            raise ValueError("workflow input name must be a simple identifier")
-        if not isinstance(self.label, str) or not self.label.strip():
-            raise ValueError("workflow input label is required")
-
-    @classmethod
-    def from_dict(cls, value: Mapping[str, Any]) -> WorkflowInputField:
-        if not isinstance(value, Mapping):
-            raise ValueError("each workflow input field must be an object")
-        return cls(task_id=value.get("task_id"), name=value.get("name"),
-                   label=value.get("label"))
-
-    def to_dict(self) -> dict[str, str]:
-        return {"task_id": self.task_id, "name": self.name, "label": self.label}
 
 
 @dataclass(frozen=True)
@@ -198,18 +174,7 @@ class RunWorkflowDefinition:
         """Build the saved graph with runtime values applied to declared fields."""
         if values is None:
             values = {}
-        if not isinstance(values, Mapping) or any(not isinstance(key, str) for key in values):
-            raise ValueError("workflow values must be an object keyed by task id")
-        allowed = {field.task_id for field in self.input_fields}
-        unknown = set(values) - allowed
-        if unknown:
-            task_id = sorted(unknown)[0]
-            raise ValueError(f"workflow value references an unconfigured task {task_id!r}")
-
-        from ..run_replay.runner import canonical_json
-
-        for value in values.values():
-            canonical_json(value)
+        validated_values = validate_workflow_input_values(self.input_fields, values)
         tasks = tuple(
             TaskSpec(
                 task.task_id,
@@ -217,8 +182,8 @@ class RunWorkflowDefinition:
                 task.required_capabilities,
                 task.deadline_seconds,
                 task.max_attempts,
-                {**task.payload, "input": values[task.task_id]}
-                if task.task_id in values else task.payload,
+                {**task.payload, "input": validated_values[task.task_id]}
+                if task.task_id in validated_values else task.payload,
             )
             for task in self.tasks
         )
@@ -287,7 +252,8 @@ def create_run_from_workflow(
         _write_record,
     )
 
-    graph = definition.graph_with_values(values)
+    input_values = validate_workflow_input_values(definition.input_fields, values)
+    graph = definition.graph_with_values(input_values)
     _validate_operations(graph.tasks)
     outcomes = _run_graph(graph, definition.max_concurrency)
     run_id = uuid.uuid4().hex
@@ -306,7 +272,7 @@ def create_run_from_workflow(
         "workflow": definition.as_run_replay_workflow() | {
             "tasks": [task.to_dict() for task in graph.tasks],
         },
-        "input_overrides": dict(values or {}),
+        "input_overrides": input_values,
         "outcomes": _record_outcomes(outcomes),
         "steps": saved_steps,
         "reused_steps": [],
