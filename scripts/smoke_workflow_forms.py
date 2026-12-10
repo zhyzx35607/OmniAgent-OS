@@ -196,7 +196,10 @@ def main() -> int:
                     assert "审批" in page.locator("#approval-note").inner_text()
                     assert page.locator("#run-id-line").is_hidden()
                     page.locator("#approve-form-run").click()
-                    page.wait_for_url(re.compile(r".*/folder-tasks\?run_id=[a-f0-9]{32}(?:&.*)?"))
+                    page.wait_for_url(
+                        re.compile(r".*/folder-tasks\?run_id=[a-f0-9]{32}(?:&.*)?"),
+                        wait_until="domcontentloaded",
+                    )
                     run_id = page.url.split("run_id=", 1)[1].split("&", 1)[0]
                     preview = page.locator("#document-detail .preview-content")
                     preview.wait_for()
