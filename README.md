@@ -215,7 +215,7 @@ python3 scripts/smoke_delivery_browser.py --output-dir .smoke/delivery-bundles
 OMNIAGENT_PROVIDER=local-text omniagent folder-tasks web --data-dir .folder_tasks
 ```
 
-也可运行端到端冒烟脚本：它会在临时工作区中通过真实运行引擎执行同一 CSV 工作流两次，打开运行记录页面选择这两条运行进行比较，并检查输入、输出、状态、耗时、产物预览与下载链接，以及返回运行详情的链接。需要先安装浏览器依赖：
+安装 Playwright 和 Chromium 后，可运行端到端冒烟脚本。脚本会在临时工作区中通过真实运行引擎执行同一 CSV 工作流两次，打开运行记录页面选择这两条运行进行比较，并检查输入、输出、状态、耗时、产物预览与下载链接，以及返回运行详情的链接：
 
 ```sh
 python3 -m pip install -e '.[dev,browser]'
