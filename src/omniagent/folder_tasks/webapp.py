@@ -19,6 +19,7 @@ from ..policy import Policy
 from ..result_compare.core import ComparisonStore
 from ..result_compare.report import render_html
 from ..run_output_gallery import ArtifactViewer
+from ..run_rerun import resolve_source_run
 from ..run_to_workflow import create_recipe_from_run
 from ..submission import open_artifact
 from ..table_runs import TableRunService
@@ -264,6 +265,8 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         )
         if record is not None and "inputs" in record:
             result["inputs"] = record["inputs"]
+        if record is not None and "source_run_id" in record:
+            result["source_run_id"] = record["source_run_id"]
         source = (
             self._workflow_schedule_sources().get(run_id, {})
             if schedule_source is None
@@ -1044,17 +1047,30 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             workflow_id = form_run_match.group(1)
             try:
                 request = self._body()
-                if not isinstance(request, dict) or set(request) - {"values", "approved"}:
+                if not isinstance(request, dict) or set(request) - {
+                    "values", "approved", "source_run_id"
+                }:
                     raise ValueError("请求必须包含表单输入和可选的审批确认。")
                 values = request.get("values", {})
                 approved = request.get("approved", False)
+                source_run_id = request.get("source_run_id")
                 if not isinstance(values, dict):
                     raise ValueError("表单输入必须是对象。")
                 if not isinstance(approved, bool):
                     raise ValueError("审批确认必须是布尔值。")
+                if source_run_id is not None and (
+                    not isinstance(source_run_id, str) or not source_run_id
+                ):
+                    raise ValueError("来源运行编号必须是非空文本。")
 
                 store = self._task_recipe_store()
                 recipe = store.get(workflow_id)
+                if source_run_id is not None:
+                    try:
+                        resolve_source_run(store, recipe.id, source_run_id)
+                    except KeyError:
+                        self._error("来源运行不属于此工作流或已不可用。", 404)
+                        return
                 form = self._workflow_form_store().get(workflow_id)
                 mapped = map_form_values(form, recipe.fields, values)
                 recipe.render(mapped)
@@ -1067,7 +1083,10 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                     approved=approved,
                 )
                 if result.get("status") == "completed":
-                    store.record_run(recipe.id, {**result, "inputs": mapped})
+                    record = {**result, "inputs": mapped}
+                    if source_run_id is not None:
+                        record["source_run_id"] = source_run_id
+                    store.record_run(recipe.id, record)
                     run_id = result["run_id"]
                     result["task_url"] = f"/folder-tasks?run_id={run_id}"
                     result["artifact_url"] = (

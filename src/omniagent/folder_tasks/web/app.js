@@ -33,6 +33,16 @@ runArtifactsLink.className = "text-button primary";
 runArtifactsLink.textContent = "查看运行成果";
 runArtifactsLink.hidden = true;
 document.querySelector(".run-overview-actions").append(runArtifactsLink);
+const runAgainLink = document.createElement("a");
+runAgainLink.className = "text-button primary";
+runAgainLink.textContent = "再次运行";
+runAgainLink.hidden = true;
+document.querySelector(".run-overview-actions").append(runAgainLink);
+const sourceRunLink = document.createElement("a");
+sourceRunLink.className = "text-button primary";
+sourceRunLink.textContent = "查看原运行";
+sourceRunLink.hidden = true;
+document.querySelector(".run-overview-actions").append(sourceRunLink);
 const executionBadge = document.querySelector("#execution-badge");
 const runProgress = document.querySelector("#run-progress");
 const progressLabel = document.querySelector("#progress-label");
@@ -204,7 +214,9 @@ function normalizeRun(payload) {
     ...run,
     run_id: String(run.run_id ?? run.id ?? ""),
     documents: documentRows(run),
-    inputs: Array.isArray(run.inputs) ? run.inputs : [],
+    inputs: run.inputs && typeof run.inputs === "object" && !Array.isArray(run.inputs)
+      ? run.inputs
+      : [],
     artifacts: Array.isArray(run.artifacts) ? run.artifacts : [],
   };
 }
@@ -388,6 +400,20 @@ function renderRun() {
   runArtifactsLink.hidden = state.run.artifacts.length === 0;
   runArtifactsLink.href = `/run-artifacts?run_id=${encodeURIComponent(state.run.run_id)}`;
   runArtifactsLink.textContent = `查看运行成果（${state.run.artifacts.length}）`;
+  const hasWorkflowInputs = state.run.inputs
+    && typeof state.run.inputs === "object"
+    && !Array.isArray(state.run.inputs);
+  const workflowId = typeof state.run.workflow_id === "string" ? state.run.workflow_id : "";
+  runAgainLink.hidden = !workflowId || !hasWorkflowInputs;
+  if (!runAgainLink.hidden) {
+    const query = new URLSearchParams({ source_run_id: state.run.run_id });
+    runAgainLink.href = `/workflow-forms/${encodeURIComponent(workflowId)}?${query}`;
+  }
+  const sourceRunId = typeof state.run.source_run_id === "string" ? state.run.source_run_id : "";
+  sourceRunLink.hidden = !sourceRunId;
+  if (!sourceRunLink.hidden) {
+    sourceRunLink.href = `/folder-tasks?run_id=${encodeURIComponent(sourceRunId)}`;
+  }
   const compareCurrent = document.querySelector("#compare-current");
   if (compareCurrent) {
     compareCurrent.hidden = active || failures > 0 || cancelled;

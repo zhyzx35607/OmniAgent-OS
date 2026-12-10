@@ -15,10 +15,17 @@ const updatePresetButton = document.querySelector("#update-preset");
 const copyPresetButton = document.querySelector("#copy-preset");
 const deletePresetButton = document.querySelector("#delete-preset");
 const runResult = document.querySelector("#run-result");
+const sourceRunContext = document.querySelector("#source-run-context");
+const sourceRunIdLabel = document.querySelector("#source-run-id");
+const sourceRunLink = document.querySelector("#source-run-link");
+const sourceRunReturn = document.querySelector("#source-run-return");
+const sourceRunResultLink = document.querySelector("#source-run-result-link");
 let submittedValues;
 let formFields = [];
 let presets = [];
 let presetsBusy = false;
+const sourceRunId = new URLSearchParams(location.search).get("source_run_id") || "";
+let sourceRunReady = !sourceRunId;
 
 configureLink.href = `/workflow-forms/${encodeURIComponent(workflowId)}/configure`;
 
@@ -100,6 +107,16 @@ function applyPreset(preset) {
     const input = launchForm.elements.namedItem(field.variable);
     if (!input) continue;
     const value = Object.hasOwn(values, field.variable) ? values[field.variable] : field.default;
+    input.value = value === undefined || value === null ? "" : String(value);
+  }
+}
+
+function applyInputValues(values) {
+  if (!values || typeof values !== "object" || Array.isArray(values)) return;
+  for (const field of formFields) {
+    const input = launchForm.elements.namedItem(field.variable);
+    if (!input || !Object.hasOwn(values, field.variable)) continue;
+    const value = values[field.variable];
     input.value = value === undefined || value === null ? "" : String(value);
   }
 }
@@ -287,6 +304,10 @@ function statusLabel(status) {
 }
 
 async function submitRun(approved) {
+  if (sourceRunId && !sourceRunReady) {
+    showMessage("尚未载入原运行的输入，请返回历史运行后重试。", "error");
+    return;
+  }
   approveButton.disabled = true;
   launchButton.disabled = true;
   if (approved && !runResult.hidden) {
@@ -297,7 +318,11 @@ async function submitRun(approved) {
   try {
     const result = await request(`/api/workflow-forms/${encodeURIComponent(workflowId)}/runs`, {
       method: "POST",
-      body: JSON.stringify({ values: submittedValues, ...(approved ? { approved: true } : {}) }),
+      body: JSON.stringify({
+        values: submittedValues,
+        ...(sourceRunId ? { source_run_id: sourceRunId } : {}),
+        ...(approved ? { approved: true } : {}),
+      }),
     });
     const approvalRequired = result.status === "approval_required";
     if (!approvalRequired && !result.run_id) throw new Error("提交结果中没有运行编号。");
@@ -315,6 +340,10 @@ async function submitRun(approved) {
     const runLink = document.querySelector("#run-link");
     runLink.href = detailUrl;
     runLink.hidden = approvalRequired;
+    sourceRunReturn.hidden = !sourceRunId || approvalRequired;
+    if (sourceRunId) {
+      sourceRunResultLink.href = `/folder-tasks?run_id=${encodeURIComponent(sourceRunId)}`;
+    }
     const approvalNote = document.querySelector("#approval-note");
     approvalNote.hidden = !approvalRequired;
     if (approvalRequired) {
@@ -328,7 +357,7 @@ async function submitRun(approved) {
     runResult.hidden = false;
     launchForm.hidden = true;
     showMessage("");
-    if (result.status === "completed") {
+    if (result.status === "completed" && !sourceRunId) {
       const redirectNote = document.querySelector("#redirect-note");
       redirectNote.hidden = false;
       window.setTimeout(() => location.assign(detailUrl), 1200);
@@ -365,8 +394,29 @@ async function load() {
     return;
   }
   formFields.forEach((field, index) => fieldList.append(renderField(field, index)));
-  launchButton.disabled = false;
+  launchButton.disabled = Boolean(sourceRunId);
   updatePresetButtons();
+  if (sourceRunId) {
+    sourceRunContext.hidden = false;
+    sourceRunIdLabel.textContent = sourceRunId;
+    sourceRunLink.href = `/folder-tasks?run_id=${encodeURIComponent(sourceRunId)}`;
+    try {
+      const source = await request(`/api/runs/${encodeURIComponent(sourceRunId)}`);
+      if (source.workflow_id !== workflowId) {
+        throw new Error("原运行属于其他工作流，无法复制输入。");
+      }
+      if (!source.inputs || typeof source.inputs !== "object" || Array.isArray(source.inputs)
+        || formFields.some((field) => !Object.hasOwn(source.inputs, field.variable))) {
+        throw new Error("原运行未保存完整的表单输入，无法再次运行。");
+      }
+      applyInputValues(source.inputs);
+      sourceRunReady = true;
+      launchButton.disabled = false;
+      showMessage("已载入原运行的输入，可按需调整后启动新运行。");
+    } catch (error) {
+      showMessage(`无法载入原运行输入：${error.message || "请确认运行记录仍可访问。"}`, "error");
+    }
+  }
   presetSelect.addEventListener("change", () => {
     const preset = selectedPreset();
     selectPreset(preset);
@@ -379,6 +429,10 @@ async function load() {
   deletePresetButton.addEventListener("click", deleteSelectedPreset);
   launchForm.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (sourceRunId && !sourceRunReady) {
+      showMessage("尚未载入原运行的输入，请返回历史运行后重试。", "error");
+      return;
+    }
     if (!launchForm.reportValidity()) return;
     try {
       submittedValues = collectValues(formFields);

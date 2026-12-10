@@ -353,6 +353,11 @@ class TaskRecipeStore:
             ):
                 raise ValueError("recipe run inputs must be a string-keyed mapping")
             summary["inputs"] = dict(inputs)
+        source_run_id = record.get("source_run_id")
+        if source_run_id is not None:
+            if not isinstance(source_run_id, str) or not source_run_id:
+                raise ValueError("recipe run source id must be non-empty text")
+            summary["source_run_id"] = source_run_id
         path = self._history_path(recipe_id)
         with path.open("a", encoding="utf-8") as output:
             output.write(json.dumps(summary, sort_keys=True, separators=(",", ":")) + "\n")

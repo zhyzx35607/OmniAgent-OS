@@ -26,6 +26,10 @@
           <p id="workflow-description" class="heading-copy"></p>
         </div>
       </div>
+      <section id="source-run-context" class="message info source-run-context" hidden aria-live="polite">
+        <span>基于历史运行 <code id="source-run-id"></code> 重新运行。原运行记录仍会保留。</span>
+        <a id="source-run-link" href="#">返回原运行详情</a>
+      </section>
       <section class="form-card card" aria-labelledby="form-title">
         <div class="section-title-row">
           <div><p class="eyebrow">工作流输入</p><h2 id="form-title">填写运行内容</h2></div>
@@ -69,6 +73,7 @@
           <p id="run-id-line">运行编号：<code id="run-id"></code></p>
           <button id="approve-form-run" class="primary-button approval-action" type="button" hidden>批准并启动</button>
           <a id="run-link" class="primary-button result-link" href="#" hidden>打开运行详情 <span aria-hidden="true">↗</span></a>
+          <p id="source-run-return" class="field-hint" hidden>新运行已单独保存。<a id="source-run-result-link" href="#">返回原运行详情</a>查看输入与结果。</p>
           <p id="redirect-note" class="field-hint" hidden>正在打开运行详情…</p>
         </section>
       </section>

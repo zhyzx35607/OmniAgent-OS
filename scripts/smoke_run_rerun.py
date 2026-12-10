@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""在真实本地工作区中从历史详情复制输入、修改并再次运行。"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / "examples" / "workflow_forms" / "file-summary.json"
+
+
+def request_json(
+    url: str, payload: dict | None = None, *, method: str | None = None
+) -> dict:
+    data = None if payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    headers = {"Accept": "application/json"}
+    if data is not None:
+        headers["Content-Type"] = "application/json"
+    request = Request(url, data=data, headers=headers, method=method)
+    try:
+        with urlopen(request, timeout=30) as response:
+            return json.loads(response.read())
+    except HTTPError as error:
+        body = error.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"请求失败（HTTP {error.code}）：{body}") from error
+
+
+def start_server(data_dir: Path, environment: dict[str, str]) -> tuple[subprocess.Popen, str]:
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            "-u",
+            "-m",
+            "omniagent.cli",
+            "folder-tasks",
+            "web",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "0",
+            "--data-dir",
+            str(data_dir),
+        ],
+        cwd=ROOT,
+        env=environment,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    assert process.stdout is not None
+    line = process.stdout.readline()
+    match = re.search(r"http://127\.0\.0\.1:(\d+)/folder-tasks", line)
+    if not match:
+        process.terminate()
+        output, _ = process.communicate(timeout=10)
+        raise RuntimeError(f"本地工作区未能启动：{line}{output}")
+    return process, f"http://127.0.0.1:{match.group(1)}"
+
+
+def main() -> int:
+    try:
+        from playwright.sync_api import expect, sync_playwright
+    except ImportError as error:
+        raise SystemExit(
+            "真实浏览器冒烟需要 Playwright 与 Chromium：安装 `.[browser]`，"
+            "再运行 `python -m playwright install chromium`。"
+        ) from error
+
+    temporary_root = ROOT / ".tmp"
+    temporary_root.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="run-rerun-", dir=temporary_root) as temp:
+        data_dir = Path(temp) / "workspace"
+        environment = os.environ.copy()
+        environment["TMPDIR"] = str(temporary_root.resolve())
+        environment["PYTHONPATH"] = os.pathsep.join(
+            part for part in (str(ROOT / "src"), environment.get("PYTHONPATH", "")) if part
+        )
+        environment["OMNIAGENT_PROVIDER"] = "local-text"
+        for key in (
+            "OMNIAGENT_API_KEY",
+            "OPENAI_API_KEY",
+            "ANTHROPIC_API_KEY",
+            "GEMINI_API_KEY",
+        ):
+            environment.pop(key, None)
+
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "omniagent.cli",
+                "recipe",
+                "import",
+                str(WORKFLOW),
+                "--store",
+                str(data_dir / "task-recipes"),
+            ],
+            cwd=ROOT,
+            env=environment,
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
+        server, base = start_server(data_dir, environment)
+        try:
+            request_json(
+                base + "/api/workflow-forms/file-summary",
+                {
+                    "fields": [
+                        {
+                            "variable": "document",
+                            "label": "待整理内容",
+                            "kind": "textarea",
+                            "default": "",
+                            "required": True,
+                        },
+                        {
+                            "variable": "style",
+                            "label": "摘要风格",
+                            "kind": "text",
+                            "default": "简洁摘要",
+                            "required": True,
+                        },
+                        {
+                            "variable": "count",
+                            "label": "要点数量",
+                            "kind": "number",
+                            "default": "2",
+                            "required": True,
+                        },
+                        {
+                            "variable": "title",
+                            "label": "成果标题",
+                            "kind": "text",
+                            "default": "文件摘要",
+                            "required": True,
+                        },
+                    ]
+                },
+                method="PUT",
+            )
+
+            original_inputs = {
+                "document": "原始周报：第一阶段交付已完成，测试环境待更新。",
+                "style": "简洁摘要",
+                "count": "2",
+                "title": "项目周报",
+            }
+            revised_inputs = {
+                **original_inputs,
+                "document": "修订周报：第一阶段交付已完成，测试环境已更新并开始第二阶段。",
+            }
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(
+                    executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE")
+                )
+                try:
+                    page = browser.new_page()
+                    page_errors: list[str] = []
+                    page.on("pageerror", lambda error: page_errors.append(str(error)))
+                    page.set_default_timeout(10000)
+                    page.goto(base + "/workflow-forms/file-summary")
+                    for name, value in original_inputs.items():
+                        page.locator(f'[name="{name}"]').fill(value)
+                    page.locator("#submit-form").click()
+                    page.locator("#approve-form-run").wait_for(state="visible")
+                    page.locator("#approve-form-run").click()
+                    page.locator("#run-link").wait_for(state="visible")
+                    original_url = page.locator("#run-link").get_attribute("href")
+                    assert original_url and "run_id=" in original_url, original_url
+                    original_id = original_url.split("run_id=", 1)[1].split("&", 1)[0]
+
+                    # The saved run detail is the user's entry point for copying inputs.
+                    page.goto(f"{base}/folder-tasks?run_id={original_id}")
+                    rerun_link = page.get_by_role("link", name="再次运行")
+                    expect(rerun_link).to_be_visible()
+                    rerun_link.click()
+                    page.wait_for_url(f"**/workflow-forms/file-summary?source_run_id={original_id}")
+                    expect(page.locator("#source-run-link")).to_be_visible()
+                    for name, value in original_inputs.items():
+                        assert page.locator(f'[name="{name}"]').input_value() == value, name
+
+                    page.locator('[name="document"]').fill(revised_inputs["document"])
+                    page.locator("#submit-form").click()
+                    page.locator("#approve-form-run").wait_for(state="visible")
+                    page.locator("#approve-form-run").click()
+                    page.locator("#run-link").wait_for(state="visible")
+                    new_url = page.locator("#run-link").get_attribute("href")
+                    assert new_url and "run_id=" in new_url, new_url
+                    new_id = new_url.split("run_id=", 1)[1].split("&", 1)[0]
+                    assert new_id != original_id, "重新运行覆盖了原运行编号"
+                    expect(page.locator("#source-run-result-link")).to_be_visible()
+                    source_return_url = page.locator("#source-run-result-link").get_attribute(
+                        "href"
+                    )
+                    assert source_return_url and original_id in source_return_url
+
+                    original = request_json(base + f"/api/runs/{original_id}")
+                    rerun = request_json(base + f"/api/runs/{new_id}")
+                    assert original["status"] == rerun["status"] == "completed"
+                    assert original["workflow_id"] == rerun["workflow_id"] == "file-summary"
+                    assert original["inputs"] == original_inputs, original["inputs"]
+                    assert rerun["inputs"] == revised_inputs, rerun["inputs"]
+                    assert original["run_id"] != rerun["run_id"]
+                    listed = request_json(base + "/api/runs")["runs"]
+                    listed_by_id = {run["run_id"]: run for run in listed}
+                    assert listed_by_id[original_id]["inputs"] == original_inputs
+                    assert listed_by_id[new_id]["inputs"] == revised_inputs
+
+                    # Exercise the visible return link and confirm the original remains readable.
+                    page.locator("#source-run-result-link").click()
+                    page.wait_for_url(f"**/folder-tasks?run_id={original_id}")
+                    expect(page.locator("#open-run-id")).to_have_value(original_id)
+                    assert not page_errors, f"页面脚本报错：{page_errors}"
+                    print(
+                        "通过：从历史详情复制输入、修改一项并真实运行，"
+                        "新旧运行记录均保留且可返回原运行。\n"
+                        + json.dumps(
+                            {"original_run_id": original_id, "new_run_id": new_id},
+                            ensure_ascii=False,
+                            indent=2,
+                        )
+                    )
+                finally:
+                    browser.close()
+        finally:
+            server.terminate()
+            try:
+                server.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                server.kill()
+                server.wait()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

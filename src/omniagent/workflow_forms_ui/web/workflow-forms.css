@@ -115,6 +115,9 @@ h2 { margin: 0; font-size: 22px; letter-spacing: -.02em; }
 .message { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
 .message.error { color: var(--danger); }
 .message.success { color: var(--success); }
+.source-run-context { margin: 0 0 18px; padding: 12px 15px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid #d2e3e9; border-radius: 9px; background: #edf6f8; }
+.source-run-context code { color: var(--ink); overflow-wrap: anywhere; }
+.source-run-context a, .run-result .field-hint a { font-weight: 650; white-space: nowrap; }
 .primary-button {
   min-height: 45px;
   padding: 0 18px;
@@ -166,6 +169,7 @@ h2 { margin: 0; font-size: 22px; letter-spacing: -.02em; }
   .form-card { padding: 19px; }
   .form-footer { align-items: stretch; flex-direction: column; }
   .form-footer .primary-button { width: 100%; }
+  .source-run-context { align-items: flex-start; flex-direction: column; }
   .preset-grid { grid-template-columns: 1fr; }
   .preset-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .secondary-button { min-height: 39px; padding: 0 7px; }
