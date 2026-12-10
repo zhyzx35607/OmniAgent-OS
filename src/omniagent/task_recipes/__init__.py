@@ -197,7 +197,7 @@ class TaskRecipe:
             selections.sort()
             if any(
                 current[0] < previous[1]
-                for previous, current in zip(selections, selections[1:])
+                for previous, current in zip(selections, selections[1:], strict=False)
             ):
                 raise ValueError("selected variable ranges must not overlap")
             template = instructions
