@@ -92,8 +92,23 @@ def open_comparison_from_history(base: str, left_id: str, right_id: str) -> None
             expect(output_diff).to_contain_text("输出差异")
             expect(output_diff.locator(".comparison-diff")).to_be_visible()
 
+            # Verify text and image artifacts render in the browser comparison.
+            text_previews = view.locator(".comparison-artifact-side pre")
+            expect(text_previews.first).to_be_visible()
+            assert text_previews.evaluate_all(
+                "nodes => nodes.some(node => node.textContent.trim().length > 0)"
+            ), "比较页没有显示文本产物预览"
+            image_previews = view.locator(".comparison-artifact-side img")
+            expect(image_previews.first).to_be_visible()
+            for index in range(image_previews.count()):
+                image = image_previews.nth(index)
+                expect(image).to_be_visible()
+                assert image.evaluate(
+                    "element => element.complete && element.naturalWidth > 0"
+                ), f"图片产物预览未加载：{image.get_attribute('alt')}"
+
             # The comparison links each side back to its run detail and exposes
-            # artifact URLs that resolve to the artifact preview/download APIs.
+            # artifact URLs that work for both preview and download.
             detail_links = view.locator('a[href*="run_id="]')
             hrefs = detail_links.evaluate_all("links => links.map(link => link.href)")
             assert any(f"run_id={left_id}" in href for href in hrefs), hrefs
@@ -108,10 +123,11 @@ def open_comparison_from_history(base: str, left_id: str, right_id: str) -> None
             assert download.failure() is None, download.failure()
 
             first_detail = next(href for href in hrefs if f"run_id={left_id}" in href)
-            detail_page = browser.new_page()
-            detail_page.goto(first_detail)
-            expect(detail_page.locator("#open-run-id")).to_have_value(left_id)
-            expect(detail_page.locator("#run-state")).to_contain_text("已完成")
+            detail_index = hrefs.index(first_detail)
+            with page.expect_navigation():
+                detail_links.nth(detail_index).click()
+            expect(page.locator("#open-run-id")).to_have_value(left_id)
+            expect(page.locator("#run-state")).to_contain_text("已完成")
             assert not page_errors, f"页面脚本报错：{page_errors}"
         finally:
             browser.close()
