@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from ..run_comparison import RunComparisonStore
 from .runner import (
     create_run,
     list_steps,
@@ -50,6 +51,21 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
     _localize_groups(show)
     show.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
     _stores(show)
+
+    history = commands.add_parser("history", help="列出可用于比较的已保存工作流运行")
+    _localize_groups(history)
+    history.add_argument(
+        "--runs", type=Path, default=Path("omniagent-runs"), metavar="目录", help="运行记录目录"
+    )
+
+    compare = commands.add_parser("compare", help="按步骤比较两次已保存的工作流运行")
+    _localize_groups(compare)
+    compare.add_argument("left_run_id", metavar="左侧运行ID", help="第一次执行的运行 ID")
+    compare.add_argument("right_run_id", metavar="右侧运行ID", help="第二次执行的运行 ID")
+    _stores(compare)
+    compare.add_argument(
+        "--format", choices=("text", "json"), default="text", help="选择易读文本或 JSON 输出"
+    )
 
     replay = commands.add_parser("replay", help="使用修改后的输入重放已保存的运行")
     _localize_groups(replay)
@@ -111,6 +127,15 @@ def run_command(args: argparse.Namespace) -> None:
     try:
         if args.run_replay_command == "create":
             result = create_run(args.workflow, runs=args.runs, artifacts=args.artifacts)
+        elif args.run_replay_command == "history":
+            result = RunComparisonStore(args.runs, Path("omniagent-artifacts")).list_runs()
+        elif args.run_replay_command == "compare":
+            result = RunComparisonStore(args.runs, args.artifacts).compare(
+                args.left_run_id, args.right_run_id
+            )
+            if args.format == "text":
+                print(_render_comparison(result))
+                return
         elif args.run_replay_command == "list":
             result = list_steps(args.run_id, runs=args.runs)
         elif args.run_replay_command == "plan":
@@ -153,6 +178,34 @@ def run_command(args: argparse.Namespace) -> None:
             file=sys.stderr,
         )
         raise SystemExit(2) from error
+
+
+def _render_comparison(comparison: dict[str, Any]) -> str:
+    """Render aligned step values while keeping the JSON form available for tooling."""
+    lines = [
+        f"工作流运行比较：{comparison['left']['run_id']}  ↔  {comparison['right']['run_id']}",
+        f"状态：{comparison['left']['status']}  ↔  {comparison['right']['status']}",
+        f"运行详情：左 {comparison['left']['detail_url']} | 右 {comparison['right']['detail_url']}",
+        "",
+    ]
+    for step in comparison["steps"]:
+        lines.append(f"步骤 {step['step_id']}：{step['change']}")
+        if step["differences"]:
+            lines.append(f"  差异：{', '.join(step['differences'])}")
+        for side_name, label in (("left", "左"), ("right", "右")):
+            value = step[side_name]
+            if value is None:
+                lines.append(f"  {label}：此运行中没有此步骤")
+                continue
+            lines.append(
+                f"  {label}：状态={value['status']}，耗时={value['duration']} 秒，"
+                f"详情={value['detail_url']}"
+            )
+            for field in ("input", "output"):
+                encoded = json.dumps(value[field], ensure_ascii=False, sort_keys=True)
+                lines.append(f"    {field}：{encoded}")
+        lines.append("")
+    return "\n".join(lines).rstrip()
 
 
 def add_run_replay_parser(commands: argparse._SubParsersAction) -> None:
