@@ -1,0 +1,253 @@
+{
+  "artifact_scopes": [
+    "8cb43bcd61134c6fb3aaa80e237008a8"
+  ],
+  "boundary_step": null,
+  "executed_steps": [
+    "research",
+    "draft",
+    "publish"
+  ],
+  "kind": "original",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "research",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "research",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "draft",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "draft",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "publish",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "publish",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "launch-brief",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "research"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "draft"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "publish"
+      }
+    ],
+    "schema_version": 1,
+    "status": "succeeded",
+    "summary": {
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 3,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "8cb43bcd61134c6fb3aaa80e237008a8",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "draft": {
+      "input_ref": {
+        "digest": "sha256:f018c45e9895f90df36e11d16d8ca585037ff51fe167fe600ec844c5441b64c0",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:8b2400a71ac8c925d0874b52d74585f7873e071ae8ffeca91ad46d9f61f9e5d7"
+        ],
+        "producer_run": "8cb43bcd61134c6fb3aaa80e237008a8",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "draft"
+        },
+        "run_scope": "8cb43bcd61134c6fb3aaa80e237008a8",
+        "schema_version": 1,
+        "size": 128,
+        "step_id": "draft.input",
+        "task_id": "draft.input"
+      },
+      "output_ref": {
+        "digest": "sha256:014d79993a9201961185379b9b103ba8e6db53ff1c0b0eff8e29055ecbd977a1",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:f018c45e9895f90df36e11d16d8ca585037ff51fe167fe600ec844c5441b64c0"
+        ],
+        "producer_run": "8cb43bcd61134c6fb3aaa80e237008a8",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "draft"
+        },
+        "run_scope": "8cb43bcd61134c6fb3aaa80e237008a8",
+        "schema_version": 1,
+        "size": 53,
+        "step_id": "draft.output",
+        "task_id": "draft.output"
+      },
+      "status": "succeeded"
+    },
+    "publish": {
+      "input_ref": {
+        "digest": "sha256:03a24a69beac6f3c45bf40d47a80724055e6b7e520655de1391826467bdc343b",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:014d79993a9201961185379b9b103ba8e6db53ff1c0b0eff8e29055ecbd977a1"
+        ],
+        "producer_run": "8cb43bcd61134c6fb3aaa80e237008a8",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "publish"
+        },
+        "run_scope": "8cb43bcd61134c6fb3aaa80e237008a8",
+        "schema_version": 1,
+        "size": 133,
+        "step_id": "publish.input",
+        "task_id": "publish.input"
+      },
+      "output_ref": {
+        "digest": "sha256:f5f7288b9e492508e633cdf71c8b491b210700d8bde8292256640f997baa15eb",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:03a24a69beac6f3c45bf40d47a80724055e6b7e520655de1391826467bdc343b"
+        ],
+        "producer_run": "8cb43bcd61134c6fb3aaa80e237008a8",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "publish"
+        },
+        "run_scope": "8cb43bcd61134c6fb3aaa80e237008a8",
+        "schema_version": 1,
+        "size": 61,
+        "step_id": "publish.output",
+        "task_id": "publish.output"
+      },
+      "status": "succeeded"
+    },
+    "research": {
+      "input_ref": {
+        "digest": "sha256:611fe2c46c3a64190ae8fc56ed01c0d40f80135a0c8d2467187c19448da3c0b4",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "8cb43bcd61134c6fb3aaa80e237008a8",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "research"
+        },
+        "run_scope": "8cb43bcd61134c6fb3aaa80e237008a8",
+        "schema_version": 1,
+        "size": 97,
+        "step_id": "research.input",
+        "task_id": "research.input"
+      },
+      "output_ref": {
+        "digest": "sha256:8b2400a71ac8c925d0874b52d74585f7873e071ae8ffeca91ad46d9f61f9e5d7",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:611fe2c46c3a64190ae8fc56ed01c0d40f80135a0c8d2467187c19448da3c0b4"
+        ],
+        "producer_run": "8cb43bcd61134c6fb3aaa80e237008a8",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "research"
+        },
+        "run_scope": "8cb43bcd61134c6fb3aaa80e237008a8",
+        "schema_version": 1,
+        "size": 38,
+        "step_id": "research.output",
+        "task_id": "research.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "launch-brief",
+    "max_concurrency": 1,
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "research",
+        "payload": {
+          "input": "The launch is scheduled for 18 June.",
+          "operation": "copy"
+        }
+      },
+      {
+        "depends_on": [
+          "research"
+        ],
+        "id": "draft",
+        "payload": {
+          "operation": "prefix",
+          "prefix": "Launch update: "
+        }
+      },
+      {
+        "depends_on": [
+          "draft"
+        ],
+        "id": "publish",
+        "payload": {
+          "operation": "append",
+          "suffix": " [ready]"
+        }
+      }
+    ]
+  }
+}

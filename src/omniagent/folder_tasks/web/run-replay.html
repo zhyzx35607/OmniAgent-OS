@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>运行记录 · OmniAgent</title>
+    <link rel="stylesheet" href="/folder-tasks/assets/styles.css" />
+    <link rel="stylesheet" href="/run-replay/assets/run-to-workflow.css" />
+    <script src="/run-replay/assets/run-replay.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="OmniAgent 首页"><span class="brand-mark" aria-hidden="true">O</span><span>OmniAgent</span></a>
+      <nav aria-label="主导航">
+        <a class="nav-link" href="/">首页</a>
+        <a class="nav-link active" href="/run-replay">运行记录</a>
+        <a class="nav-link" href="/run-workflows">工作流</a>
+        <a class="nav-link" href="/folder-tasks">文件任务</a>
+      </nav>
+      <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> 本地工作区</span>
+    </header>
+
+    <main class="page-shell rt-shell">
+      <section id="runs-view">
+        <div class="page-heading">
+          <div><p class="eyebrow">可复用流程</p><h1>运行记录</h1><p class="heading-copy">查看 DAG 任务运行，并将成功运行保存为可编辑工作流。</p></div>
+          <button id="runs-refresh" class="text-button" type="button">刷新</button>
+        </div>
+        <p id="runs-message" class="message" role="status" aria-live="polite" hidden></p>
+        <div id="runs-list" class="rt-list" aria-live="polite"></div>
+        <p id="runs-empty" class="rt-empty card" hidden>还没有运行记录。通过 `omniagent run-replay create` 创建的流程运行会显示在这里。</p>
+      </section>
+
+      <section id="run-view" hidden>
+        <div class="page-heading">
+          <div><p class="eyebrow">运行详情</p><h1 id="run-title">正在加载…</h1><p id="run-subtitle" class="heading-copy"></p></div>
+          <a class="text-button" href="/run-replay">返回运行记录</a>
+        </div>
+        <p id="run-message" class="message" role="status" aria-live="polite" hidden></p>
+        <section class="card rt-panel" aria-labelledby="steps-title">
+          <div class="panel-heading"><div><p class="eyebrow">实际执行</p><h2 id="steps-title">步骤与连接</h2></div><span id="run-status" class="rt-status"></span></div>
+          <div id="run-steps" class="rt-steps"></div>
+        </section>
+        <section id="save-panel" class="card rt-panel" aria-labelledby="save-title" hidden>
+          <div class="panel-heading"><div><p class="eyebrow">复用此流程</p><h2 id="save-title">保存为工作流</h2></div></div>
+          <p class="rt-copy">系统会复制本次运行实际执行的任务、参数与连接关系。勾选的步骤输入会成为以后运行时可填写的变量。</p>
+          <form id="save-form" class="rt-form">
+            <label class="field-label" for="workflow-name">工作流名称<input id="workflow-name" class="rt-input" required maxlength="120" /></label>
+            <label class="field-label" for="workflow-description">说明<textarea id="workflow-description" class="rt-input" rows="2" maxlength="1000" placeholder="说明这个工作流适合什么场景"></textarea></label>
+            <fieldset class="rt-variable-set"><legend>可变输入</legend><p class="field-hint">选择运行时需要重新填写的步骤输入；未选择的参数会沿用本次成功运行的值。</p><div id="variable-fields" class="rt-variable-fields"></div></fieldset>
+            <p id="save-message" class="message" role="status" aria-live="polite" hidden></p>
+            <div class="rt-actions"><button id="save-submit" class="primary-button" type="submit">保存并打开编辑器</button><a class="text-button" href="/run-workflows">查看已保存工作流</a></div>
+          </form>
+        </section>
+      </section>
+    </main>
+    <footer class="page-footer"><span>OMNIAGENT</span><span>运行记录与工作流</span></footer>
+  </body>
+</html>

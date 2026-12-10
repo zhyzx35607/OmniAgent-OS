@@ -1,0 +1,54 @@
+.rt-shell { padding-bottom: 48px; }
+.rt-heading-actions, .rt-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.rt-list { display: grid; gap: 12px; }
+.rt-card { padding: 19px 21px; display: grid; gap: 11px; }
+.rt-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.rt-card h2 { margin: 0 0 4px; color: #21344d; font-size: 17px; }
+.rt-card p, .rt-copy { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+.rt-meta { display: flex; gap: 12px; flex-wrap: wrap; color: #7a8798; font-size: 11px; }
+.rt-meta code, .rt-step-id, .rt-run-id { color: #53657c; font: 11px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; }
+.rt-empty { padding: 22px; color: var(--muted); font-size: 13px; }
+.rt-panel { margin: 0 0 20px; padding: 22px 24px; }
+.rt-panel .panel-heading { display: flex; justify-content: space-between; align-items: center; gap: 18px; margin-bottom: 16px; }
+.rt-panel .panel-heading h2 { margin: 0; color: #1b2d45; font-size: 20px; }
+.rt-panel .panel-heading .eyebrow { margin-bottom: 6px; }
+.rt-status { color: #718098; font-size: 11px; }
+.rt-status[data-status="succeeded"] { color: #33865a; }
+.rt-status[data-status="failed"] { color: #ad4545; }
+.rt-steps { display: grid; gap: 10px; }
+.rt-step { position: relative; border: 1px solid #e6ebf2; border-radius: 9px; padding: 13px 15px; background: #fcfdff; }
+.rt-step-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 7px; }
+.rt-step-heading strong { color: #283b55; font-size: 13px; }
+.rt-step-state { border-radius: 999px; background: #edf7f0; color: #328057; padding: 2px 8px; font-size: 10px; }
+.rt-step-deps { color: #77869a; font-size: 11px; }
+.rt-step-content { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.rt-step-content details { min-width: 0; }
+.rt-step-content summary { color: #61738a; cursor: pointer; font-size: 11px; }
+.rt-step-content pre { max-height: 210px; overflow: auto; margin: 7px 0 0; padding: 9px; border: 1px solid #edf0f4; border-radius: 5px; background: #fff; color: #34445a; font: 11px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rt-form { display: grid; gap: 14px; }
+.rt-input, .rt-code-input { display: block; width: 100%; margin-top: 6px; border: 1px solid #d6deea; border-radius: 7px; padding: 9px 10px; background: #fff; color: #253852; font: inherit; font-size: 13px; }
+.rt-input:focus, .rt-code-input:focus { outline: 2px solid #d9e3ff; border-color: #829df0; }
+.rt-input { resize: vertical; }
+.rt-short-input { max-width: 130px; }
+.rt-code-input { font: 12px/1.55 ui-monospace, monospace; tab-size: 2; }
+.rt-hint-inline { color: #7c899a; font-size: 10px; font-weight: 400; }
+.rt-variable-set { min-width: 0; margin: 0; border: 1px solid #e4eaf2; border-radius: 8px; padding: 12px 14px; }
+.rt-variable-set legend { padding: 0 5px; color: #34475f; font-size: 12px; font-weight: 700; }
+.rt-variable-fields { display: grid; gap: 10px; }
+.rt-variable-row { display: grid; grid-template-columns: auto minmax(130px, .7fr) minmax(180px, 1fr); align-items: center; gap: 10px; padding: 9px 10px; border-radius: 7px; background: #f7f9fc; }
+.rt-variable-row label { color: #52647b; font-size: 11px; }
+.rt-variable-row input[type="text"], .rt-variable-row textarea { width: 100%; border: 1px solid #dbe2ec; border-radius: 6px; padding: 7px 8px; color: #2d4058; background: #fff; font: inherit; font-size: 11px; }
+.rt-variable-row textarea { resize: vertical; }
+.rt-variable-name { color: #64738a; font: 11px ui-monospace, monospace; }
+.rt-variable-default { grid-column: 1 / -1; }
+.rt-latest-run { margin-top: 16px; padding: 12px 14px; border: 1px solid #dce9df; border-radius: 8px; background: #f6fbf7; color: #416b50; font-size: 12px; }
+.rt-latest-run a { margin-left: 8px; color: #386ad8; }
+.rt-step .rt-step-parameters { margin-top: 7px; color: #66768a; font: 11px/1.45 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 680px) {
+  .rt-panel { padding: 17px; }
+  .rt-step-content { grid-template-columns: 1fr; }
+  .rt-variable-row { grid-template-columns: auto 1fr; }
+  .rt-variable-row textarea { grid-column: 1 / -1; }
+  .rt-card-heading { flex-direction: column; }
+  .rt-card-heading .primary-button { width: 100%; }
+}

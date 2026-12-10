@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>工作流 · OmniAgent</title>
+    <link rel="stylesheet" href="/folder-tasks/assets/styles.css" />
+    <link rel="stylesheet" href="/run-workflows/assets/run-to-workflow.css" />
+    <script src="/run-workflows/assets/run-workflows.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="OmniAgent 首页"><span class="brand-mark" aria-hidden="true">O</span><span>OmniAgent</span></a>
+      <nav aria-label="主导航">
+        <a class="nav-link" href="/">首页</a>
+        <a class="nav-link" href="/run-replay">运行记录</a>
+        <a class="nav-link active" href="/run-workflows">工作流</a>
+        <a class="nav-link" href="/folder-tasks">文件任务</a>
+      </nav>
+      <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> 本地工作区</span>
+    </header>
+
+    <main class="page-shell rt-shell">
+      <section id="workflows-view">
+        <div class="page-heading">
+          <div><p class="eyebrow">可重复运行</p><h1>工作流</h1><p class="heading-copy">从成功运行保存的 DAG 工作流可以继续编辑步骤、参数与依赖关系。</p></div>
+          <div class="rt-heading-actions"><a class="text-button" href="/run-replay">查看运行记录</a><button id="workflows-refresh" class="text-button" type="button">刷新</button></div>
+        </div>
+        <p id="workflows-message" class="message" role="status" aria-live="polite" hidden></p>
+        <div id="workflows-list" class="rt-list" aria-live="polite"></div>
+        <p id="workflows-empty" class="rt-empty card" hidden>还没有已保存的工作流。先打开一条成功运行记录，选择“保存为工作流”。</p>
+      </section>
+
+      <section id="editor-view" hidden>
+        <div class="page-heading">
+          <div><p class="eyebrow">工作流编辑器</p><h1 id="editor-title">正在加载…</h1><p id="editor-subtitle" class="heading-copy"></p></div>
+          <a class="text-button" href="/run-workflows">返回工作流</a>
+        </div>
+        <p id="editor-message" class="message" role="status" aria-live="polite" hidden></p>
+        <form id="editor-form" class="card rt-panel rt-form">
+          <div class="panel-heading"><div><p class="eyebrow">定义</p><h2>编辑工作流</h2></div><span id="editor-source" class="rt-status"></span></div>
+          <label class="field-label" for="editor-name">名称<input id="editor-name" class="rt-input" required maxlength="120" /></label>
+          <label class="field-label" for="editor-description">说明<textarea id="editor-description" class="rt-input" rows="2" maxlength="1000"></textarea></label>
+          <label class="field-label" for="editor-concurrency">最大并发数<input id="editor-concurrency" class="rt-input rt-short-input" type="number" min="1" step="1" required /></label>
+          <label class="field-label" for="editor-tasks">任务与连接关系 <span class="rt-hint-inline">JSON 数组；用 `id`、`depends_on`、`payload` 编辑步骤、依赖与参数</span><textarea id="editor-tasks" class="rt-code-input" rows="15" spellcheck="false" required></textarea></label>
+          <label class="field-label" for="editor-fields">可变输入字段 <span class="rt-hint-inline">JSON 数组；字段对应的 task_id 会在运行时接收新值</span><textarea id="editor-fields" class="rt-code-input" rows="6" spellcheck="false"></textarea></label>
+          <div class="rt-actions"><button id="editor-save" class="primary-button" type="submit">保存修改</button></div>
+        </form>
+        <section class="card rt-panel" aria-labelledby="execute-title">
+          <div class="panel-heading"><div><p class="eyebrow">开始执行</p><h2 id="execute-title">运行此工作流</h2></div></div>
+          <p class="rt-copy">为可变字段填写本次运行的 JSON 值；留空时使用工作流中保存的默认参数。</p>
+          <form id="execute-form" class="rt-form"><div id="execute-fields" class="rt-variable-fields"></div>
+            <p id="execute-message" class="message" role="status" aria-live="polite" hidden></p>
+            <div class="rt-actions"><button id="execute-submit" class="primary-button" type="submit">运行工作流</button></div>
+          </form>
+          <div id="latest-run" class="rt-latest-run" hidden></div>
+        </section>
+      </section>
+    </main>
+    <footer class="page-footer"><span>OMNIAGENT</span><span>运行工作流 DAG</span></footer>
+  </body>
+</html>
