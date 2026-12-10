@@ -204,15 +204,58 @@ if (comparisonSection) {
     return card;
   }
 
+  function inputDifferences(comparison) {
+    const section = node("section", undefined, "comparison-differences");
+    section.append(node("h2", "输入差异"));
+    const differences = comparison.input_diffs || [];
+    const changed = differences.filter((item) => item.status !== "unchanged");
+    if (!changed.length) {
+      section.append(node("p", "两次运行的输入内容相同。"));
+      return section;
+    }
+    const labels = { added: "新增", removed: "已移除", changed: "内容已变化", missing: "文件缺失" };
+    for (const item of changed) {
+      const row = node("section", undefined, "comparison-difference");
+      row.append(node("div", undefined, "comparison-difference-heading"));
+      const heading = row.firstChild;
+      heading.append(node("h3", item.path), node("span", labels[item.status] || item.status, "comparison-status"));
+      if (item.diff) {
+        row.append(node("pre", item.diff, "comparison-diff"));
+      } else {
+        const detail = item.kind === "binary"
+          ? "二进制输入内容不同，无法显示文本差异。"
+          : "此输入已新增、移除或缺失。";
+        row.append(node("p", detail));
+      }
+      section.append(row);
+    }
+    return section;
+  }
+
+  function outputDifferences(comparison) {
+    const section = node("section", undefined, "comparison-differences");
+    section.append(node("h2", "输出差异"));
+    if (comparison.summary_status === "unchanged") {
+      section.append(node("p", "两次运行的文本输出相同。"));
+    } else if (comparison.summary_diff) {
+      section.append(node("pre", comparison.summary_diff, "comparison-diff"));
+    } else {
+      section.append(node("p", "两次运行的文本输出不同。"));
+    }
+    return section;
+  }
+
   function compareSummary(comparison) {
     const left = comparison.left;
     const right = comparison.right;
-    const sameInputs = JSON.stringify(left.inputs || []) === JSON.stringify(right.inputs || []);
+    const sameInputs = (comparison.input_diffs || []).every((item) => item.status === "unchanged");
     const sameStatus = left.status === right.status;
     const leftElapsed = runElapsed(left);
     const rightElapsed = runElapsed(right);
     const sameElapsed = leftElapsed === rightElapsed || (leftElapsed == null && rightElapsed == null);
-    const sameOutput = (left.summary || "") === (right.summary || "");
+    const sameOutput = comparison.summary_status
+      ? comparison.summary_status === "unchanged"
+      : (left.summary || "") === (right.summary || "");
     const grid = node("div", undefined, "comparison-delta-grid");
     const items = [
       ["输入", sameInputs ? "输入内容相同" : "输入内容不同", !sameInputs],
@@ -248,7 +291,12 @@ if (comparisonSection) {
     exportLink.href = `/api/result-comparisons/${encodeURIComponent(comparison.id)}/export`;
     exportLink.setAttribute("download", "");
     heading.append(exportLink);
-    comparisonView.append(heading, compareSummary(comparison));
+    comparisonView.append(
+      heading,
+      compareSummary(comparison),
+      inputDifferences(comparison),
+      outputDifferences(comparison),
+    );
 
     const runsRow = node("div", undefined, "comparison-run-pair");
     runsRow.append(runCard(comparison.left, comparison), runCard(comparison.right, comparison));

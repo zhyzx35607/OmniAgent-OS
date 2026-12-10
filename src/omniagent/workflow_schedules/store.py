@@ -282,7 +282,9 @@ class WorkflowScheduleStore:
                 "UPDATE workflow_schedules SET enabled=1, updated_at=? WHERE id=?",
                 (_utc_text(datetime.now(UTC)), schedule_id),
             )
-        self.recover_missed(schedule_id=schedule_id)
+        # Resuming a schedule may skip occurrences that elapsed while paused, but it
+        # must not mark an execution already running in this process as interrupted.
+        self.recover_missed(schedule_id=schedule_id, recover_running=False)
         return self.get(schedule_id)
 
     def delete(self, schedule_id: str) -> None:
@@ -292,30 +294,37 @@ class WorkflowScheduleStore:
                 raise KeyError(schedule_id)
             db.execute("DELETE FROM workflow_schedule_runs WHERE schedule_id=?", (schedule_id,))
 
-    def recover_missed(self, now: datetime | None = None, schedule_id: str | None = None) -> int:
+    def recover_missed(
+        self,
+        now: datetime | None = None,
+        schedule_id: str | None = None,
+        *,
+        recover_running: bool = True,
+    ) -> int:
         """Skip overdue occurrences after restart and mark unfinished launches as missed."""
         current = _as_utc(now or datetime.now(UTC))
         current_text = _utc_text(current)
         missed = 0
         with closing(sqlite3.connect(self.path)) as db, db:
             db.row_factory = sqlite3.Row
-            running_query = "SELECT * FROM workflow_schedule_runs WHERE status='running'"
-            running_args: tuple[Any, ...] = ()
-            if schedule_id is not None:
-                running_query += " AND schedule_id=?"
-                running_args = (schedule_id,)
-            for run in db.execute(running_query, running_args).fetchall():
-                db.execute(
-                    """UPDATE workflow_schedule_runs SET status='missed', finished_at=?, error=?
-                       WHERE id=?""",
-                    (current_text, "服务重启时运行尚未完成，已跳过", run["id"]),
-                )
-                db.execute(
-                    """UPDATE workflow_schedules SET missed_count=missed_count+1,
-                       last_missed_at=?, last_run_status='missed', updated_at=? WHERE id=?""",
-                    (run["planned_at"], current_text, run["schedule_id"]),
-                )
-                missed += 1
+            if recover_running:
+                running_query = "SELECT * FROM workflow_schedule_runs WHERE status='running'"
+                running_args: tuple[Any, ...] = ()
+                if schedule_id is not None:
+                    running_query += " AND schedule_id=?"
+                    running_args = (schedule_id,)
+                for run in db.execute(running_query, running_args).fetchall():
+                    db.execute(
+                        """UPDATE workflow_schedule_runs SET status='missed', finished_at=?, error=?
+                           WHERE id=?""",
+                        (current_text, "服务重启时运行尚未完成，已跳过", run["id"]),
+                    )
+                    db.execute(
+                        """UPDATE workflow_schedules SET missed_count=missed_count+1,
+                           last_missed_at=?, last_run_status='missed', updated_at=? WHERE id=?""",
+                        (run["planned_at"], current_text, run["schedule_id"]),
+                    )
+                    missed += 1
 
             query = (
                 "SELECT * FROM workflow_schedules "
