@@ -389,8 +389,9 @@ function editSchedule(schedule) {
   workflowSelect.disabled = true;
   renderFields(schedule.values || {});
   frequencySelect.value = schedule.frequency;
+  updateFrequencyHint();
   timezoneInput.value = schedule.timezone;
-  atInput.value = localDateTime(schedule.next_run_at || schedule.start_at, schedule.timezone);
+  atInput.value = localDateTime(schedule.next_run_at, schedule.timezone);
   atLabel.textContent = "下次运行时间";
   providerSelect.value = schedule.provider || "";
   formTitle.textContent = "修改定时任务";

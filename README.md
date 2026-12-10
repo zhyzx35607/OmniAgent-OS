@@ -305,6 +305,12 @@ omniagent workflow-schedules delete SCHEDULE_ID --data-dir .folder_tasks
 
 将 `SCHEDULE_ID` 替换为 `create` 或 `list` 输出的计划编号。`--input 名称=内容` 可保存文本输入，`--file 名称=路径` 可从 UTF-8 文件读取附件输入。
 
+也可运行精简实跑冒烟脚本：它会启动真实工作区服务，创建立即到期的本地工作流计划，核对运行记录和成果，再暂停计划并确认它不会再次触发。
+
+```sh
+python scripts/smoke_workflow_schedules.py
+```
+
 ## Python 示例
 
 ```python

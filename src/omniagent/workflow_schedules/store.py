@@ -321,8 +321,13 @@ class WorkflowScheduleStore:
                     )
                     db.execute(
                         """UPDATE workflow_schedules SET missed_count=missed_count+1,
-                           last_missed_at=?, last_run_status='missed', updated_at=? WHERE id=?""",
+                           last_missed_at=?, updated_at=? WHERE id=?""",
                         (run["planned_at"], current_text, run["schedule_id"]),
+                    )
+                    db.execute(
+                        """UPDATE workflow_schedules SET last_run_status='missed'
+                           WHERE id=? AND last_run_id=?""",
+                        (run["schedule_id"], run["run_id"]),
                     )
                     missed += 1
 

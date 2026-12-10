@@ -174,6 +174,24 @@ def test_older_run_completion_does_not_replace_newer_last_run(tmp_path):
     assert store.get(schedule["id"])["last_run_status"] == "completed"
 
 
+def test_recovery_of_older_running_run_preserves_newer_last_run(tmp_path):
+    store = WorkflowScheduleStore(tmp_path / "workflow-schedules.sqlite")
+    schedule = store.create("daily-summary", {}, "once", "UTC", _local_start())
+    scheduled_run = store.claim_due(
+        datetime.fromisoformat(schedule["next_run_at"].replace("Z", "+00:00"))
+    )[0]
+    newer_run = store.begin_run(schedule["id"])
+    store.record_execution(schedule["id"], newer_run["run_id"], "completed")
+
+    store.recover_missed()
+
+    current = store.get(schedule["id"])
+    assert current["last_run_id"] == newer_run["run_id"]
+    assert current["last_run_status"] == "completed"
+    history = {item["run_id"]: item for item in current["history"]}
+    assert history[scheduled_run["run_id"]]["status"] == "missed"
+
+
 def test_runner_executes_saved_recipe_and_publishes_downloadable_run(tmp_path):
     data_dir = tmp_path / "workspace"
     recipes = TaskRecipeStore(data_dir / "task-recipes")
