@@ -7,6 +7,7 @@ import json
 import os
 import re
 import tempfile
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -75,33 +76,44 @@ def _run_graph(
     prior = cached or {}
     selected = execute_steps or {task.task_id for task in graph.tasks}
     engine_holder: dict[str, ExecutionEngine] = {}
+    duration_ns = {task.task_id: 0 for task in graph.tasks}
 
     def run_task(task: TaskSpec) -> Any:
         if task.task_id not in selected:
             return prior[task.task_id]
-        dependencies = {
-            dependency: engine_holder["engine"].outcomes[dependency].result
-            for dependency in task.depends_on
-        }
-        payload = dict(task.payload)
-        operation = payload["operation"]
-        if operation == "copy":
-            return payload["input"]
-        if operation == "prefix":
-            value = payload.get("input")
-            if value is None and "input" not in payload:
-                value = _dependency_text(dependencies)
-            return payload.get("prefix", "") + _display_value(value)
-        if operation == "append":
-            value = payload.get("input")
-            if value is None and "input" not in payload:
-                value = _dependency_text(dependencies)
-            return _display_value(value) + payload.get("suffix", "")
-        raise ValueError(f"task {task.task_id}: unsupported operation {operation!r}")
+        started_ns = time.monotonic_ns()
+        try:
+            dependencies = {
+                dependency: engine_holder["engine"].outcomes[dependency].result
+                for dependency in task.depends_on
+            }
+            payload = dict(task.payload)
+            operation = payload["operation"]
+            if operation == "copy":
+                return payload["input"]
+            if operation == "prefix":
+                value = payload.get("input")
+                if value is None and "input" not in payload:
+                    value = _dependency_text(dependencies)
+                return payload.get("prefix", "") + _display_value(value)
+            if operation == "append":
+                value = payload.get("input")
+                if value is None and "input" not in payload:
+                    value = _dependency_text(dependencies)
+                return _display_value(value) + payload.get("suffix", "")
+            raise ValueError(f"task {task.task_id}: unsupported operation {operation!r}")
+        finally:
+            duration_ns[task.task_id] += time.monotonic_ns() - started_ns
 
     engine = ExecutionEngine(graph, run_task, max_concurrency=concurrency)
     engine_holder["engine"] = engine
-    return asyncio.run(engine.run())
+    outcomes = asyncio.run(engine.run())
+    outcomes["duration_ms_by_task"] = {
+        task_id: elapsed_ns / 1_000_000
+        for task_id, elapsed_ns in duration_ns.items()
+        if task_id in selected
+    }
+    return outcomes
 
 
 def _dependency_text(dependencies: dict[str, Any]) -> str:
@@ -241,6 +253,7 @@ def _save_step_artifacts(
             )
         saved[step_id] = {
             "status": outcome["state"],
+            "duration_ms": outcomes.get("duration_ms_by_task", {}).get(step_id),
             "input_ref": input_ref,
             "output_ref": output_ref,
         }
@@ -249,7 +262,11 @@ def _save_step_artifacts(
 
 def _record_outcomes(outcomes: dict[str, Any]) -> dict[str, Any]:
     return {
-        **{key: value for key, value in outcomes.items() if key != "outcomes"},
+        **{
+            key: value
+            for key, value in outcomes.items()
+            if key not in {"outcomes", "duration_ms_by_task"}
+        },
         "outcomes": [
             {key: value for key, value in row.items() if key != "result"}
             for row in outcomes["outcomes"]
