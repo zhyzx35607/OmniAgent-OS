@@ -7,6 +7,7 @@ import io
 import mimetypes
 import re
 import zipfile
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
@@ -47,6 +48,7 @@ class ArtifactViewer:
             blob = _file_within(artifact_dir, artifact_dir / f"{artifact_id}.blob")
             if blob is None:
                 continue
+            stat = blob.stat()
             media_type = item.get("media_type")
             if not isinstance(media_type, str) or not media_type:
                 media_type = mimetypes.guess_type(path)[0] or "application/octet-stream"
@@ -54,9 +56,10 @@ class ArtifactViewer:
                 _artifact_row(
                     artifact_id,
                     path,
-                    blob.stat().st_size,
+                    stat.st_size,
                     media_type,
                     source_step=item.get("source_step") or "未记录",
+                    generated_at=_iso_utc_timestamp(item.get("created_at"), stat.st_mtime),
                 )
             )
 
@@ -84,6 +87,7 @@ class ArtifactViewer:
                     result.stat().st_size,
                     "text/markdown",
                     source_step=document.get("source_step") or "未记录",
+                    generated_at=_iso_utc_timestamp(None, result.stat().st_mtime),
                 )
             )
 
@@ -184,6 +188,7 @@ class ArtifactViewer:
                 blob.stat().st_size,
                 reference.media_type,
                 source_step=source_step,
+                generated_at=_iso_utc_timestamp(completion.timestamp, blob.stat().st_mtime),
             )
             artifacts.append((row, reference_data))
         return artifacts
@@ -199,13 +204,19 @@ class ArtifactViewer:
 
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            archive.writestr("README_成果说明.md", _packet_readme(state, artifacts))
-            used_paths = set()
+            used_paths = {artifact["path"] for artifact in artifacts}
+            readme_path = "README_成果说明.md"
+            suffix = 2
+            while readme_path in used_paths:
+                readme_path = f"README_成果说明_{suffix}.md"
+                suffix += 1
+            archive.writestr(readme_path, _packet_readme(state, artifacts))
+            artifact_paths = set()
             for artifact in artifacts:
                 path = artifact["path"]
-                if path in used_paths:
+                if path in artifact_paths:
                     raise ValueError(f"成果路径重复，无法安全打包：{path}")
-                used_paths.add(path)
+                artifact_paths.add(path)
                 content, _, _ = self.read_artifact(run_id, artifact["artifact_id"])
                 archive.writestr(path, content)
 
@@ -243,6 +254,24 @@ def _file_within(directory: Path, path: Path) -> Path | None:
     return resolved if resolved.is_file() and resolved.is_relative_to(root) else None
 
 
+def _iso_utc_timestamp(value: object, fallback: float) -> str:
+    try:
+        if isinstance(value, bool):
+            raise ValueError("boolean is not a timestamp")
+        if isinstance(value, (int, float)):
+            timestamp = datetime.fromtimestamp(value, tz=UTC)
+        elif isinstance(value, str):
+            timestamp = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+            if timestamp.tzinfo is None:
+                timestamp = timestamp.replace(tzinfo=UTC)
+            timestamp = timestamp.astimezone(UTC)
+        else:
+            raise ValueError("unsupported timestamp")
+    except (OSError, OverflowError, TypeError, ValueError):
+        timestamp = datetime.fromtimestamp(fallback, tz=UTC)
+    return timestamp.isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
 def _artifact_row(
     artifact_id: str,
     path: str,
@@ -250,6 +279,7 @@ def _artifact_row(
     media_type: str,
     *,
     source_step: str,
+    generated_at: str,
 ) -> dict[str, Any]:
     suffix = PurePosixPath(path).suffix.lower()
     base_media_type = media_type.split(";", 1)[0].strip().lower()
@@ -271,6 +301,7 @@ def _artifact_row(
         "size": size,
         "media_type": media_type,
         "source_step": source_step,
+        "generated_at": generated_at,
     }
 
 

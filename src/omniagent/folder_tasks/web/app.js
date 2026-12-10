@@ -28,6 +28,11 @@ const resumeRunButton = document.querySelector("#resume-run");
 const cancelRunButton = document.querySelector("#cancel-run");
 const runControlMessage = document.querySelector("#run-control-message");
 const runControlLog = document.querySelector("#run-control-log");
+const runArtifactsLink = document.createElement("a");
+runArtifactsLink.className = "text-button primary";
+runArtifactsLink.textContent = "查看运行成果";
+runArtifactsLink.hidden = true;
+document.querySelector(".run-overview-actions").append(runArtifactsLink);
 const executionBadge = document.querySelector("#execution-badge");
 const runProgress = document.querySelector("#run-progress");
 const progressLabel = document.querySelector("#progress-label");
@@ -134,6 +139,7 @@ const state = {
   recipeScheduleBusy: false,
   pendingRecipeApproval: null,
   latestRecipeRun: null,
+  focusedArtifactStep: null,
 };
 
 const successStatuses = new Set(["success", "succeeded", "complete", "completed"]);
@@ -379,6 +385,9 @@ function renderRun() {
   const working = documents.filter((document) => activeStatuses.has(document.status)).length;
 
   runSection.hidden = false;
+  runArtifactsLink.hidden = state.run.artifacts.length === 0;
+  runArtifactsLink.href = `/run-artifacts?run_id=${encodeURIComponent(state.run.run_id)}`;
+  runArtifactsLink.textContent = `查看运行成果（${state.run.artifacts.length}）`;
   const compareCurrent = document.querySelector("#compare-current");
   if (compareCurrent) {
     compareCurrent.hidden = active || failures > 0 || cancelled;
@@ -432,6 +441,7 @@ function renderRun() {
   resultsLayout.hidden = fileRun;
   artifactGallery.hidden = false;
   renderArtifacts();
+  focusArtifactStepFromHash();
   if (fileRun) {
     renderFileRun();
   } else {
@@ -636,6 +646,7 @@ function renderArtifacts() {
     const nameText = String(artifact.path ?? artifact.name ?? "未命名产物");
     const card = document.createElement("article");
     card.className = "file-run-item artifact-item";
+    card.dataset.sourceStep = String(artifact.source_step || "未记录");
     const heading = document.createElement("div");
     heading.className = "artifact-item-heading";
     const name = document.createElement("strong");
@@ -677,6 +688,19 @@ function renderArtifacts() {
   }
   deliveryForm.hidden = artifacts.length === 0;
   updateDeliveryControls();
+}
+
+function focusArtifactStepFromHash() {
+  const sourceStep = new URLSearchParams(window.location.hash.slice(1)).get("step");
+  if (!sourceStep || !state.run) return;
+  const focusKey = `${state.run.run_id}:${sourceStep}`;
+  if (state.focusedArtifactStep === focusKey) return;
+  const card = [...artifactList.children].find((item) => item.dataset.sourceStep === sourceStep);
+  if (!card) return;
+  state.focusedArtifactStep = focusKey;
+  card.tabIndex = -1;
+  card.scrollIntoView({ behavior: "smooth", block: "center" });
+  card.focus({ preventScroll: true });
 }
 
 function updateDeliveryControls() {
@@ -2479,7 +2503,7 @@ async function openRun(runId, documentId = null) {
     state.artifactPreviewCache.clear();
     const query = new URLSearchParams({ run_id: updated.run_id });
     if (state.selectedDocumentId) query.set("document_id", state.selectedDocumentId);
-    history.replaceState(null, "", `?${query.toString()}`);
+    history.replaceState(null, "", `?${query.toString()}${window.location.hash}`);
     setMessage("");
     renderRun();
     schedulePoll(350);

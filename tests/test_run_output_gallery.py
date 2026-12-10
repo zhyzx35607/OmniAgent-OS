@@ -1,6 +1,7 @@
 import base64
 import io
 import json
+import os
 import threading
 import zipfile
 from http.server import ThreadingHTTPServer
@@ -155,14 +156,63 @@ def test_persisted_plain_text_artifact_retains_type_source_and_content(tmp_path)
         [GeneratedFile("说明.txt", "Text/Plain; charset=utf-8", content)],
         source_step="生成说明",
     )
+    manager._runs[run_id]["artifacts"][0]["created_at"] = "2025-01-02T03:04:05+08:00"
+    manager._save(manager._runs[run_id])
 
     viewer = ArtifactViewer(FolderTaskManager(tmp_path))
     artifact, = viewer.list_artifacts(run_id)
     assert artifact["kind"] == "text"
     assert artifact["source_step"] == "生成说明"
+    assert artifact["generated_at"] == "2025-01-01T19:04:05Z"
     assert viewer.read_artifact(run_id, artifact["artifact_id"]) == (
         content, "说明.txt", "Text/Plain; charset=utf-8"
     )
+
+
+def test_artifact_generation_time_falls_back_to_blob_modification_time(tmp_path):
+    manager = FolderTaskManager(tmp_path)
+    run_id = "c" * 16
+    (tmp_path / "runs" / run_id / "artifacts").mkdir(parents=True)
+    manager._runs[run_id] = {
+        "run_id": run_id,
+        "status": "completed",
+        "documents": [],
+        "artifacts": [],
+    }
+    manager._store_file_artifacts(
+        run_id,
+        [GeneratedFile("说明.txt", "text/plain", "文件内容".encode())],
+        source_step="生成说明",
+    )
+    manager._runs[run_id]["artifacts"][0].pop("created_at")
+    blob = next((tmp_path / "runs" / run_id / "artifacts").glob("*.blob"))
+    os.utime(blob, (1_700_000_000, 1_700_000_000))
+
+    artifact, = ArtifactViewer(manager).list_artifacts(run_id)
+    assert artifact["generated_at"] == "2023-11-14T22:13:20Z"
+
+
+def test_export_run_uses_unique_readme_name_when_artifact_has_reserved_name(tmp_path):
+    manager = FolderTaskManager(tmp_path)
+    run_id = "d" * 16
+    (tmp_path / "runs" / run_id / "artifacts").mkdir(parents=True)
+    manager._runs[run_id] = {
+        "run_id": run_id,
+        "status": "completed",
+        "documents": [],
+        "artifacts": [],
+    }
+    manager._store_file_artifacts(
+        run_id,
+        [GeneratedFile("README_成果说明.md", "text/markdown", "真实成果".encode())],
+        source_step="生成说明",
+    )
+
+    packet = ArtifactViewer(manager).export_run(run_id)
+
+    with zipfile.ZipFile(io.BytesIO(packet)) as archive:
+        assert archive.namelist() == ["README_成果说明_2.md", "README_成果说明.md"]
+        assert archive.read("README_成果说明.md") == "真实成果".encode()
 
 
 def test_active_artifacts_preview_as_plain_text_and_download_original_files(tmp_path):

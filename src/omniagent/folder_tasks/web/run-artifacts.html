@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>运行成果 · OmniAgent</title>
+    <link rel="stylesheet" href="/folder-tasks/assets/styles.css" />
+    <link rel="stylesheet" href="/run-artifacts/assets/run-artifacts.css" />
+    <script src="/run-artifacts/assets/run-artifacts.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="OmniAgent 首页"><span class="brand-mark" aria-hidden="true">O</span><span>OmniAgent</span></a>
+      <nav aria-label="主导航">
+        <a class="nav-link" href="/">首页</a>
+        <a class="nav-link" href="/run-replay">运行记录</a>
+        <a class="nav-link" href="/run-workflows">工作流</a>
+        <a class="nav-link" href="/folder-tasks">文件任务</a>
+      </nav>
+      <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> 本地工作区</span>
+    </header>
+
+    <main class="page-shell artifacts-shell">
+      <div class="page-heading">
+        <div>
+          <p class="eyebrow">工作流运行</p>
+          <h1 id="artifact-run-title">运行成果</h1>
+          <p id="artifact-run-subtitle" class="heading-copy"></p>
+        </div>
+        <div class="artifacts-heading-actions">
+          <a id="artifact-download-all" class="primary-button" href="#" hidden>下载本次运行全部成果</a>
+          <a id="artifact-run-back" class="text-button" href="/run-replay">返回运行详情</a>
+        </div>
+      </div>
+
+      <p id="artifact-message" class="message" role="status" aria-live="polite" hidden></p>
+
+      <section class="card artifacts-panel" aria-label="运行成果文件">
+        <div class="artifacts-toolbar">
+          <label for="artifact-step-filter">按步骤筛选
+            <select id="artifact-step-filter" class="artifact-filter" disabled>
+              <option value="">全部步骤</option>
+            </select>
+          </label>
+          <label for="artifact-type-filter">按文件类型筛选
+            <select id="artifact-type-filter" class="artifact-filter" disabled>
+              <option value="">全部类型</option>
+            </select>
+          </label>
+          <span id="artifact-count" class="artifact-count" aria-live="polite"></span>
+        </div>
+        <div id="artifacts-list" class="artifacts-list" aria-live="polite"></div>
+        <p id="artifacts-empty" class="artifacts-empty" hidden>本次运行没有可展示的文件成果。</p>
+      </section>
+    </main>
+
+    <footer class="page-footer"><span>OMNIAGENT</span><span>运行成果</span></footer>
+  </body>
+</html>

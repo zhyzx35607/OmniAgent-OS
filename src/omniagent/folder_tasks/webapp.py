@@ -420,6 +420,14 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             file_path = FOLDER_INBOX_WEB_ROOT / name
         elif path in {"/folder-tasks", "/folder-tasks/"}:
             file_path = WEB_ROOT / "index.html"
+        elif path in {"/run-artifacts", "/run-artifacts/"}:
+            file_path = WEB_ROOT / "run-artifacts.html"
+        elif path.startswith("/run-artifacts/assets/"):
+            name = path.removeprefix("/run-artifacts/assets/")
+            if name not in {"run-artifacts.js", "run-artifacts.css"}:
+                self._error("未找到请求的界面资源。", 404)
+                return
+            file_path = WEB_ROOT / name
         elif path in {"/batch-jobs", "/batch-jobs/"}:
             file_path = WEB_ROOT / "batch.html"
         elif path == "/batch-jobs/assets/batch.js":

@@ -658,6 +658,7 @@ class FolderTaskManager:
                 "size": len(item.content),
                 "status": "completed",
                 "source_step": source_step,
+                "created_at": time.time(),
             })
         with self._lock:
             state = self._runs[run_id]

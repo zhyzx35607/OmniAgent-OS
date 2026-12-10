@@ -1,4 +1,4 @@
-"""运行真实本地 CSV 工作流，验证运行详情中的成果预览与下载。"""
+"""通过正式 CLI 和浏览器验证真实工作流的运行成果页面。"""
 
 from __future__ import annotations
 
@@ -6,21 +6,21 @@ import base64
 import csv
 import io
 import json
+import os
+import re
+import signal
+import socket
+import subprocess
 import sys
 import tempfile
-import threading
 import time
-from http.server import ThreadingHTTPServer
+import urllib.error
+import zipfile
 from pathlib import Path
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "examples" / "delivery_bundles" / "image"
-sys.path.insert(0, str(ROOT / "src"))
-
-from omniagent.file_tasks.local_csv import GeneratedFile  # noqa: E402
-from omniagent.folder_tasks.manager import FolderTaskManager  # noqa: E402
-from omniagent.folder_tasks.webapp import FolderTaskHandler  # noqa: E402
 
 
 def request(url: str, payload: dict | None = None) -> tuple[bytes, dict[str, str]]:
@@ -31,93 +31,137 @@ def request(url: str, payload: dict | None = None) -> tuple[bytes, dict[str, str
 
 
 def display_kind(artifact: dict) -> str:
-    if artifact["kind"] in {"markdown", "image", "csv"}:
-        return artifact["kind"]
+    kind = artifact["kind"]
+    if kind in {"markdown", "image", "csv"}:
+        return kind
     media_type = artifact["media_type"].split(";", 1)[0].lower()
-    path = artifact["path"].lower()
-    text_extensions = (
-        ".txt", ".text", ".json", ".xml", ".yaml", ".yml", ".log", ".py", ".js", ".css"
-    )
-    if artifact["kind"] == "text" or media_type.startswith("text/"):
-        return "text"
-    if path.endswith(text_extensions):
+    if kind == "text" or media_type.startswith("text/"):
         return "text"
     return "other"
 
 
-def verify_gallery_in_browser(base: str, run_id: str, artifacts: dict, directory: Path) -> None:
+def available_port() -> int:
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        return listener.getsockname()[1]
+
+
+def start_cli(data_dir: Path, port: int) -> subprocess.Popen[bytes]:
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = str(ROOT / "src")
+    return subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "omniagent",
+            "folder-tasks",
+            "web",
+            "--data-dir",
+            str(data_dir),
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+        ],
+        cwd=ROOT,
+        env=environment,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def wait_for_server(process: subprocess.Popen[bytes], base: str) -> None:
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if process.poll() is not None:
+            raise AssertionError(f"正式 CLI 服务提前退出，退出码：{process.returncode}")
+        try:
+            request(f"{base}/folder-tasks")
+            return
+        except (OSError, urllib.error.URLError):
+            time.sleep(0.1)
+    raise AssertionError("正式 CLI 服务未能在 30 秒内启动。")
+
+
+def verify_gallery_in_browser(
+    base: str, run_id: str, artifacts: dict[str, dict], directory: Path
+) -> None:
     try:
         from playwright.sync_api import expect, sync_playwright
     except ImportError as error:
         raise SystemExit(
-            "界面验证需要 Playwright 和 Chromium，请安装 `.[browser]` 并运行 "
-            "`python -m playwright install chromium`。"
+            "界面验证需要 Playwright 和 Chromium，请在临时虚拟环境安装 `.[browser]`，"
+            "并设置 PLAYWRIGHT_BROWSERS_PATH=.tmp/playwright-browsers 后安装 Chromium。"
         ) from error
 
     expected_names = set(artifacts)
-    expected_counts = {
-        kind: sum(display_kind(item) == kind for item in artifacts.values())
+    expected_by_kind = {
+        kind: {path for path, item in artifacts.items() if display_kind(item) == kind}
         for kind in ("markdown", "image", "csv", "text", "other")
     }
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch()
         try:
             page = browser.new_page(accept_downloads=True)
-            page_errors = []
+            page_errors: list[str] = []
             page.on("pageerror", lambda error: page_errors.append(str(error)))
+
             page.goto(f"{base}/folder-tasks?run_id={run_id}")
-            expect(page.locator("#artifact-count")).to_have_text(str(len(artifacts)))
-            filter_control = page.locator("#artifact-filter")
+            detail_link = page.get_by_role("link", name=re.compile("查看运行成果"))
+            expect(detail_link).to_be_visible()
+            expect(detail_link).to_have_attribute(
+                "href", f"/run-artifacts?run_id={run_id}"
+            )
+            detail_link.click()
+            expect(page).to_have_url(re.compile(r"/run-artifacts\?run_id=" + re.escape(run_id)))
+            expect(page.locator("#artifact-run-subtitle")).to_contain_text(run_id)
+            cards = page.locator(".artifact-card")
+            expect(cards).to_have_count(len(artifacts))
 
-            for kind, expected_count in expected_counts.items():
-                filter_control.select_option(kind)
-                cards = page.locator(".artifact-item")
-                expect(cards).to_have_count(expected_count)
-                assert set(page.locator(".artifact-item-heading strong").all_text_contents()) == {
-                    path for path, item in artifacts.items() if display_kind(item) == kind
-                }
+            step_filter = page.locator("#artifact-step-filter")
+            type_filter = page.locator("#artifact-type-filter")
+            source_steps = {item["source_step"] for item in artifacts.values()}
+            assert len(source_steps) == 1, source_steps
+            source_step = next(iter(source_steps))
+            step_filter.select_option(label=source_step)
+            expect(cards).to_have_count(len(artifacts))
 
-            filter_control.select_option("other")
-            other_count = expected_counts["other"]
-            expect(page.locator(".artifact-item")).to_have_count(other_count)
-            if other_count == 0:
-                expect(page.locator("#artifact-empty")).to_be_visible()
-            filter_control.select_option("all")
-            visible_names = set(page.locator(".artifact-item-heading strong").all_text_contents())
-            assert visible_names == expected_names
+            for kind, paths in expected_by_kind.items():
+                if not paths:
+                    continue
+                type_filter.select_option(kind)
+                expect(cards).to_have_count(len(paths))
+                visible_names = set(page.locator(".artifact-filename").all_text_contents())
+                assert visible_names == paths, (kind, visible_names, paths)
+            type_filter.select_option("")
+            step_filter.select_option("")
 
             for path, artifact in artifacts.items():
-                card = page.locator(".artifact-item").filter(has_text=path)
+                card = page.locator(".artifact-card").filter(has_text=path)
                 expect(card).to_have_count(1)
-                if display_kind(artifact) in {"markdown", "text"}:
-                    preview = card.locator(".preview-content")
-                    expect(preview).to_be_visible()
+                expect(card.locator(".artifact-metadata")).to_contain_text(source_step)
+                expect(card.locator(".artifact-metadata")).to_contain_text("文件大小")
+                expect(card.locator(".artifact-metadata")).to_contain_text("生成时间")
+
+                card.locator(".artifact-preview-toggle").click()
+                preview = card.locator(".artifact-preview")
+                expect(preview).to_be_visible()
+                if display_kind(artifact) in {"markdown", "csv", "text"}:
+                    preview_text = card.locator(".artifact-preview-text")
                     expected_text = request(base + artifact["preview_url"])[0].decode("utf-8")
-                    assert preview.text_content() == expected_text, path
-                elif artifact["kind"] == "image":
-                    image = card.locator(".artifact-preview img")
+                    expect(preview_text).to_have_text(expected_text)
+                elif display_kind(artifact) == "image":
+                    image = card.locator(".artifact-preview-image")
                     expect(image).to_be_visible()
                     page.wait_for_function(
-                        """name => [...document.querySelectorAll('.artifact-preview img')]
-                            .some(image => image.alt === name && image.complete
-                                && image.naturalWidth > 0)""",
-                        arg=path,
+                        "image => image.complete && image.naturalWidth > 0",
+                        arg=image.element_handle(),
                     )
-                elif artifact["kind"] == "csv":
-                    table = card.locator("table.artifact-csv-table")
-                    expect(table).to_be_visible()
-                    content = request(base + artifact["preview_url"])[0].decode("utf-8")
-                    rows = list(csv.reader(io.StringIO(content)))
-                    expected_rows = [row[:12] for row in rows[:31]]
-                    actual_rows = table.locator("tr").evaluate_all(
-                        "rows => rows.map(row => [...row.cells].map(cell => cell.textContent))"
-                    )
-                    assert actual_rows == expected_rows, path
                 else:
-                    raise AssertionError(f"未预期的产物类型：{artifact['kind']}（{path}）")
+                    raise AssertionError(f"工作流产生了未支持预览的文件类型：{path}")
 
                 with page.expect_download() as download_info:
-                    card.get_by_role("link", name="下载文件").click()
+                    card.locator(".artifact-download-link").click()
                 download = download_info.value
                 assert download.suggested_filename == Path(path).name
                 downloaded = directory / f"browser-{Path(path).name}"
@@ -125,96 +169,103 @@ def verify_gallery_in_browser(base: str, run_id: str, artifacts: dict, directory
                 expected = request(base + artifact["download_url"])[0]
                 assert downloaded.read_bytes() == expected, path
 
+            with page.expect_download() as download_info:
+                page.locator("#artifact-download-all").click()
+            packet_download = download_info.value
+            assert packet_download.suggested_filename.endswith(".zip")
+            packet_path = directory / "browser-run-artifacts.zip"
+            packet_download.save_as(packet_path)
+            with zipfile.ZipFile(packet_path) as archive:
+                assert set(archive.namelist()) == {"README_成果说明.md", *expected_names}
+                for path, artifact in artifacts.items():
+                    assert archive.read(path) == request(base + artifact["download_url"])[0]
+
+            source_link = page.locator(".artifact-source-link").first
+            source_link.click()
+            expect(page).to_have_url(re.compile(r"/folder-tasks\?run_id=.*#step="))
+            assert page.evaluate(
+                "new URLSearchParams(location.hash.slice(1)).get('step')"
+            ) == source_step
+            target_card = page.locator(".artifact-item").filter(has_text=source_step).first
+            expect(target_card).to_be_visible()
+            assert target_card.get_attribute("data-source-step") == source_step
             assert not page_errors, f"页面脚本报错：{page_errors}"
         finally:
             browser.close()
 
 
-def main() -> int:
-    with tempfile.TemporaryDirectory(prefix=".run-output-gallery-", dir=ROOT) as directory:
-        manager = FolderTaskManager(Path(directory))
-        handler = type("SmokeHandler", (FolderTaskHandler,), {
-            "manager": manager, "log_message": lambda *_args: None,
-        })
-        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        base = f"http://127.0.0.1:{server.server_port}"
-        try:
-            attachments = [{
+def run_smoke(directory: Path) -> str:
+    port = available_port()
+    base = f"http://127.0.0.1:{port}"
+    process = start_cli(directory / "cli-data", port)
+    try:
+        wait_for_server(process, base)
+        attachments = [
+            {
                 "path": path.name,
                 "media_type": "text/csv",
                 "content_base64": base64.b64encode(path.read_bytes()).decode("ascii"),
-            } for path in sorted(FIXTURES.glob("*.csv"))]
-            created, _ = request(f"{base}/api/runs", {
+            }
+            for path in sorted(FIXTURES.glob("*.csv"))
+        ]
+        created, _ = request(
+            f"{base}/api/runs",
+            {
                 "instruction": "合并 CSV 并生成运行摘要、数值图和合并表格。",
                 "attachments": attachments,
                 "execution": "local",
-            })
-            run_id = json.loads(created)["run_id"]
-            deadline = time.monotonic() + 15
-            while time.monotonic() < deadline:
-                raw, _ = request(f"{base}/api/runs/{run_id}")
-                detail = json.loads(raw)
-                if detail["status"] in {"completed", "failed"}:
-                    break
-                time.sleep(0.05)
-            assert detail["status"] == "completed", detail
-            workflow_artifacts = {item["path"]: item for item in detail["artifacts"]}
-            assert set(workflow_artifacts) == {"summary.md", "chart.svg", "combined.csv"}
-            assert {item["kind"] for item in workflow_artifacts.values()} == {
-                "markdown", "image", "csv"
-            }
-            assert all(
-                item["source_step"] == "CSV 本地汇总"
-                for item in workflow_artifacts.values()
-            )
-
-            generated = [
-                GeneratedFile(
-                    item["path"],
-                    item["media_type"],
-                    manager.artifact_content(run_id, item["artifact_id"])[0],
-                )
-                for item in workflow_artifacts.values()
-            ]
-            text_content = json.dumps(
-                {"run_id": run_id, "verified": True}, ensure_ascii=False, indent=2
-            ).encode("utf-8")
-            generated.append(GeneratedFile("smoke-metrics.json", "application/json", text_content))
-            manager._store_file_artifacts(
-                run_id, generated, source_step="浏览器冒烟附加产物"
-            )
+            },
+        )
+        run_id = json.loads(created)["run_id"]
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
             raw, _ = request(f"{base}/api/runs/{run_id}")
             detail = json.loads(raw)
-            artifacts = {item["path"]: item for item in detail["artifacts"]}
-            assert set(artifacts) == {
-                "summary.md", "chart.svg", "combined.csv", "smoke-metrics.json"
-            }
-            assert artifacts["smoke-metrics.json"]["kind"] == "other"
-            assert artifacts["smoke-metrics.json"]["source_step"] == "浏览器冒烟附加产物"
+            if detail["status"] in {"completed", "failed"}:
+                break
+            time.sleep(0.1)
+        assert detail["status"] == "completed", detail
 
-            for path, row in artifacts.items():
-                preview, preview_headers = request(base + row["preview_url"])
-                downloaded, download_headers = request(base + row["download_url"])
-                saved, _, _ = manager.artifact_content(run_id, row["artifact_id"])
-                assert preview == downloaded == saved, path
-                assert preview_headers["Content-Type"].startswith(row["media_type"]), path
-                assert download_headers["Content-Disposition"].startswith("attachment;"), path
-                if row["kind"] == "image":
-                    assert preview.lstrip().startswith(b"<svg"), path
-                elif row["kind"] == "markdown":
-                    assert b"#" in preview, path
+        artifacts = {item["path"]: item for item in detail["artifacts"]}
+        assert set(artifacts) == {"summary.md", "chart.svg", "combined.csv"}
+        assert {item["kind"] for item in artifacts.values()} == {"markdown", "image", "csv"}
+        assert {item["source_step"] for item in artifacts.values()} == {"CSV 本地汇总"}
+        for path, artifact in artifacts.items():
+            assert artifact["size"] > 0, path
+            assert artifact["generated_at"], path
+            preview, preview_headers = request(base + artifact["preview_url"])
+            downloaded, download_headers = request(base + artifact["download_url"])
+            assert preview == downloaded, path
+            assert preview_headers["Content-Type"].startswith(artifact["media_type"]), path
+            assert download_headers["Content-Disposition"].startswith("attachment;"), path
+            if artifact["kind"] == "image":
+                assert preview.lstrip().startswith(b"<svg"), path
+            elif artifact["kind"] == "markdown":
+                assert b"#" in preview, path
+            elif artifact["kind"] == "csv":
+                rows = list(csv.reader(io.StringIO(preview.decode("utf-8"))))
+                assert len(rows) > 1, path
 
-            verify_gallery_in_browser(base, run_id, artifacts, Path(directory))
+        verify_gallery_in_browser(base, run_id, artifacts, directory)
+        return run_id
+    finally:
+        process.send_signal(signal.SIGINT)
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=5)
 
-            print(
-                f"通过：运行 {run_id} 的 Markdown、SVG、CSV 和 JSON 文本已验证筛选、预览和下载。"
-            )
-        finally:
-            server.shutdown()
-            server.server_close()
-            thread.join(timeout=2)
+
+def main() -> int:
+    smoke_root = ROOT / ".smoke"
+    smoke_root.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="run-artifacts-", dir=smoke_root) as directory:
+        run_id = run_smoke(Path(directory))
+    print(
+        f"通过：真实 CLI 运行 {run_id} 的成果页筛选、预览、单文件和 ZIP 下载，"
+        "以及来源步骤回链均已验证。"
+    )
     return 0
 
 
