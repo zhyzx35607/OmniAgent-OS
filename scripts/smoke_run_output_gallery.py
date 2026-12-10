@@ -53,8 +53,7 @@ def start_cli(data_dir: Path, port: int) -> subprocess.Popen[bytes]:
         [
             sys.executable,
             "-m",
-            "omniagent",
-            "folder-tasks",
+            "omniagent.folder_tasks",
             "web",
             "--data-dir",
             str(data_dir),
@@ -115,7 +114,7 @@ def verify_gallery_in_browser(
             detail_link.click()
             expect(page).to_have_url(re.compile(r"/run-artifacts\?run_id=" + re.escape(run_id)))
             expect(page.locator("#artifact-run-subtitle")).to_contain_text(run_id)
-            cards = page.locator(".artifact-card")
+            cards = page.locator(".artifact-card:visible")
             expect(cards).to_have_count(len(artifacts))
 
             step_filter = page.locator("#artifact-step-filter")
@@ -131,7 +130,9 @@ def verify_gallery_in_browser(
                     continue
                 type_filter.select_option(kind)
                 expect(cards).to_have_count(len(paths))
-                visible_names = set(page.locator(".artifact-filename").all_text_contents())
+                visible_names = set(
+                    page.locator(".artifact-filename:visible").all_text_contents()
+                )
                 assert visible_names == paths, (kind, visible_names, paths)
             type_filter.select_option("")
             step_filter.select_option("")
