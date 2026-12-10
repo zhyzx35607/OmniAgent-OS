@@ -11,6 +11,8 @@ const editorName = document.querySelector("#editor-name");
 const editorDescription = document.querySelector("#editor-description");
 const editorConcurrency = document.querySelector("#editor-concurrency");
 const editorTasks = document.querySelector("#editor-tasks");
+const editorApprovalAdd = document.querySelector("#editor-approval-add");
+const editorApprovalSteps = document.querySelector("#editor-approval-steps");
 const editorInputFields = document.querySelector("#editor-input-fields");
 const editorFieldAdd = document.querySelector("#editor-field-add");
 const editorMessage = document.querySelector("#editor-message");
@@ -81,6 +83,76 @@ function editorTaskList() {
   } catch {
     return [];
   }
+}
+
+function isApprovalTask(task) {
+  return task?.payload?.type === "approval";
+}
+
+function renderApprovalEditor() {
+  editorApprovalSteps.replaceChildren();
+  let tasks;
+  try {
+    tasks = JSON.parse(editorTasks.value);
+  } catch {
+    editorApprovalSteps.append(el("p", "rt-copy", "任务定义 JSON 有效后可配置人工确认步骤。"));
+    return;
+  }
+  if (!Array.isArray(tasks)) return;
+  const approvals = tasks
+    .map((task, index) => ({ task, index }))
+    .filter(({ task }) => isApprovalTask(task));
+  if (!approvals.length) {
+    editorApprovalSteps.append(el("p", "rt-copy", "当前工作流没有人工确认步骤。"));
+    return;
+  }
+  for (const { task, index } of approvals) {
+    const card = el("article", "rt-approval-step-card");
+    const heading = el("div", "rt-field-card-heading");
+    heading.append(el("strong", "", `确认步骤：${taskId(task) || `第 ${index + 1} 步`}`));
+    const remove = el("button", "text-button rt-approval-remove", "移除步骤");
+    remove.type = "button";
+    remove.dataset.taskIndex = String(index);
+    heading.append(remove);
+    card.append(heading);
+    const promptLabel = el("label", "field-label", "确认提示");
+    const prompt = el("textarea", "rt-input");
+    prompt.rows = 3;
+    prompt.required = true;
+    prompt.value = task.payload.prompt || "";
+    prompt.placeholder = "说明需要检查的结果，以及确认后将继续执行什么。";
+    prompt.dataset.taskIndex = String(index);
+    prompt.dataset.approvalPrompt = "true";
+    promptLabel.append(prompt);
+    card.append(promptLabel);
+    editorApprovalSteps.append(card);
+  }
+}
+
+function addApprovalTask() {
+  let tasks;
+  try {
+    tasks = JSON.parse(editorTasks.value);
+  } catch (error) {
+    throw new Error(`任务定义 JSON 无效：${error.message}`);
+  }
+  if (!Array.isArray(tasks)) throw new Error("任务定义必须是 JSON 数组。");
+  const ids = new Set(tasks.map(taskId).filter(Boolean));
+  let suffix = 1;
+  while (ids.has(`approval_${suffix}`)) suffix += 1;
+  tasks.push({
+    id: `approval_${suffix}`,
+    depends_on: [...ids],
+    required_capabilities: [],
+    deadline_seconds: null,
+    max_attempts: 1,
+    payload: {
+      type: "approval",
+      prompt: "请检查上一步结果，确认后继续执行。",
+    },
+  });
+  editorTasks.value = safeJson(tasks);
+  editorTasks.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 function renderWorkflows(items) {
@@ -503,6 +575,7 @@ function showEditor(workflow) {
   editorDescription.value = workflow.description || "";
   editorConcurrency.value = workflow.max_concurrency || 1;
   editorTasks.value = safeJson(workflow.tasks || []);
+  renderApprovalEditor();
   renderInputFieldEditor(fieldList(workflow));
   renderExecuteFields(workflow);
   latestRun.hidden = true;
@@ -531,6 +604,13 @@ function collectEditedWorkflow() {
     throw new Error(`任务定义 JSON 无效：${error.message}`);
   }
   if (!Array.isArray(tasks)) throw new Error("任务定义必须是 JSON 数组。");
+  for (const prompt of editorApprovalSteps.querySelectorAll("[data-approval-prompt]")) {
+    const index = Number(prompt.dataset.taskIndex);
+    const task = tasks[index];
+    const value = prompt.value.trim();
+    if (!value) throw new Error(`确认步骤“${taskId(task) || `第 ${index + 1} 步`}”需要填写确认提示。`);
+    task.payload = { ...(task.payload || {}), prompt: value };
+  }
   const inputFields = [...editorInputFields.querySelectorAll(".rt-input-field-card")].map(readEditorCard);
   const taskIds = new Set(tasks.map(taskId).filter(Boolean));
   const names = new Set();
@@ -592,7 +672,36 @@ editorInputFields.addEventListener("click", (event) => {
   }
 });
 
-editorTasks.addEventListener("input", refreshEditorTaskOptions);
+editorTasks.addEventListener("input", () => {
+  refreshEditorTaskOptions();
+  renderApprovalEditor();
+});
+editorApprovalSteps.addEventListener("input", (event) => {
+  if (!event.target.matches("[data-approval-prompt]")) return;
+  const tasks = editorTaskList();
+  const task = tasks[Number(event.target.dataset.taskIndex)];
+  if (!task) return;
+  task.payload = { ...(task.payload || {}), prompt: event.target.value };
+  editorTasks.value = safeJson(tasks);
+});
+editorApprovalAdd.addEventListener("click", () => {
+  try {
+    addApprovalTask();
+    message(editorMessage, "已添加人工确认步骤，请填写确认提示并设置后续步骤依赖。", "success");
+  } catch (error) {
+    message(editorMessage, error.message, "error");
+  }
+});
+editorApprovalSteps.addEventListener("click", (event) => {
+  const remove = event.target.closest(".rt-approval-remove");
+  if (!remove) return;
+  const tasks = editorTaskList();
+  const index = Number(remove.dataset.taskIndex);
+  if (!Number.isInteger(index) || index < 0 || index >= tasks.length) return;
+  tasks.splice(index, 1);
+  editorTasks.value = safeJson(tasks);
+  editorTasks.dispatchEvent(new Event("input", { bubbles: true }));
+});
 editorFieldAdd.addEventListener("click", () => {
   const index = editorInputFields.children.length;
   const usedNames = new Set([...editorInputFields.querySelectorAll('[data-field="name"]')].map((input) => input.value.trim()));

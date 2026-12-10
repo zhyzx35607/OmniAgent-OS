@@ -8,6 +8,18 @@ const runSubtitle = document.querySelector("#run-subtitle");
 const runStatus = document.querySelector("#run-status");
 const runSteps = document.querySelector("#run-steps");
 const runMessage = document.querySelector("#run-message");
+const approvalPanel = document.querySelector("#approval-panel");
+const approvalStatus = document.querySelector("#approval-status");
+const approvalPrompt = document.querySelector("#approval-prompt");
+const approvalResult = document.querySelector("#approval-result");
+const approvalComments = document.querySelector("#approval-comments");
+const approvalComment = document.querySelector("#approval-comment");
+const approvalMessage = document.querySelector("#approval-message");
+const approvalButtons = [
+  document.querySelector("#approval-record"),
+  document.querySelector("#approval-approve"),
+  document.querySelector("#approval-reject"),
+];
 const savePanel = document.querySelector("#save-panel");
 const saveForm = document.querySelector("#save-form");
 const saveName = document.querySelector("#workflow-name");
@@ -16,8 +28,17 @@ const variableFields = document.querySelector("#variable-fields");
 const saveMessage = document.querySelector("#save-message");
 const saveSubmit = document.querySelector("#save-submit");
 
-const statusNames = { succeeded: "已成功", failed: "失败", running: "运行中", pending: "排队中" };
+const statusNames = {
+  succeeded: "已成功",
+  failed: "失败",
+  running: "运行中",
+  pending: "排队中",
+  awaiting_approval: "等待人工确认",
+  rejected: "已拒绝",
+};
+const approvalStatusNames = { pending: "等待确认", approved: "已确认", rejected: "已拒绝" };
 let currentRun = null;
+let currentRunId = null;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -124,6 +145,65 @@ function renderSteps(run) {
   if (!tasks.length) runSteps.append(el("p", "rt-copy", "该运行没有可显示的工作流步骤。"));
 }
 
+function renderApproval(run) {
+  const approval = run.approval;
+  approvalPanel.hidden = !approval;
+  if (!approval) return;
+
+  const status = approval.status || (run.status === "awaiting_approval" ? "pending" : "");
+  const pending = status === "pending";
+  approvalStatus.textContent = approvalStatusNames[status] || "审批已完成";
+  approvalStatus.dataset.status = status;
+  approvalPrompt.textContent = approval.prompt || "请查看运行结果并填写审核意见。";
+  approvalResult.textContent = formatJson(approval.result);
+  approvalComments.replaceChildren();
+
+  const comments = Array.isArray(approval.comments) ? approval.comments : [];
+  if (!comments.length) {
+    approvalComments.append(el("p", "rt-copy", "暂无意见记录。"));
+  } else {
+    for (const item of comments) {
+      const row = el("article", "rt-approval-comment");
+      const heading = el("div", "rt-approval-comment-heading");
+      const decision = item.decision === "approve"
+        ? "确认意见"
+        : item.decision === "reject" ? "拒绝意见" : "意见";
+      heading.append(el("strong", "", decision));
+      if (item.created_at) heading.append(el("time", "", item.created_at));
+      row.append(heading, el("p", "", item.comment || "未填写意见"));
+      approvalComments.append(row);
+    }
+  }
+
+  for (const button of approvalButtons) button.disabled = !pending;
+  approvalComment.disabled = !pending;
+  document.querySelector("#approval-form").hidden = !pending;
+}
+
+async function submitApproval(decision) {
+  if (!currentRunId || !currentRun?.approval || approvalButtons[0].disabled) return;
+  const comment = approvalComment.value.trim();
+  if (decision === "comment" && !comment) {
+    message(approvalMessage, "请先填写意见。", "error");
+    approvalComment.focus();
+    return;
+  }
+
+  approvalButtons.forEach((button) => { button.disabled = true; });
+  message(approvalMessage, decision === "comment" ? "正在记录意见…" : "正在提交审核结果…");
+  try {
+    await request(`/api/run-replay/${encodeURIComponent(currentRunId)}/approval`, {
+      method: "POST",
+      body: JSON.stringify({ decision, comment }),
+    });
+    approvalComment.value = "";
+    await loadRun(currentRunId);
+  } catch (error) {
+    message(approvalMessage, error.message, "error");
+    approvalButtons.forEach((button) => { button.disabled = false; });
+  }
+}
+
 function makeFieldName(index) {
   return `input_${index + 1}`;
 }
@@ -159,17 +239,20 @@ function renderVariableChoices(run) {
 }
 
 async function loadRun(runId) {
+  currentRunId = runId;
   runsView.hidden = true;
   runView.hidden = false;
   message(runMessage, "正在读取运行详情…");
   try {
-    const data = await request(`/api/run-workflows/runs/${encodeURIComponent(runId)}`);
+    const data = await request(`/api/run-replay/${encodeURIComponent(runId)}`);
     currentRun = data.run || data;
     runTitle.textContent = currentRun.workflow?.name || `运行 ${runId.slice(0, 8)}`;
     runSubtitle.textContent = `运行编号：${currentRun.run_id || runId}`;
     runStatus.textContent = statusName(currentRun.status);
     runStatus.dataset.status = currentRun.status || "";
     renderSteps(currentRun);
+    renderApproval(currentRun);
+    message(approvalMessage, "");
     const success = currentRun.status === "succeeded";
     savePanel.hidden = !success;
     if (success) {
@@ -183,6 +266,13 @@ async function loadRun(runId) {
     savePanel.hidden = true;
   }
 }
+
+document.querySelector("#approval-record").addEventListener("click", () => submitApproval("comment"));
+document.querySelector("#approval-approve").addEventListener("click", () => submitApproval("approve"));
+document.querySelector("#approval-reject").addEventListener("click", () => submitApproval("reject"));
+document.querySelector("#run-refresh")?.addEventListener("click", () => {
+  if (currentRunId) loadRun(currentRunId);
+});
 
 saveForm.addEventListener("submit", async (event) => {
   event.preventDefault();

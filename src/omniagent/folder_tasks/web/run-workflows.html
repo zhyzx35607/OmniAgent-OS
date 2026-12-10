@@ -45,6 +45,10 @@
           <label class="field-label" for="editor-description">说明<textarea id="editor-description" class="rt-input" rows="2" maxlength="1000"></textarea></label>
           <label class="field-label" for="editor-concurrency">最大并发数<input id="editor-concurrency" class="rt-input rt-short-input" type="number" min="1" step="1" required /></label>
           <label class="field-label" for="editor-tasks">任务与连接关系 <span class="rt-hint-inline">JSON 数组；用 `id`、`depends_on`、`payload` 编辑步骤、依赖与参数</span><textarea id="editor-tasks" class="rt-code-input" rows="15" spellcheck="false" required></textarea></label>
+          <section class="rt-approval-editor" aria-labelledby="approval-editor-title">
+            <div class="rt-field-editor-heading"><div><h3 id="approval-editor-title">人工确认步骤</h3><p class="rt-copy">确认步骤会等待其依赖的任务完成。后续任务依赖确认步骤后，确认通过时才会继续执行。</p></div><button id="editor-approval-add" class="text-button" type="button">添加人工确认步骤</button></div>
+            <div id="editor-approval-steps" class="rt-approval-step-list"></div>
+          </section>
           <section class="rt-input-field-editor" aria-labelledby="input-fields-title">
             <div class="rt-field-editor-heading"><div><h3 id="input-fields-title">运行表单字段</h3><p class="rt-copy">为任务配置名称、填写说明和输入类型，运行者只需填写这里的内容。</p></div><button id="editor-field-add" class="text-button" type="button">添加输入字段</button></div>
             <div id="editor-input-fields" class="rt-input-field-list"></div>

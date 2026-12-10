@@ -35,12 +35,30 @@
       <section id="run-view" hidden>
         <div class="page-heading">
           <div><p class="eyebrow">运行详情</p><h1 id="run-title">正在加载…</h1><p id="run-subtitle" class="heading-copy"></p></div>
-          <a class="text-button" href="/run-replay">返回运行记录</a>
+          <div class="rt-actions"><button id="run-refresh" class="text-button" type="button">刷新详情</button><a class="text-button" href="/run-replay">返回运行记录</a></div>
         </div>
         <p id="run-message" class="message" role="status" aria-live="polite" hidden></p>
         <section class="card rt-panel" aria-labelledby="steps-title">
           <div class="panel-heading"><div><p class="eyebrow">实际执行</p><h2 id="steps-title">步骤与连接</h2></div><span id="run-status" class="rt-status"></span></div>
           <div id="run-steps" class="rt-steps"></div>
+        </section>
+        <section id="approval-panel" class="card rt-panel rt-approval-panel" aria-labelledby="approval-title" hidden>
+          <div class="panel-heading"><div><p class="eyebrow">人工确认</p><h2 id="approval-title">等待审核</h2></div><span id="approval-status" class="rt-status"></span></div>
+          <p id="approval-prompt" class="rt-copy"></p>
+          <div class="rt-approval-result"><strong>待确认结果</strong><pre id="approval-result"></pre></div>
+          <section class="rt-approval-history" aria-labelledby="approval-history-title">
+            <h3 id="approval-history-title">意见记录</h3>
+            <div id="approval-comments" class="rt-approval-comments"></div>
+          </section>
+          <form id="approval-form" class="rt-form" novalidate>
+            <label class="field-label" for="approval-comment">填写意见<textarea id="approval-comment" class="rt-input" rows="3" maxlength="4000" placeholder="可记录审核意见，也可在确认或拒绝时附上意见"></textarea></label>
+            <p id="approval-message" class="message" role="status" aria-live="polite" hidden></p>
+            <div class="rt-actions">
+              <button id="approval-record" class="text-button" type="button">记录意见</button>
+              <button id="approval-approve" class="primary-button" type="button">确认继续</button>
+              <button id="approval-reject" class="text-button danger" type="button">拒绝并结束</button>
+            </div>
+          </form>
         </section>
         <section id="save-panel" class="card rt-panel" aria-labelledby="save-title" hidden>
           <div class="panel-heading"><div><p class="eyebrow">复用此流程</p><h2 id="save-title">保存为工作流</h2></div></div>

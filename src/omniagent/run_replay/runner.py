@@ -7,17 +7,20 @@ import json
 import os
 import re
 import tempfile
+import threading
 import time
 import uuid
 from pathlib import Path
 from typing import Any
 
 from ..artifact_store import ArtifactRef, FileArtifactStore
-from ..execution_engine import ExecutionEngine, TaskGraph, TaskSpec
+from ..execution_engine import ExecutionEngine, TaskGraph, TaskSpec, TaskState
 
 SCHEMA_VERSION = 1
 _RUN_ID = re.compile(r"^[0-9a-f]{32}$")
 _OPERATIONS = {"copy", "prefix", "append"}
+_RUN_LOCKS: dict[str, threading.RLock] = {}
+_RUN_LOCKS_GUARD = threading.Lock()
 
 
 def canonical_json(value: Any) -> bytes:
@@ -53,6 +56,11 @@ def _read_workflow(path: str | Path) -> tuple[dict[str, Any], TaskGraph, int]:
 
 def _validate_operations(tasks: tuple[TaskSpec, ...]) -> None:
     for task in tasks:
+        if task.payload.get("type") == "approval":
+            prompt = task.payload.get("prompt")
+            if not isinstance(prompt, str) or not prompt.strip():
+                raise ValueError(f"task {task.task_id}: approval prompt must be non-empty text")
+            continue
         operation = task.payload.get("operation")
         if not isinstance(operation, str) or operation not in _OPERATIONS:
             raise ValueError(
@@ -72,9 +80,36 @@ def _run_graph(
     *,
     cached: dict[str, Any] | None = None,
     execute_steps: set[str] | None = None,
+    awaiting_step: str | None = None,
 ) -> dict[str, Any]:
     prior = cached or {}
-    selected = execute_steps or {task.task_id for task in graph.tasks}
+    selected = ({task.task_id for task in graph.tasks}
+                if execute_steps is None else execute_steps)
+    task_by_id = {task.task_id: task for task in graph.tasks}
+    unknown = selected - task_by_id.keys()
+    if unknown:
+        raise ValueError(f"execution selection contains unknown step {sorted(unknown)[0]!r}")
+    for task_id in selected:
+        missing = set(task_by_id[task_id].depends_on) - selected - prior.keys()
+        if missing:
+            raise ValueError(
+                f"execution selection is missing dependency {sorted(missing)[0]!r} "
+                f"for step {task_id!r}"
+            )
+    execution_tasks = tuple(
+        TaskSpec(
+            task.task_id,
+            tuple(dependency for dependency in task.depends_on if dependency in selected),
+            task.required_capabilities,
+            task.deadline_seconds,
+            task.max_attempts,
+            task.payload,
+        )
+        for task in graph.tasks if task.task_id in selected
+    )
+    execution_graph = TaskGraph(
+        graph.graph_id, execution_tasks, graph.schema_version, graph.max_tasks
+    )
     engine_holder: dict[str, ExecutionEngine] = {}
     duration_ns = {task.task_id: 0 for task in graph.tasks}
 
@@ -84,10 +119,19 @@ def _run_graph(
         started_ns = time.monotonic_ns()
         try:
             dependencies = {
-                dependency: engine_holder["engine"].outcomes[dependency].result
-                for dependency in task.depends_on
+                dependency: (
+                    engine_holder["engine"].outcomes[dependency].result
+                    if dependency in selected else prior[dependency]
+                )
+                for dependency in task_by_id[task.task_id].depends_on
             }
             payload = dict(task.payload)
+            if payload.get("type") == "approval":
+                if not dependencies:
+                    return payload.get("input")
+                if len(dependencies) == 1:
+                    return next(iter(dependencies.values()))
+                return dependencies
             operation = payload["operation"]
             if operation == "copy":
                 return payload["input"]
@@ -105,9 +149,44 @@ def _run_graph(
         finally:
             duration_ns[task.task_id] += time.monotonic_ns() - started_ns
 
-    engine = ExecutionEngine(graph, run_task, max_concurrency=concurrency)
+    engine = ExecutionEngine(execution_graph, run_task, max_concurrency=concurrency)
     engine_holder["engine"] = engine
-    outcomes = asyncio.run(engine.run())
+    execution_outcomes = asyncio.run(engine.run())
+    execution_by_id = {row["task_id"]: row for row in execution_outcomes["outcomes"]}
+    outcomes_by_id = {}
+    for task_id in graph.topological_order():
+        if task_id in execution_by_id:
+            outcomes_by_id[task_id] = execution_by_id[task_id]
+        elif task_id in prior:
+            outcomes_by_id[task_id] = {
+                "task_id": task_id, "state": "succeeded", "attempts": 0,
+                "result": prior[task_id], "error": None,
+            }
+        else:
+            outcomes_by_id[task_id] = {
+                "task_id": task_id, "state": "pending", "attempts": 0,
+                "result": None, "error": None,
+            }
+    if awaiting_step is not None:
+        outcomes_by_id[awaiting_step]["state"] = "awaiting_approval"
+    rows = [outcomes_by_id[task_id] for task_id in graph.topological_order()]
+    states = [row["state"] for row in rows]
+    status = (
+        "awaiting_approval" if awaiting_step is not None
+        else "failed" if any(state in {TaskState.FAILED.value, TaskState.TIMED_OUT.value}
+                             for state in states)
+        else "cancelled" if TaskState.CANCELLED.value in states
+        else "succeeded"
+    )
+    summary = {state.value: states.count(state.value) for state in TaskState}
+    outcomes = {
+        "schema_version": 1,
+        "graph_id": graph.graph_id,
+        "outcomes": rows,
+        "events": execution_outcomes["events"],
+        "status": status,
+        "summary": summary,
+    }
     outcomes["duration_ms_by_task"] = {
         task_id: elapsed_ns / 1_000_000
         for task_id, elapsed_ns in duration_ns.items()
@@ -215,6 +294,14 @@ def _save_step_artifacts(
             saved[step_id] = prior_steps[step_id]
             continue
         task = task_by_id[step_id]
+        if outcome["state"] in {"pending", "cancelled", "skipped"}:
+            saved[step_id] = {
+                "status": outcome["state"],
+                "duration_ms": outcomes.get("duration_ms_by_task", {}).get(step_id),
+                "input_ref": None,
+                "output_ref": None,
+            }
+            continue
         dependency_values = {
             dependency: outcome_by_id[dependency].get("result")
             for dependency in task.depends_on
@@ -240,7 +327,7 @@ def _save_step_artifacts(
                         "step_id": step_id},
         )
         output_ref = None
-        if outcome["state"] == "succeeded":
+        if outcome["state"] in {"succeeded", "awaiting_approval"}:
             output_ref = _publish_json(
                 store,
                 outcome.get("result"),
@@ -282,7 +369,7 @@ def create_run(
 ) -> dict[str, Any]:
     workflow, graph, concurrency = _read_workflow(workflow_path)
     run_id = uuid.uuid4().hex
-    outcomes = _run_graph(graph, concurrency)
+    outcomes, approval_step, executed_steps = _execute_workflow(graph, concurrency)
     saved_steps = _save_step_artifacts(
         FileArtifactStore(artifacts), graph, run_id, outcomes,
         source_run_id=None, boundary_step=None,
@@ -297,8 +384,9 @@ def create_run(
         "workflow": workflow,
         "outcomes": _record_outcomes(outcomes),
         "steps": saved_steps,
+        "approvals": [],
         "reused_steps": [],
-        "executed_steps": list(graph.topological_order()),
+        "executed_steps": executed_steps,
         "artifact_scopes": [run_id],
     }
     _write_record(_runs_dir(runs) / f"{run_id}.json", record)
@@ -379,7 +467,7 @@ def replay_saved_run(
     source = _read_record(runs, run_id)
     _, graph, concurrency = _read_workflow_document(source.get("workflow", {}))
     replay_graph, overrides = _with_input_overrides(graph, input_overrides)
-    outcomes = _run_graph(replay_graph, concurrency)
+    outcomes, approval_step, executed_steps = _execute_workflow(replay_graph, concurrency)
     replay_id = uuid.uuid4().hex
     replay_steps = _save_step_artifacts(
         FileArtifactStore(artifacts),
@@ -404,8 +492,9 @@ def replay_saved_run(
         },
         "outcomes": _record_outcomes(outcomes),
         "steps": replay_steps,
+        "approvals": [],
         "reused_steps": [],
-        "executed_steps": list(replay_graph.topological_order()),
+        "executed_steps": executed_steps,
         "artifact_scopes": [replay_id],
     }
     _write_record(_runs_dir(runs) / f"{replay_id}.json", record)
@@ -493,6 +582,7 @@ def show_run(
             "input_artifact": step.get("input_ref"),
             "output_artifact": step.get("output_ref"),
         })
+    approval = _current_approval(record, graph, details)
     return {
         **_summary(record),
         "linked_runs": _linked_runs(runs, record),
@@ -500,6 +590,8 @@ def show_run(
             "review": f"omniagent run-replay plan {run_id} [--input TASK=JSON]",
             "launch": f"omniagent run-replay replay {run_id} [--input TASK=JSON]",
         },
+        "approval": approval,
+        "approvals": record.get("approvals", []),
         "steps": details,
     }
 
