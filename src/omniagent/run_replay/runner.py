@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -10,6 +11,7 @@ import tempfile
 import threading
 import time
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -167,8 +169,11 @@ def _run_graph(
                 "task_id": task_id, "state": "pending", "attempts": 0,
                 "result": None, "error": None,
             }
-    if awaiting_step is not None:
+    if (awaiting_step is not None
+            and outcomes_by_id[awaiting_step]["state"] == TaskState.SUCCEEDED.value):
         outcomes_by_id[awaiting_step]["state"] = "awaiting_approval"
+    else:
+        awaiting_step = None
     rows = [outcomes_by_id[task_id] for task_id in graph.topological_order()]
     states = [row["state"] for row in rows]
     status = (
@@ -179,6 +184,7 @@ def _run_graph(
         else "succeeded"
     )
     summary = {state.value: states.count(state.value) for state in TaskState}
+    summary["awaiting_approval"] = states.count("awaiting_approval")
     outcomes = {
         "schema_version": 1,
         "graph_id": graph.graph_id,
@@ -193,6 +199,53 @@ def _run_graph(
         if task_id in selected
     }
     return outcomes
+
+
+def _execute_workflow(
+    graph: TaskGraph,
+    concurrency: int,
+    *,
+    cached: dict[str, Any] | None = None,
+    execute_steps: set[str] | None = None,
+) -> tuple[dict[str, Any], str | None, list[str]]:
+    """Run through the next approval task, or finish the remaining graph."""
+    prior = cached or {}
+    requested = ({task.task_id for task in graph.tasks}
+                 if execute_steps is None else set(execute_steps))
+    remaining = requested - prior.keys() if execute_steps is None else requested
+    tasks = {task.task_id: task for task in graph.tasks}
+    approval_step = next(
+        (task_id for task_id in graph.topological_order()
+         if task_id in remaining and tasks[task_id].payload.get("type") == "approval"),
+        None,
+    )
+    selected = remaining
+    if approval_step is not None:
+        selected = (_ancestors(graph, approval_step) | {approval_step}) & remaining
+    outcomes = _run_graph(
+        graph,
+        concurrency,
+        cached=prior,
+        execute_steps=selected,
+        awaiting_step=approval_step,
+    )
+    if outcomes["status"] != "awaiting_approval":
+        approval_step = None
+    executed_steps = [task_id for task_id in graph.topological_order() if task_id in selected]
+    return outcomes, approval_step, executed_steps
+
+
+def _ancestors(graph: TaskGraph, step_id: str) -> set[str]:
+    tasks = {task.task_id: task for task in graph.tasks}
+    needed = set()
+    pending = list(tasks[step_id].depends_on)
+    while pending:
+        dependency = pending.pop()
+        if dependency in needed:
+            continue
+        needed.add(dependency)
+        pending.extend(tasks[dependency].depends_on)
+    return needed
 
 
 def _dependency_text(dependencies: dict[str, Any]) -> str:
@@ -328,13 +381,21 @@ def _save_step_artifacts(
         )
         output_ref = None
         if outcome["state"] in {"succeeded", "awaiting_approval"}:
+            output_digest = "sha256:" + hashlib.sha256(
+                canonical_json(outcome.get("result"))
+            ).hexdigest()
+            safe_parents = tuple(
+                parent for parent in (ArtifactRef.from_dict(input_ref).digest,)
+                if output_digest not in store.lineage(parent)["paths"]
+                and output_digest != parent
+            )
             output_ref = _publish_json(
                 store,
                 outcome.get("result"),
                 run_id=run_id,
                 task_id=f"{step_id}.output",
                 kind="run-replay-output",
-                parents=(ArtifactRef.from_dict(input_ref).digest,),
+                parents=safe_parents,
                 provenance={"source_run_id": source_run_id, "boundary_step": boundary_step,
                             "step_id": step_id},
             )
@@ -596,6 +657,150 @@ def show_run(
     }
 
 
+def _current_approval(
+    record: dict[str, Any], graph: TaskGraph, details: list[dict[str, Any]]
+) -> dict[str, Any] | None:
+    detail_by_id = {item["step_id"]: item for item in details}
+    approvals = record.get("approvals", [])
+    tasks = {task.task_id: task for task in graph.tasks}
+
+    selected = next(
+        (step_id for step_id in graph.topological_order()
+         if detail_by_id[step_id]["status"] == "awaiting_approval"),
+        None,
+    )
+    if selected is None:
+        selected = next(
+            (step_id for step_id in graph.topological_order()
+             if detail_by_id[step_id]["status"] == "rejected"),
+            None,
+        )
+    if selected is None:
+        selected = next(
+            (item.get("step_id") for item in reversed(approvals)
+             if item.get("decision") in {"approve", "reject"}
+             and item.get("step_id") in tasks),
+            None,
+        )
+    if selected is None:
+        return None
+
+    state = detail_by_id[selected]["status"]
+    status = ("pending" if state == "awaiting_approval"
+              else "rejected" if state == "rejected" else "approved")
+    return {
+        "step_id": selected,
+        "prompt": tasks[selected].payload.get("prompt", ""),
+        "result": detail_by_id[selected]["output"],
+        "status": status,
+        "comments": [item for item in approvals if item.get("step_id") == selected],
+    }
+
+
+def decide_approval(
+    run_id: str,
+    decision: str,
+    comment: str = "",
+    *,
+    runs: str | Path,
+    artifacts: str | Path,
+) -> dict[str, Any]:
+    """Record an approval comment or decision, resuming the graph when approved."""
+    if decision not in {"comment", "approve", "reject"}:
+        raise ValueError("decision must be comment, approve, or reject")
+    if not isinstance(comment, str) or len(comment) > 4000:
+        raise ValueError("approval comment must be text of at most 4000 characters")
+    comment = comment.strip()
+    if decision == "comment" and not comment:
+        raise ValueError("approval comment must not be empty")
+
+    with _RUN_LOCKS_GUARD:
+        lock = _RUN_LOCKS.setdefault(run_id, threading.RLock())
+    with lock:
+        record = _read_record(runs, run_id)
+        if record.get("status") != "awaiting_approval":
+            raise ValueError("run is not awaiting approval")
+        graph = _graph_from_record(record)
+        step_id = next(
+            (task_id for task_id in graph.topological_order()
+             if record.get("steps", {}).get(task_id, {}).get("status") == "awaiting_approval"),
+            None,
+        )
+        if step_id is None:
+            raise ValueError("run has no pending approval step")
+
+        approvals = record.setdefault("approvals", [])
+        approvals.append({
+            "step_id": step_id,
+            "decision": decision,
+            "comment": comment,
+            "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        })
+        if decision == "comment":
+            _write_record(_runs_dir(runs) / f"{run_id}.json", record)
+            return show_run(run_id, runs=runs, artifacts=artifacts)
+
+        outcome_rows = record.get("outcomes", {}).get("outcomes", [])
+        outcome_by_id = {row["task_id"]: row for row in outcome_rows}
+        if decision == "reject":
+            record["steps"][step_id]["status"] = "rejected"
+            outcome_by_id[step_id]["state"] = "rejected"
+            record["status"] = "rejected"
+            record["outcomes"]["status"] = "rejected"
+            summary = record["outcomes"].setdefault("summary", {})
+            summary["awaiting_approval"] = 0
+            summary["rejected"] = 1
+            _write_record(_runs_dir(runs) / f"{run_id}.json", record)
+            return show_run(run_id, runs=runs, artifacts=artifacts)
+
+        _, graph, concurrency = _read_workflow_document(record["workflow"])
+        artifact_store = FileArtifactStore(artifacts)
+        scopes = record.get("artifact_scopes", [])
+        cached = {}
+        reused_steps = {}
+        for task in graph.tasks:
+            step = record.get("steps", {}).get(task.task_id, {})
+            if step.get("status") not in {"succeeded", "awaiting_approval"}:
+                continue
+            if not step.get("output_ref"):
+                raise ValueError(f"completed step {task.task_id!r} has no saved output")
+            cached[task.task_id] = _read_json_artifact(
+                artifact_store, step["output_ref"], scopes
+            )
+            reused_steps[task.task_id] = dict(step)
+        reused_steps[step_id]["status"] = "succeeded"
+
+        outcomes, _, executed = _execute_workflow(graph, concurrency, cached=cached)
+        previous_outcomes = record.get("outcomes", {})
+        previous_by_id = {
+            row["task_id"]: row for row in previous_outcomes.get("outcomes", [])
+        }
+        for row in outcomes["outcomes"]:
+            if row["task_id"] in cached and row["task_id"] in previous_by_id:
+                row["attempts"] = previous_by_id[row["task_id"]].get("attempts", 0)
+                row["error"] = previous_by_id[row["task_id"]].get("error")
+        outcomes["events"] = [
+            *previous_outcomes.get("events", []), *outcomes.get("events", [])
+        ]
+        record["steps"] = _save_step_artifacts(
+            artifact_store,
+            graph,
+            run_id,
+            outcomes,
+            source_run_id=record.get("source_run_id"),
+            boundary_step=record.get("boundary_step"),
+            reused_steps=reused_steps,
+        )
+        record["status"] = outcomes["status"]
+        record["outcomes"] = _record_outcomes(outcomes)
+        completed = set(record.get("executed_steps", [])) | set(executed)
+        record["executed_steps"] = [
+            task_id for task_id in graph.topological_order() if task_id in completed
+        ]
+        _write_record(_runs_dir(runs) / f"{run_id}.json", record)
+        return show_run(run_id, runs=runs, artifacts=artifacts)
+
+
 def _linked_runs(runs: str | Path, record: dict[str, Any]) -> dict[str, Any]:
     run_id = record["run_id"]
     replays = []
@@ -633,7 +838,7 @@ def replay_run(
         for task in graph.tasks
     )
     replay_graph = TaskGraph(graph.graph_id, replay_tasks, graph.schema_version, graph.max_tasks)
-    outcomes = _run_graph(
+    outcomes, _, executed_steps = _execute_workflow(
         replay_graph,
         source["workflow"].get("max_concurrency", 1),
         cached=previous_outputs,
@@ -664,8 +869,9 @@ def replay_run(
         },
         "outcomes": _record_outcomes(outcomes),
         "steps": replay_steps,
+        "approvals": [],
         "reused_steps": sorted(reused),
-        "executed_steps": [task for task in graph.topological_order() if task in affected],
+        "executed_steps": executed_steps,
         "artifact_scopes": sorted(set(source.get("artifact_scopes", [])) | {replay_id}),
     }
     _write_record(_runs_dir(runs) / f"{replay_id}.json", record)
