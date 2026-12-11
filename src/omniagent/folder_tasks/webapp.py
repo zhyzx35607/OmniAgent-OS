@@ -1047,6 +1047,26 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/run-workflows":
+            try:
+                request = self._body()
+                if not isinstance(request, dict) or set(request) != {"workflow"}:
+                    raise ValueError("新建工作流必须包含 workflow 定义。")
+                definition = RunWorkflowDefinition.from_dict(request["workflow"])
+                service = self._run_workflow_service()
+                try:
+                    service.definitions.get(definition.id)
+                except KeyError:
+                    pass
+                else:
+                    self._error("此工作流编号已存在。", 409)
+                    return
+                saved = service.definitions.save(definition)
+            except (ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json({"workflow": saved.to_dict()}, 201)
+            return
         human_input_match = re.fullmatch(
             r"/api/run-replay/([a-f0-9]{32})/human-input", path
         )
