@@ -1,0 +1,185 @@
+"""Background execution and durable progress for saved task workflows."""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import tempfile
+import threading
+import uuid
+from pathlib import Path
+from typing import Any
+
+from ..run_replay.runner import _validate_operations, show_run
+from ..workflow_input_forms import validate_workflow_input_values
+from . import RunWorkflowDefinition, RunWorkflowStore, create_run_from_workflow
+
+logger = logging.getLogger(__name__)
+
+
+class RunWorkflowService:
+    """Launch saved workflows and expose their latest durable execution state."""
+
+    def __init__(self, root: str | Path):
+        self.root = Path(root).expanduser().resolve()
+        self.runs = self.root / "run-replay"
+        self.artifacts = self.root / "run-replay-artifacts"
+        self.progress_dir = self.root / "run-replay-progress"
+        self.progress_dir.mkdir(parents=True, exist_ok=True)
+        self.definitions = RunWorkflowStore(self.root / "run-workflows")
+
+    def start(self, workflow_id: str, values: object) -> dict[str, str]:
+        definition = self.definitions.get(workflow_id)
+        if not isinstance(values, dict):
+            raise ValueError("工作流参数必须是 JSON 对象。")
+        validated = validate_workflow_input_values(definition.input_fields, values)
+        graph = definition.graph_with_values(validated)
+        _validate_operations(graph.tasks)
+        run_id = uuid.uuid4().hex
+        initial = {
+            "run_id": run_id,
+            "workflow_id": definition.id,
+            "workflow": definition.as_run_replay_workflow(),
+            "kind": "original",
+            "status": "running",
+            "steps": [
+                {"step_id": task_id, "status": "pending", "output": None, "error": None}
+                for task_id in graph.topological_order()
+            ],
+        }
+        self._write_progress(run_id, initial)
+        thread = threading.Thread(
+            target=self._execute,
+            args=(run_id, definition, validated, initial),
+            name=f"workflow-{run_id[:8]}",
+            daemon=True,
+        )
+        try:
+            thread.start()
+        except Exception:
+            logger.exception("Unable to start workflow run %s", run_id)
+            initial["status"] = "failed"
+            initial["error"] = "无法启动工作流运行，请查看服务器日志。"
+            self._write_progress(run_id, initial)
+        return {
+            "run_id": run_id,
+            "progress_url": f"/api/run-workflows/runs/{run_id}/progress",
+            "result_url": f"/api/run-replay/{run_id}",
+        }
+
+    def progress(self, run_id: str) -> dict[str, Any]:
+        progress_path = self._progress_path(run_id)
+        record = self.runs / f"{run_id}.json"
+        if record.is_file():
+            return show_run(run_id, runs=self.runs, artifacts=self.artifacts)
+        try:
+            return json.loads(progress_path.read_text(encoding="utf-8"))
+        except FileNotFoundError as error:
+            raise KeyError(run_id) from error
+
+    def list_runs(self) -> list[dict[str, Any]]:
+        """Return saved and currently running workflow records for the history page."""
+        summaries: dict[str, tuple[int, dict[str, Any]]] = {}
+        for directory in (self.runs, self.progress_dir):
+            if not directory.is_dir():
+                continue
+            for path in directory.glob("*.json"):
+                run_id = path.stem
+                try:
+                    self._progress_path(run_id)
+                    record = json.loads(path.read_text(encoding="utf-8"))
+                    if not isinstance(record, dict) or record.get("run_id") != run_id:
+                        continue
+                    workflow = record.get("workflow")
+                    if not isinstance(workflow, dict):
+                        workflow = {}
+                    summaries[run_id] = (path.stat().st_mtime_ns, {
+                        "run_id": run_id,
+                        "workflow": workflow,
+                        "kind": record.get("kind", "original"),
+                        "status": record.get("status", "unknown"),
+                        "executed_steps": record.get("executed_steps", [
+                            step.get("step_id")
+                            for step in record.get("steps", [])
+                            if isinstance(step, dict) and step.get("status") == "succeeded"
+                        ]),
+                    })
+                except (OSError, ValueError, json.JSONDecodeError):
+                    logger.warning("Unable to read workflow run summary %s", path)
+        return [summary for _, summary in sorted(
+            summaries.values(), key=lambda item: item[0], reverse=True
+        )]
+
+    def detail(self, run_id: str) -> dict[str, Any]:
+        progress_path = self._progress_path(run_id)
+        record = self.runs / f"{run_id}.json"
+        if record.is_file():
+            return show_run(run_id, runs=self.runs, artifacts=self.artifacts)
+        try:
+            return json.loads(progress_path.read_text(encoding="utf-8"))
+        except FileNotFoundError as error:
+            raise KeyError(run_id) from error
+
+    def _execute(
+        self,
+        run_id: str,
+        definition: RunWorkflowDefinition,
+        values: dict[str, Any],
+        snapshot: dict[str, Any],
+    ) -> None:
+        def on_step(outcome: dict[str, Any]) -> None:
+            step = next(
+                row for row in snapshot["steps"] if row["step_id"] == outcome["task_id"]
+            )
+            step.update({
+                "status": outcome["state"],
+                "output": outcome.get("result"),
+                "error": outcome.get("error"),
+            })
+            self._write_progress(run_id, snapshot)
+
+        try:
+            create_run_from_workflow(
+                definition,
+                runs=self.runs,
+                artifacts=self.artifacts,
+                values=values,
+                run_id=run_id,
+                on_step=on_step,
+            )
+            final = show_run(run_id, runs=self.runs, artifacts=self.artifacts)
+            snapshot.clear()
+            snapshot.update(final)
+            self._write_progress(run_id, snapshot)
+        except Exception:
+            logger.exception("Workflow run %s failed", run_id)
+            try:
+                snapshot["status"] = "failed"
+                snapshot["error"] = "工作流执行失败，请查看服务器日志。"
+                self._write_progress(run_id, snapshot)
+            except Exception:
+                logger.exception("Unable to persist failed workflow run %s", run_id)
+
+    def _write_progress(self, run_id: str, progress: dict[str, Any]) -> None:
+        path = self._progress_path(run_id)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(progress, ensure_ascii=False, indent=2, allow_nan=False)
+        fd, temporary = tempfile.mkstemp(prefix=f".{run_id}.", dir=path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                stream.write(payload)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+
+    def _progress_path(self, run_id: str) -> Path:
+        if len(run_id) != 32 or any(char not in "0123456789abcdef" for char in run_id):
+            raise ValueError("run id must be a 32-character lowercase hexadecimal id")
+        return self.progress_dir / f"{run_id}.json"
+
+
+__all__ = ["RunWorkflowService"]

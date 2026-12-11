@@ -185,7 +185,7 @@ def _run(output: Path) -> None:
             "attachments": attachments, "execution": "local",
         })
         assert {row["path"] for row in image_run["artifacts"]} == {
-            "summary.md", "chart.svg", "combined.csv",
+            "summary.md", "chart.svg", "chart.png", "combined.csv",
         }
         image_record = _export(
             base_url, image_run, {"chart.svg"}, "汇总图表交付包",

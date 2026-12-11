@@ -22,6 +22,7 @@ from ..run_comparison import RunComparisonStore
 from ..run_output_gallery import ArtifactViewer
 from ..run_rerun import resolve_source_run
 from ..run_to_workflow import create_recipe_from_run
+from ..run_to_workflow.service import RunWorkflowService
 from ..submission import open_artifact
 from ..table_runs import TableRunService
 from ..table_runs_ui import WEB_ROOT as TABLE_RUNS_WEB_ROOT
@@ -154,6 +155,10 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             self.manager.root / "run-replay",
             self.manager.root / "run-replay-artifacts",
         )
+
+    def _run_workflow_service(self) -> RunWorkflowService:
+        service = getattr(self, "run_workflow_service", None)
+        return service or RunWorkflowService(self.manager.root)
 
     def _run_detail(self, run_id: str) -> dict[str, object]:
         try:
@@ -572,6 +577,32 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
+        progress_match = re.fullmatch(
+            r"/api/run-workflows/runs/([a-f0-9]{32})/progress", path
+        )
+        if progress_match:
+            try:
+                run = self._run_workflow_service().progress(progress_match.group(1))
+            except KeyError:
+                self._error("未找到此工作流运行。", 404)
+                return
+            except ValueError as error:
+                self._error(str(error), 409)
+                return
+            self._json({"run": run})
+            return
+        replay_match = re.fullmatch(r"/api/run-replay/([a-f0-9]{32})", path)
+        if replay_match:
+            try:
+                run = self._run_workflow_service().detail(replay_match.group(1))
+            except KeyError:
+                self._error("未找到此工作流运行。", 404)
+                return
+            except ValueError as error:
+                self._error(str(error), 409)
+                return
+            self._json(run)
+            return
         if path == "/api/workflow-webhooks":
             store = self._workflow_webhook_runner().store
             self._json({
@@ -979,6 +1010,25 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        workflow_run_match = re.fullmatch(
+            r"/api/run-workflows/([A-Za-z0-9_-]+)/runs", path
+        )
+        if workflow_run_match:
+            try:
+                request = self._body()
+                if not isinstance(request, dict) or set(request) - {"values"}:
+                    raise ValueError("请求只能包含工作流参数 values。")
+                started = self._run_workflow_service().start(
+                    workflow_run_match.group(1), request.get("values", {})
+                )
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此工作流。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json(started, 202)
+            return
         trigger_match = re.fullmatch(r"/webhooks/workflows/([A-Za-z0-9_-]+)", path)
         if trigger_match:
             try:
