@@ -440,6 +440,18 @@ textarea:focus { border-color: #7391ec; box-shadow: 0 0 0 3px rgb(49 95 232 / 10
 .state-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .run-state[data-busy="true"] .state-dot { animation: pulse 1.3s ease-in-out infinite; }
 .run-summary { margin: 12px 0 6px; color: #748298; font-size: 11px; }
+.run-replay-info { display: grid; gap: 7px; margin: 7px 0 12px; color: #65748a; font-size: 10px; line-height: 1.5; }
+.run-replay-info[hidden] { display: none; }
+.run-replay-relation { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; overflow-wrap: anywhere; }
+.run-replay-info a, .recipe-history-lineage a { color: var(--blue); font-weight: 650; text-decoration: none; overflow-wrap: anywhere; }
+.run-replay-info a:hover, .recipe-history-lineage a:hover { text-decoration: underline; }
+.run-replay-links { display: flex; flex-wrap: wrap; gap: 4px 11px; }
+.run-replay-info details summary, .run-input-differences details summary { color: #6d7c91; font-size: 10px; cursor: pointer; }
+.run-input-differences { color: #738197; font-size: 9px; }
+.run-input-difference-table-wrap { max-width: 100%; margin-top: 7px; overflow-x: auto; }
+.run-input-difference-table { width: 100%; border-collapse: collapse; color: #52627a; font-size: 9px; }
+.run-input-difference-table th, .run-input-difference-table td { max-width: 260px; padding: 6px 8px; border: 1px solid #e8edf4; text-align: left; vertical-align: top; overflow-wrap: anywhere; white-space: pre-wrap; }
+.run-input-difference-table th { color: #64738a; background: #f7f9fc; font-weight: 650; }
 .run-overview-actions { display: grid; justify-items: end; gap: 7px; flex: 0 0 auto; }
 .run-control-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
 .run-control-buttons[hidden] { display: none; }
@@ -777,6 +789,8 @@ progress::-moz-progress-bar { border-radius: 8px; background: #5478e8; }
 .recipe-history-row span { min-width: 0; overflow: hidden; color: #738197; font-family: "IBM Plex Mono", "Consolas", monospace; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
 .recipe-history-row a { flex: 0 0 auto; color: var(--blue); font-size: 9px; font-weight: 650; text-decoration: none; }
 .recipe-history-row a:hover { text-decoration: underline; }
+.recipe-history-lineage { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; color: #738197; font-size: 9px; line-height: 1.5; overflow-wrap: anywhere; }
+.recipe-history-lineage a { font-size: 9px; }
 .recipe-history-row details summary { color: #6d7c91; font-size: 9px; cursor: pointer; }
 .recipe-history-output { max-height: 220px; margin-top: 8px; padding: 9px; border: 1px solid #e9edf3; border-radius: 6px; color: #43536a; background: #fbfcfd; font-family: "IBM Plex Mono", "Consolas", monospace; font-size: 9px; line-height: 1.6; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .recipe-create-dialog { width: min(520px, calc(100% - 32px)); max-height: calc(100vh - 32px); overflow: auto; border: 1px solid #dce3ec; border-radius: 12px; padding: 22px; color: var(--ink); background: #fff; box-shadow: 0 24px 80px rgb(20 35 58 / 22%); }

@@ -38,11 +38,10 @@ runAgainLink.className = "text-button primary";
 runAgainLink.textContent = "再次运行";
 runAgainLink.hidden = true;
 document.querySelector(".run-overview-actions").append(runAgainLink);
-const sourceRunLink = document.createElement("a");
-sourceRunLink.className = "text-button primary";
-sourceRunLink.textContent = "查看原运行";
-sourceRunLink.hidden = true;
-document.querySelector(".run-overview-actions").append(sourceRunLink);
+const runReplayInfo = document.createElement("div");
+runReplayInfo.className = "run-replay-info";
+runReplayInfo.hidden = true;
+runSummary.after(runReplayInfo);
 const executionBadge = document.querySelector("#execution-badge");
 const runProgress = document.querySelector("#run-progress");
 const progressLabel = document.querySelector("#progress-label");
@@ -414,11 +413,6 @@ function renderRun() {
     const query = new URLSearchParams({ source_run_id: state.run.run_id });
     runAgainLink.href = `/workflow-forms/${encodeURIComponent(workflowId)}?${query}`;
   }
-  const sourceRunId = typeof state.run.source_run_id === "string" ? state.run.source_run_id : "";
-  sourceRunLink.hidden = !sourceRunId;
-  if (!sourceRunLink.hidden) {
-    sourceRunLink.href = `/folder-tasks?run_id=${encodeURIComponent(sourceRunId)}`;
-  }
   const compareCurrent = document.querySelector("#compare-current");
   if (compareCurrent) {
     compareCurrent.hidden = active || failures > 0 || cancelled;
@@ -464,6 +458,7 @@ function renderRun() {
     runSummary.textContent = `${total} 份文档均已完成，可打开源文档查看或下载结果。`;
   }
 
+  renderRunReplayInfo();
   executionBadge.hidden = !fileRun;
   executionBadge.textContent = state.run.execution === "local"
     ? "本地执行 · 不调用模型"
@@ -480,6 +475,119 @@ function renderRun() {
     renderDocumentDetail();
   }
   updateSubmitButton();
+}
+
+function renderRunReplayInfo() {
+  const run = state.run;
+  const workflowId = typeof run?.workflow_id === "string" ? run.workflow_id : "";
+  if (!workflowId) {
+    runReplayInfo.hidden = true;
+    runReplayInfo.replaceChildren();
+    return;
+  }
+
+  const openDetails = new Set(
+    [...runReplayInfo.querySelectorAll("details[open]")].map((details) => details.dataset.replayDetails),
+  );
+  runReplayInfo.replaceChildren();
+  const sourceRunId = typeof run.source_run_id === "string" ? run.source_run_id : "";
+  if (sourceRunId) {
+    const source = document.createElement("p");
+    source.className = "run-replay-relation";
+    source.append(document.createTextNode("来源运行："));
+    const link = document.createElement("a");
+    link.href = `/folder-tasks?run_id=${encodeURIComponent(sourceRunId)}`;
+    link.textContent = `${sourceRunId} · 查看详情`;
+    source.append(link);
+    runReplayInfo.append(source);
+    runReplayInfo.append(renderInputDifferences(run.input_differences));
+    const differenceDetails = runReplayInfo.querySelector(".run-input-differences details");
+    if (differenceDetails) {
+      differenceDetails.dataset.replayDetails = "input-differences";
+      differenceDetails.open = openDetails.has("input-differences");
+    }
+  }
+
+  const replayIds = Array.isArray(run.replay_run_ids)
+    ? run.replay_run_ids.filter((id) => typeof id === "string" && id)
+    : [];
+  if (replayIds.length) {
+    const replays = document.createElement("div");
+    replays.className = "run-replay-relation";
+    const label = document.createElement("span");
+    label.textContent = "由此运行发起的重运行：";
+    replays.append(label);
+    const links = document.createElement("span");
+    links.className = "run-replay-links";
+    for (const runId of replayIds) {
+      const link = document.createElement("a");
+      link.href = `/folder-tasks?run_id=${encodeURIComponent(runId)}`;
+      link.textContent = `${runId} · 查看详情`;
+      links.append(link);
+    }
+    replays.append(links);
+    runReplayInfo.append(replays);
+  }
+
+  if (run.inputs && typeof run.inputs === "object" && !Array.isArray(run.inputs)) {
+    const details = document.createElement("details");
+    details.dataset.replayDetails = "current-inputs";
+    details.open = openDetails.has("current-inputs");
+    const summary = document.createElement("summary");
+    summary.textContent = "查看本次输入参数";
+    const inputs = document.createElement("pre");
+    inputs.className = "recipe-history-output";
+    inputs.textContent = JSON.stringify(run.inputs, null, 2);
+    details.append(summary, inputs);
+    runReplayInfo.append(details);
+  }
+  runReplayInfo.hidden = runReplayInfo.childElementCount === 0;
+}
+
+function renderInputDifferences(differences) {
+  const container = document.createElement("div");
+  container.className = "run-input-differences";
+  if (!Array.isArray(differences)) {
+    container.textContent = "未提供参数差异记录。";
+    return container;
+  }
+  if (differences.length === 0) {
+    container.textContent = "参数与原运行相同。";
+    return container;
+  }
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.textContent = `查看参数差异（${differences.length}）`;
+  const table = document.createElement("table");
+  table.className = "run-input-difference-table";
+  const header = document.createElement("tr");
+  for (const label of ["参数", "原值", "当前值"]) {
+    const cell = document.createElement("th");
+    cell.textContent = label;
+    header.append(cell);
+  }
+  const head = document.createElement("thead");
+  head.append(header);
+  const body = document.createElement("tbody");
+  for (const difference of differences) {
+    if (!difference || typeof difference !== "object") continue;
+    const row = document.createElement("tr");
+    for (const value of [difference.field, difference.original, difference.current]) {
+      const cell = document.createElement("td");
+      cell.textContent = value === undefined ? "（未提供）"
+        : typeof value === "string" ? value
+          : JSON.stringify(value);
+      row.append(cell);
+    }
+    body.append(row);
+  }
+  table.append(head, body);
+  const tableWrap = document.createElement("div");
+  tableWrap.className = "run-input-difference-table-wrap";
+  tableWrap.append(table);
+  details.append(summary, tableWrap);
+  container.append(details);
+  return container;
 }
 
 function renderRunControls(active, paused, terminal, cancelling = false) {
@@ -2388,6 +2496,31 @@ function renderRecipeHistory() {
       main.append(link);
     }
     row.append(main);
+    if (typeof record.source_run_id === "string" && record.source_run_id) {
+      const source = document.createElement("div");
+      source.className = "recipe-history-lineage";
+      source.append(document.createTextNode("来源运行："));
+      const sourceLink = document.createElement("a");
+      sourceLink.href = `/folder-tasks?run_id=${encodeURIComponent(record.source_run_id)}`;
+      sourceLink.textContent = `${record.source_run_id} · 查看详情`;
+      source.append(sourceLink);
+      row.append(source, renderInputDifferences(record.input_differences));
+    }
+    const replayIds = Array.isArray(record.replay_run_ids)
+      ? record.replay_run_ids.filter((id) => typeof id === "string" && id)
+      : [];
+    if (replayIds.length) {
+      const replays = document.createElement("div");
+      replays.className = "recipe-history-lineage";
+      replays.append(document.createTextNode("关联重运行："));
+      for (const runId of replayIds) {
+        const link = document.createElement("a");
+        link.href = `/folder-tasks?run_id=${encodeURIComponent(runId)}`;
+        link.textContent = `${runId} · 查看详情`;
+        replays.append(link);
+      }
+      row.append(replays);
+    }
     if (record.inputs && typeof record.inputs === "object" && !Array.isArray(record.inputs)) {
       const details = document.createElement("details");
       const summary = document.createElement("summary");

@@ -21,7 +21,7 @@ from ..result_compare.core import ComparisonStore
 from ..result_compare.report import render_html
 from ..run_comparison import RunComparisonStore
 from ..run_output_gallery import ArtifactViewer
-from ..run_rerun import resolve_source_run
+from ..run_rerun import relate_run_history, resolve_source_run
 from ..run_to_workflow import create_recipe_from_run
 from ..run_to_workflow.service import RunWorkflowService
 from ..submission import open_artifact
@@ -326,10 +326,11 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             result["created_at"] = datetime.fromtimestamp(
                 submitted.timestamp
             ).astimezone().isoformat(timespec="seconds")
+        history = relate_run_history(store.run_history(recipe.id))
         record = next(
             (
                 item
-                for item in store.run_history(recipe.id)
+                for item in history
                 if item.get("run_id") == run_id
             ),
             None,
@@ -338,8 +339,11 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             result["inputs"] = record["inputs"]
         if record is not None and record.get("status") in {"completed", "failed"}:
             result["status"] = record["status"]
-        if record is not None and "source_run_id" in record:
-            result["source_run_id"] = record["source_run_id"]
+        if record is not None:
+            for key in ("source_run_id", "replay_run_ids", "input_differences"):
+                if key in record:
+                    result[key] = record[key]
+            result.setdefault("replay_run_ids", [])
         if webhook_source is not None:
             webhook, webhook_record = webhook_source
             result.update(
@@ -376,7 +380,9 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         return result
 
     def _task_recipe_history(self, recipe_id: str) -> list[dict[str, object]]:
-        history = self._task_recipe_store().run_history(recipe_id)
+        history = relate_run_history(
+            self._task_recipe_store().run_history(recipe_id)
+        )
         for record in history:
             record["artifact_url"] = (
                 f"/api/task-recipes/{recipe_id}/runs/{record['run_id']}/artifact"

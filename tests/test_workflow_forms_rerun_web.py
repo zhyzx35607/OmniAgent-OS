@@ -82,6 +82,34 @@ def test_workflow_form_rerun_copies_source_and_saves_modified_inputs(tmp_path, m
         assert detail["workflow_id"] == recipe.id
         assert detail["inputs"] == {"topic": "季度报告", "tone": "轻松"}
         assert detail["source_run_id"] == original["run_id"]
+
+        # Both sides of the rerun remain reopenable and the workflow history
+        # keeps the exact inputs needed to explain what changed.
+        _, original_detail = _request(base_url, f"/api/runs/{original['run_id']}")
+        assert original_detail["inputs"] == {"topic": "季度报告", "tone": "正式"}
+        assert original_detail["replay_run_ids"] == [rerun["run_id"]]
+        assert detail["input_differences"] == [
+            {"field": "tone", "original": "正式", "current": "轻松"}
+        ]
+        _, workflow = _request(base_url, f"/api/task-recipes/{recipe.id}")
+        records = {record["run_id"]: record for record in workflow["history"]}
+        assert records[original["run_id"]]["inputs"] == {
+            "topic": "季度报告",
+            "tone": "正式",
+        }
+        assert records[rerun["run_id"]]["inputs"] == {
+            "topic": "季度报告",
+            "tone": "轻松",
+        }
+        assert records[rerun["run_id"]]["source_run_id"] == original["run_id"]
+        _, all_runs = _request(base_url, "/api/runs")
+        run_records = {record["run_id"]: record for record in all_runs["runs"]}
+        assert run_records[original["run_id"]]["replay_run_ids"] == [
+            rerun["run_id"]
+        ]
+        assert run_records[rerun["run_id"]]["input_differences"] == detail[
+            "input_differences"
+        ]
     finally:
         server.shutdown()
         server.server_close()

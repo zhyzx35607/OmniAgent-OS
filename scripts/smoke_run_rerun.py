@@ -74,12 +74,10 @@ def main() -> int:
             "再运行 `python -m playwright install chromium`。"
         ) from error
 
-    temporary_root = ROOT / ".tmp"
-    temporary_root.mkdir(exist_ok=True)
+    temporary_root = Path(os.environ.get("TMPDIR", tempfile.gettempdir()))
     with tempfile.TemporaryDirectory(prefix="run-rerun-", dir=temporary_root) as temp:
         data_dir = Path(temp) / "workspace"
         environment = os.environ.copy()
-        environment["TMPDIR"] = str(temporary_root.resolve())
         environment["PYTHONPATH"] = os.pathsep.join(
             part for part in (str(ROOT / "src"), environment.get("PYTHONPATH", "")) if part
         )
