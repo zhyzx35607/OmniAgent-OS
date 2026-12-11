@@ -14,7 +14,7 @@ import uuid
 import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import replace
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
 from ..approval_inbox import ApprovalItem, ArtifactChange, Inbox, record_run_review
@@ -107,6 +107,66 @@ class FolderTaskManager:
     def _run_dir(self, run_id: str) -> Path:
         return self.root / "runs" / run_id
 
+    @staticmethod
+    def _declared_artifacts(values: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
+        if values is None:
+            return []
+        if not isinstance(values, list):
+            raise ValueError("产物声明必须是列表")
+        records = []
+        paths = set()
+        for index, item in enumerate(values):
+            if not isinstance(item, dict):
+                raise ValueError(f"第 {index + 1} 项产物声明必须是对象")
+            path = item.get("path")
+            display_name = item.get("display_name")
+            source_step = item.get("source_step")
+            source_step_name = item.get("source_step_name")
+            if not isinstance(path, str) or not path.strip() or "\x00" in path:
+                raise ValueError(f"第 {index + 1} 项产物声明需要有效的相对文件路径")
+            path = path.replace("\\", "/")
+            parsed_path = PurePosixPath(path)
+            if (
+                parsed_path.is_absolute()
+                or PureWindowsPath(path).drive
+                or not parsed_path.parts
+                or any(part in {"", ".", ".."} for part in parsed_path.parts)
+            ):
+                raise ValueError(f"产物路径必须位于本次运行工作目录内：{path!r}")
+            path = parsed_path.as_posix()
+            if path in paths:
+                raise ValueError(f"产物路径不能重复：{path!r}")
+            if not isinstance(display_name, str) or not display_name.strip():
+                raise ValueError(f"第 {index + 1} 项产物声明需要显示名称")
+            if not isinstance(source_step, str) or not source_step.strip():
+                raise ValueError(f"第 {index + 1} 项产物声明需要生成步骤")
+            if source_step_name is not None and (
+                not isinstance(source_step_name, str) or not source_step_name.strip()
+            ):
+                raise ValueError(
+                    f"第 {index + 1} 项产物声明的步骤名称不能为空"
+                )
+            paths.add(path)
+            records.append({
+                "path": path,
+                "display_name": display_name.strip(),
+                "source_step": source_step.strip(),
+                "source_step_name": source_step_name.strip()
+                if isinstance(source_step_name, str)
+                else None,
+                "size": None,
+                "status": "missing",
+                "artifact_id": None,
+            })
+        return records
+
+    def _workspace_file(self, run_id: str, path: PurePosixPath) -> Path:
+        workspace = (self._run_dir(run_id) / "workspace").resolve()
+        destination = workspace.joinpath(*path.parts).resolve()
+        if not destination.is_relative_to(workspace):
+            raise ValueError(f"产物路径必须位于本次运行工作目录内：{path}")
+        return destination
+
     def _save(self, state: dict[str, Any]) -> None:
         state_path = self._run_dir(state["run_id"]) / "state.json"
         temporary = state_path.with_suffix(".tmp")
@@ -119,15 +179,19 @@ class FolderTaskManager:
         documents: list[dict[str, Any]] | None = None,
         attachments: list[dict[str, Any]] | None = None,
         execution: str = "agent",
+        declared_artifacts: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         if not isinstance(instruction, str) or not instruction.strip():
             raise ValueError("instruction must not be empty")
+        artifact_declarations = self._declared_artifacts(declared_artifacts)
         if attachments is not None:
             if documents:
                 raise ValueError("provide folder documents or file attachments, not both")
             if execution not in {"local", "agent"}:
                 raise ValueError("execution must be local or agent")
-            return self._start_file_run(instruction, attachments, execution)
+            return self._start_file_run(
+                instruction, attachments, execution, artifact_declarations
+            )
         if execution != "agent":
             raise ValueError("local execution requires file attachments")
         normalized = normalize_documents(documents)
@@ -135,6 +199,8 @@ class FolderTaskManager:
         run_dir = self._run_dir(run_id)
         (run_dir / "sources").mkdir(parents=True)
         (run_dir / "results").mkdir()
+        if artifact_declarations:
+            (run_dir / "workspace").mkdir()
         (run_dir / "instruction.txt").write_text(instruction, encoding="utf-8")
         state = {
             "schema_version": 1,
@@ -146,6 +212,7 @@ class FolderTaskManager:
             "control_log": [],
             "inputs": [],
             "artifacts": [],
+            "declared_artifacts": artifact_declarations,
             "documents": [
                 {
                     "id": document.document_id,
@@ -171,7 +238,11 @@ class FolderTaskManager:
         return self.get_run(run_id)
 
     def _start_file_run(
-        self, instruction: str, values: list[dict[str, Any]], execution: str
+        self,
+        instruction: str,
+        values: list[dict[str, Any]],
+        execution: str,
+        declared_artifacts: list[dict[str, Any]],
     ) -> dict[str, Any]:
         attachments = normalize_attachments(values)
         run_id = uuid.uuid4().hex[:16]
@@ -181,6 +252,8 @@ class FolderTaskManager:
         inputs_dir.mkdir(parents=True)
         (run_dir / "artifacts").mkdir()
         (run_dir / "results").mkdir()
+        if declared_artifacts:
+            (run_dir / "workspace").mkdir()
         (run_dir / "instruction.txt").write_text(instruction, encoding="utf-8")
         for attachment in attachments:
             target = inputs_dir.joinpath(*PurePosixPath(attachment.path).parts)
@@ -197,6 +270,7 @@ class FolderTaskManager:
             "file_task": True,
             "inputs": [item.to_dict() for item in attachments],
             "artifacts": [],
+            "declared_artifacts": declared_artifacts,
             "documents": [{
                 "id": task_id,
                 "document_id": task_id,
@@ -636,12 +710,17 @@ class FolderTaskManager:
         if self._runs[run_id].get("control_status") == "cancelled":
             return
         records = []
+        declarations = {
+            item["path"]: item for item in self._runs[run_id].get("declared_artifacts", [])
+        }
         for item in generated:
             path = item.path.replace("\\", "/")
             parsed_path = PurePosixPath(path)
             if (
                 not path
                 or parsed_path.is_absolute()
+                or PureWindowsPath(path).drive
+                or not parsed_path.parts
                 or any(part in {"", ".", ".."} for part in parsed_path.parts)
             ):
                 raise ValueError(f"generated artifact path is invalid: {item.path!r}")
@@ -651,18 +730,33 @@ class FolderTaskManager:
             (self._run_dir(run_id) / "artifacts" / f"{artifact_id}.blob").write_bytes(
                 item.content
             )
+            declaration = declarations.get(parsed_path.as_posix())
+            artifact_source_step = source_step
+            if declaration is not None:
+                workspace_file = self._workspace_file(run_id, parsed_path)
+                workspace_file.parent.mkdir(parents=True, exist_ok=True)
+                workspace_file.write_bytes(item.content)
+                declaration.update({
+                    "size": len(item.content),
+                    "status": "completed",
+                    "artifact_id": artifact_id,
+                })
+                artifact_source_step = (
+                    declaration.get("source_step_name") or declaration["source_step"]
+                )
             records.append({
                 "id": artifact_id,
                 "path": parsed_path.as_posix(),
                 "media_type": item.media_type,
                 "size": len(item.content),
                 "status": "completed",
-                "source_step": source_step,
+                "source_step": artifact_source_step,
                 "created_at": time.time(),
             })
         with self._lock:
             state = self._runs[run_id]
             state["artifacts"] = records
+            state.setdefault("declared_artifacts", [])
             self._save(state)
 
     def retry_document(self, run_id: str, document_id: str) -> dict[str, Any]:
@@ -747,6 +841,7 @@ class FolderTaskManager:
         result.setdefault("execution", "agent")
         result.setdefault("inputs", [])
         result.setdefault("artifacts", [])
+        result.setdefault("declared_artifacts", [])
         for document in result["documents"]:
             document["document_id"] = document["id"]
             if document.get("status") == "succeeded" and document.get("result_file"):
