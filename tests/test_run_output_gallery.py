@@ -42,6 +42,20 @@ def test_local_csv_run_detail_exposes_artifacts_for_preview_and_download(tmp_pat
                 "instruction": "合并 CSV 并生成摘要、图表和表格。",
                 "attachments": attachments,
                 "execution": "local",
+                "declared_artifacts": [
+                    {
+                        "path": "combined.csv",
+                        "display_name": "汇总 CSV",
+                        "source_step": "csv-summary",
+                        "source_step_name": "CSV 本地汇总",
+                    },
+                    {
+                        "path": "not-created.png",
+                        "display_name": "待生成图表",
+                        "source_step": "chart",
+                        "source_step_name": "生成图表",
+                    },
+                ],
             }).encode("utf-8"),
             headers={"Content-Type": "application/json"},
         )
@@ -55,13 +69,29 @@ def test_local_csv_run_detail_exposes_artifacts_for_preview_and_download(tmp_pat
         assert detail["status"] == "completed", detail
         assert detail["run_id"] == run_id
         artifacts = {item["path"]: item for item in detail["artifacts"]}
-        assert set(artifacts) == {"summary.md", "chart.svg", "combined.csv"}
-        assert {item["kind"] for item in artifacts.values()} == {
-            "markdown", "image", "csv"
+        assert set(artifacts) == {
+            "summary.md", "chart.svg", "chart.png", "combined.csv", "not-created.png"
         }
-        assert {item["source_step"] for item in artifacts.values()} == {"CSV 本地汇总"}
+        assert {
+            item["kind"] for item in artifacts.values() if item["status"] == "completed"
+        } == {"markdown", "image", "csv"}
+        assert artifacts["combined.csv"]["source_step"] == "csv-summary"
+        assert artifacts["combined.csv"]["source_step_name"] == "CSV 本地汇总"
+        assert artifacts["combined.csv"]["display_name"] == "汇总 CSV"
+        assert artifacts["summary.md"]["source_step"] == "CSV 本地汇总"
+        missing = artifacts["not-created.png"]
+        assert missing["status"] == "missing"
+        assert missing["source_step"] == "chart"
+        assert missing["source_step_name"] == "生成图表"
+        assert missing["display_name"] == "待生成图表"
+        assert missing["artifact_id"] is None
+        assert "preview_url" not in missing and "download_url" not in missing
 
         for artifact in artifacts.values():
+            if artifact["status"] == "missing":
+                continue
+            assert artifact["status"] == "completed"
+            assert artifact["id"] == artifact["artifact_id"]
             expected, _, media_type = manager.artifact_content(
                 run_id, artifact["artifact_id"]
             )
@@ -74,6 +104,10 @@ def test_local_csv_run_detail_exposes_artifacts_for_preview_and_download(tmp_pat
             with urlopen(base_url + artifact["download_url"], timeout=5) as response:
                 assert response.headers["Content-Disposition"].startswith("attachment;")
                 assert response.read() == expected
+        png = artifacts["chart.png"]
+        png_content, _, png_media_type = manager.artifact_content(run_id, png["artifact_id"])
+        assert png_media_type == "image/png"
+        assert png_content.startswith(b"\x89PNG\r\n\x1a\n")
     finally:
         server.shutdown()
         server.server_close()

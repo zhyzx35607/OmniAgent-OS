@@ -67,6 +67,10 @@ function artifactStep(artifact) {
   return String(artifact.source_step || "未记录");
 }
 
+function artifactStepLabel(artifact) {
+  return String(artifact.source_step_name || artifact.source_step || "未记录");
+}
+
 function artifactKind(artifact) {
   const kind = String(artifact.kind || "").toLowerCase();
   if (typeLabels[kind]) return kind;
@@ -118,8 +122,10 @@ function previewNode(artifact, kind) {
 function createArtifactCard(artifact) {
   const card = element("article", "artifact-card");
   const kind = artifactKind(artifact);
-  const name = artifactName(artifact);
+  const missing = artifact.status === "missing";
+  const name = String(artifact.display_name || artifactName(artifact));
   const sourceStep = artifactStep(artifact);
+  if (missing) card.classList.add("artifact-missing");
   card.dataset.step = sourceStep;
   card.dataset.kind = kind;
 
@@ -128,45 +134,52 @@ function createArtifactCard(artifact) {
   filename.title = name;
   const kindBadge = element("span", "artifact-kind", typeLabels[kind]);
   heading.append(filename, kindBadge);
+  if (missing) heading.append(element("span", "artifact-status artifact-status-missing", "未生成"));
 
   const metadata = element("dl", "artifact-metadata");
   const sourceLabel = element("dt", "", "来源步骤");
   const sourceValue = element("dd", "");
-  const sourceLink = element("a", "artifact-source-link", sourceStep);
+  const sourceLink = element("a", "artifact-source-link", artifactStepLabel(artifact));
   sourceLink.href = `/folder-tasks?run_id=${encodeURIComponent(runId)}#step=${encodeURIComponent(sourceStep)}`;
   sourceValue.append(sourceLink);
   metadata.append(sourceLabel, sourceValue);
-  metadata.append(element("dt", "", "文件大小"), element("dd", "", formatBytes(artifact.size)));
+  metadata.append(
+    element("dt", "", "文件大小"),
+    element("dd", "", missing ? "未生成" : formatBytes(artifact.size)),
+  );
   metadata.append(element("dt", "", "生成时间"), element("dd", "", formatDate(artifact.generated_at)));
 
-  const actions = element("div", "artifact-actions");
-  const previewToggle = element("button", "text-button artifact-preview-toggle", "预览文件");
-  previewToggle.type = "button";
-  previewToggle.setAttribute("aria-expanded", "false");
-  const download = element("a", "primary-button artifact-download-link", "下载文件");
-  download.href = artifact.download_url || "#";
-  download.download = name.split("/").pop();
-  actions.append(previewToggle, download);
+  card.append(heading, metadata);
+  if (!missing) {
+    const actions = element("div", "artifact-actions");
+    const previewToggle = element("button", "text-button artifact-preview-toggle", "预览文件");
+    previewToggle.type = "button";
+    previewToggle.setAttribute("aria-expanded", "false");
+    const download = element("a", "primary-button artifact-download-link", "下载文件");
+    download.href = artifact.download_url;
+    download.download = name.split("/").pop();
+    actions.append(previewToggle, download);
 
-  const preview = previewNode(artifact, kind);
-  preview.hidden = true;
-  previewToggle.addEventListener("click", () => {
-    preview.hidden = !preview.hidden;
-    previewToggle.setAttribute("aria-expanded", String(!preview.hidden));
-    previewToggle.textContent = preview.hidden ? "预览文件" : "收起预览";
-    const pre = preview.querySelector(".artifact-preview-text[data-preview-url]");
-    if (!preview.hidden && pre && !pre.dataset.loaded) {
-      pre.dataset.loaded = "true";
-      pre.textContent = "正在读取预览…";
-      fetch(pre.dataset.previewUrl).then(async (response) => {
-        if (!response.ok) throw new Error("无法读取文件预览。");
-        pre.textContent = await response.text();
-      }).catch((error) => {
-        pre.textContent = error.message;
-      });
-    }
-  });
-  card.append(heading, metadata, actions, preview);
+    const preview = previewNode(artifact, kind);
+    preview.hidden = true;
+    previewToggle.addEventListener("click", () => {
+      preview.hidden = !preview.hidden;
+      previewToggle.setAttribute("aria-expanded", String(!preview.hidden));
+      previewToggle.textContent = preview.hidden ? "预览文件" : "收起预览";
+      const pre = preview.querySelector(".artifact-preview-text[data-preview-url]");
+      if (!preview.hidden && pre && !pre.dataset.loaded) {
+        pre.dataset.loaded = "true";
+        pre.textContent = "正在读取预览…";
+        fetch(pre.dataset.previewUrl).then(async (response) => {
+          if (!response.ok) throw new Error("无法读取文件预览。");
+          pre.textContent = await response.text();
+        }).catch((error) => {
+          pre.textContent = error.message;
+        });
+      }
+    });
+    card.append(actions, preview);
+  }
   return card;
 }
 
@@ -180,14 +193,15 @@ function applyFilters() {
     card.hidden = !visible;
     if (visible) visibleCount += 1;
   }
-  countNode.textContent = `${visibleCount} / ${artifacts.length} 个文件`;
+  countNode.textContent = `${visibleCount} / ${artifacts.length} 个成果项`;
   emptyNode.hidden = visibleCount > 0;
-  if (artifacts.length && visibleCount === 0) emptyNode.textContent = "当前筛选条件下没有文件成果。";
-  else emptyNode.textContent = "本次运行没有可展示的文件成果。";
+  if (artifacts.length && visibleCount === 0) emptyNode.textContent = "当前筛选条件下没有已声明或生成的成果。";
+  else emptyNode.textContent = "本次运行没有已声明或生成的成果。";
 }
 
 function renderArtifacts(run) {
   artifacts = Array.isArray(run.artifacts) ? run.artifacts : [];
+  const generatedArtifacts = artifacts.filter((artifact) => artifact.status !== "missing");
   artifactList.replaceChildren();
   const steps = [...new Set(artifacts.map(artifactStep))].sort((left, right) => left.localeCompare(right, "zh-CN"));
   const kinds = [...new Set(artifacts.map(artifactKind))].sort();
@@ -195,7 +209,7 @@ function renderArtifacts(run) {
   appendOptions(typeFilter, kinds, (kind) => typeLabels[kind]);
   for (const artifact of artifacts) artifactList.append(createArtifactCard(artifact));
   downloadAll.href = `/api/runs/${encodeURIComponent(runId)}/artifacts.zip`;
-  downloadAll.hidden = artifacts.length === 0;
+  downloadAll.hidden = generatedArtifacts.length === 0;
   applyFilters();
 }
 

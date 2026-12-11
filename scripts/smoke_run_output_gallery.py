@@ -106,6 +106,47 @@ def verify_gallery_in_browser(
             page.on("pageerror", lambda error: page_errors.append(str(error)))
 
             page.goto(f"{base}/folder-tasks?run_id={run_id}")
+            step_group = page.locator(".artifact-step-group")
+            expect(step_group).to_have_count(1)
+            expect(step_group).to_have_attribute("data-source-step", "CSV 本地汇总")
+            expect(step_group.locator(".artifact-step-heading")).to_have_text("CSV 本地汇总")
+            detail_cards = page.locator(".artifact-item")
+            expect(detail_cards).to_have_count(len(artifacts) + 1)
+            missing_card = page.locator(".artifact-missing")
+            expect(missing_card).to_have_count(1)
+            expect(missing_card).to_contain_text("smoke-missing.txt")
+            expect(missing_card).to_contain_text("未生成")
+            expect(missing_card.locator(".download-link")).to_have_count(0)
+            expect(missing_card.locator(".artifact-preview")).to_have_count(0)
+
+            for path, artifact in artifacts.items():
+                card = detail_cards.filter(has_text=path)
+                expect(card).to_have_count(1)
+                expect(card.locator(".artifact-source")).to_have_text(path)
+                if display_kind(artifact) == "csv":
+                    preview = card.locator(".artifact-csv-table")
+                    expect(preview).to_be_visible()
+                    expect(preview.locator("tbody tr")).to_have_count(4)
+                elif display_kind(artifact) == "image":
+                    image = card.locator(".artifact-preview img")
+                    expect(image).to_be_visible()
+                    page.wait_for_function(
+                        "image => image.complete && image.naturalWidth > 0",
+                        arg=image.element_handle(),
+                    )
+                elif display_kind(artifact) in {"markdown", "text"}:
+                    expect(card.locator(".artifact-preview pre")).to_be_visible()
+
+                with page.expect_download() as download_info:
+                    card.locator(".download-link").click()
+                download = download_info.value
+                assert download.suggested_filename == Path(path).name
+                downloaded = directory / f"detail-{Path(path).name}"
+                download.save_as(downloaded)
+                expected = request(base + artifact["download_url"])[0]
+                assert downloaded.read_bytes() == expected, path
+
+            page.goto(f"{base}/folder-tasks?run_id={run_id}")
             detail_link = page.get_by_role("link", name=re.compile("查看运行成果"))
             expect(detail_link).to_be_visible()
             expect(detail_link).to_have_attribute(
@@ -187,9 +228,10 @@ def verify_gallery_in_browser(
             assert page.evaluate(
                 "new URLSearchParams(location.hash.slice(1)).get('step')"
             ) == source_step
-            target_card = page.locator(".artifact-item").filter(has_text=source_step).first
-            expect(target_card).to_be_visible()
-            assert target_card.get_attribute("data-source-step") == source_step
+            target_group = page.locator(
+                f'.artifact-step-group[data-source-step="{source_step}"]'
+            )
+            expect(target_group).to_be_visible()
             assert not page_errors, f"页面脚本报错：{page_errors}"
         finally:
             browser.close()
@@ -215,6 +257,14 @@ def run_smoke(directory: Path) -> str:
                 "instruction": "合并 CSV 并生成运行摘要、数值图和合并表格。",
                 "attachments": attachments,
                 "execution": "local",
+                "declared_artifacts": [
+                    {
+                        "path": "smoke-missing.txt",
+                        "display_name": "预期中的可选文件",
+                        "source_step": "CSV 本地汇总",
+                        "source_step_name": "CSV 本地汇总",
+                    }
+                ],
             },
         )
         run_id = json.loads(created)["run_id"]
@@ -227,8 +277,17 @@ def run_smoke(directory: Path) -> str:
             time.sleep(0.1)
         assert detail["status"] == "completed", detail
 
-        artifacts = {item["path"]: item for item in detail["artifacts"]}
-        assert set(artifacts) == {"summary.md", "chart.svg", "combined.csv"}
+        artifacts = {
+            item["path"]: item
+            for item in detail["artifacts"]
+            if item.get("status") != "missing"
+        }
+        missing_artifacts = [
+            item for item in detail["artifacts"] if item.get("status") == "missing"
+        ]
+        assert len(missing_artifacts) == 1, missing_artifacts
+        assert missing_artifacts[0]["path"] == "smoke-missing.txt"
+        assert set(artifacts) == {"summary.md", "chart.svg", "chart.png", "combined.csv"}
         assert {item["kind"] for item in artifacts.values()} == {"markdown", "image", "csv"}
         assert {item["source_step"] for item in artifacts.values()} == {"CSV 本地汇总"}
         for path, artifact in artifacts.items():
@@ -239,8 +298,10 @@ def run_smoke(directory: Path) -> str:
             assert preview == downloaded, path
             assert preview_headers["Content-Type"].startswith(artifact["media_type"]), path
             assert download_headers["Content-Disposition"].startswith("attachment;"), path
-            if artifact["kind"] == "image":
+            if path == "chart.svg":
                 assert preview.lstrip().startswith(b"<svg"), path
+            elif path == "chart.png":
+                assert preview.startswith(b"\x89PNG\r\n\x1a\n"), path
             elif artifact["kind"] == "markdown":
                 assert b"#" in preview, path
             elif artifact["kind"] == "csv":

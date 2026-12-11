@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import binascii
 import csv
 import html
 import io
+import struct
+import zlib
 from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
@@ -93,6 +96,7 @@ def combine_csv_files(attachments: Iterable[FileAttachment]) -> list[GeneratedFi
     ]
     if totals:
         generated.append(GeneratedFile("chart.svg", "image/svg+xml", _totals_chart(totals)))
+        generated.append(GeneratedFile("chart.png", "image/png", _totals_chart_png(totals)))
     return generated
 
 
@@ -129,6 +133,46 @@ def _totals_chart(totals: list[tuple[str, str]]) -> bytes:
         + "</svg>"
     )
     return svg.encode("utf-8")
+
+
+def _totals_chart_png(totals: list[tuple[str, str]]) -> bytes:
+    parsed_totals = [(name, Decimal(value)) for name, value in totals]
+    scale = max(abs(value) for _, value in parsed_totals) or Decimal(1)
+    width = 680
+    row_height = 36
+    height = 32 + row_height * len(parsed_totals)
+    background = bytes((247, 249, 252))
+    pixels = bytearray(background * (width * height))
+    bar_color = bytes((57, 118, 210))
+    for index, (_, value) in enumerate(parsed_totals):
+        bar_width = max(2, int(float(abs(value / scale)) * 560))
+        top = 16 + index * row_height
+        row = bar_color * bar_width
+        for y in range(top, top + 20):
+            start = (y * width + 16) * 3
+            pixels[start : start + len(row)] = row
+
+    scanlines = b"".join(
+        b"\x00" + pixels[row * width * 3 : (row + 1) * width * 3]
+        for row in range(height)
+    )
+    return b"\x89PNG\r\n\x1a\n" + b"".join(
+        _png_chunk(name, payload)
+        for name, payload in (
+            (b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)),
+            (b"IDAT", zlib.compress(scanlines)),
+            (b"IEND", b""),
+        )
+    )
+
+
+def _png_chunk(name: bytes, payload: bytes) -> bytes:
+    chunk_data = name + payload
+    return (
+        struct.pack(">I", len(payload))
+        + chunk_data
+        + struct.pack(">I", binascii.crc32(chunk_data) & 0xFFFFFFFF)
+    )
 
 
 def _format_total(value: Decimal) -> str:

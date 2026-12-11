@@ -7,7 +7,7 @@ import mimetypes
 import re
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import quote, urlsplit
 
 from ..artifact_store import ArtifactStoreError
@@ -162,13 +162,48 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             run = self.manager.get_run(run_id)
         except KeyError:
             run = self._recipe_run_detail(run_id)
+        declared = run.get("declared_artifacts", [])
+        declarations = {
+            item.get("path"): item
+            for item in declared
+            if isinstance(item, dict) and isinstance(item.get("path"), str)
+        }
         artifacts = ArtifactViewer(self.manager).list_artifacts(run_id)
+        generated_paths: set[str] = set()
         for artifact in artifacts:
             artifact_id = artifact["artifact_id"]
             artifact["id"] = artifact_id
             artifact["status"] = "completed"
             artifact["preview_url"] = f"/api/runs/{run_id}/artifacts/{artifact_id}/preview"
             artifact["download_url"] = f"/api/runs/{run_id}/artifacts/{artifact_id}/download"
+            path = artifact.get("path")
+            declaration = declarations.get(path)
+            if declaration is not None:
+                generated_paths.add(path)
+                artifact["display_name"] = declaration.get("display_name") or artifact["name"]
+                artifact["source_step"] = declaration.get("source_step") or artifact.get(
+                    "source_step", "未记录"
+                )
+                source_step_name = declaration.get("source_step_name")
+                if source_step_name:
+                    artifact["source_step_name"] = source_step_name
+
+        for path, declaration in declarations.items():
+            if path in generated_paths:
+                continue
+            name = PurePosixPath(path).name
+            artifacts.append(
+                {
+                    "artifact_id": None,
+                    "name": name,
+                    "path": path,
+                    "display_name": declaration.get("display_name") or name,
+                    "source_step": declaration.get("source_step") or "未记录",
+                    "source_step_name": declaration.get("source_step_name"),
+                    "size": None,
+                    "status": "missing",
+                }
+            )
         run["artifacts"] = artifacts
         return run
 
@@ -1614,6 +1649,7 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                     request.get("documents"),
                     attachments=request.get("attachments"),
                     execution=request.get("execution", "agent"),
+                    declared_artifacts=request.get("declared_artifacts"),
                 )
                 run = self._run_detail(run["run_id"])
             except (ValueError, json.JSONDecodeError) as error:

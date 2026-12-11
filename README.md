@@ -10,7 +10,7 @@ OmniAgent-OS 是一个轻量级 Python 智能体运行框架。它通过可重�
 - 在同一个本地工作区启动工作流、处理文件和附件、回答澄清问题、查看运行详情及成果。
 - 从成功运行详情保存为新工作流，将实际执行的步骤、参数和连接关系带入现有工作流编辑器；可确认工作流名称、说明及后续运行时需要修改的输入。
 - 将已调试的工作流保存为模板，记录说明、标签和默认输入；在模板库查看步骤数并创建可编辑副本，也可导入或导出单文件 JSON 模板。
-- 为每次运行保存输入附件快照和实际运行标识，并提供独立的运行成果页面，集中展示文件名、来源步骤、大小和生成时间，支持按步骤和类型筛选、预览、下载及打包交付。
+- 在运行详情中按步骤查看已生成的文件和“未生成”状态，支持 CSV 与图片预览、单文件下载。独立的运行成果页面可按步骤和类型筛选、批量预览及打包交付。
 - 在运行详情页或 CLI 查看代理任务状态与进度，暂停后检查并继续，或取消任务。运行详情和已有成果仍可查看。
 - 将 CSV 行映射到工作流，逐行运行并保留每行对应的真实运行详情。
 - 为已保存的工作流设置每日或每周定时运行，可暂停、恢复或立即运行，并从运行记录查看每次执行结果。
@@ -191,28 +191,33 @@ python3 scripts/smoke_table_runs.py
 
 ## 产物查看、筛选与下载
 
-工作流运行结束后，在文件任务页的“任务模板库”选择对应模板，在打开的模板编辑器中从“最近运行”点击该次运行的“运行详情”。模板运行生成的文本结果也会登记到对应运行并显示在详情中。打开运行详情后，点击“运行成果”进入该次运行的集中成果页面。也可直接打开 `http://127.0.0.1:8765/run-artifacts?run_id=<运行编号>`。
+工作流运行后，打开 `http://127.0.0.1:8765/folder-tasks?run_id=<运行编号>` 查看详情。详情按工作流步骤列出声明的输出文件，已生成的文件可直接预览或单独下载。尚未生成的文件显示“未生成”。CSV 显示表格预览，图片显示图像预览。运行记录中的输入附件快照与工作流输出分开展示。
 
-成果页面列出该次运行步骤生成且仍存在的文件，并显示文件名、来源步骤、大小和生成时间。使用“按步骤筛选”和“按文件类型筛选”定位成果。选择“预览文件”可查看支持的文本、Markdown、图片和 CSV 文件内容；其他类型可在新窗口打开。选择“下载文件”保存单个原文件，或点击“下载本次运行全部成果”获取包含该次运行成果的 ZIP。点击来源步骤可返回运行详情并定位到该步骤的成果卡片。运行详情也保留自定义交付包功能，可勾选部分成果并编辑交付说明与包名，再导出附有中文说明和文件清单的 ZIP。
-
-也可通过 CLI 查看某次运行登记的成果。先用 `list` 获取成果编号，再用 `preview` 在终端查看 UTF-8 文本、JSON 或 SVG，或用 `download` 保存任意文件。
+下面的可复制示例会启动正式工作区 CLI，在临时工作区提交仓库自带的两份 CSV 到本地合并任务，真实生成 `combined.csv`、`chart.png` 和其他输出，再打开运行详情验证每个输出的预览和单文件下载。脚本使用本地执行器，不需要模型 API 密钥。浏览器验证需要安装 Chromium。
 
 ```sh
+python3 -m venv "${TMPDIR:-/tmp}/omniagent-artifact-gallery"
+"${TMPDIR:-/tmp}/omniagent-artifact-gallery/bin/python" -m pip install -e '.[dev,browser]'
+mkdir -p .tmp/playwright-browsers
+PLAYWRIGHT_BROWSERS_PATH=.tmp/playwright-browsers "${TMPDIR:-/tmp}/omniagent-artifact-gallery/bin/python" -m playwright install chromium
+PLAYWRIGHT_BROWSERS_PATH=.tmp/playwright-browsers "${TMPDIR:-/tmp}/omniagent-artifact-gallery/bin/python" scripts/smoke_run_output_gallery.py
+```
+
+脚本输出实际运行编号，使用该编号可在同一工作区打开运行详情。运行详情的交互验证会检查步骤归属、CSV/图片预览以及每个文件下载内容；成果汇总页还会验证筛选和 ZIP 下载。
+
+运行成果也可从简体中文 CLI 帮助查询。`list` 获取成果编号，`preview` 在终端显示 UTF-8 文本或 CSV，`download` 保存单个原文件。PNG 等图片通过运行详情网页预览。
+
+```sh
+omniagent folder-tasks artifacts --help
 omniagent folder-tasks artifacts list RUN_ID --data-dir .folder_tasks
 omniagent folder-tasks artifacts preview RUN_ID ARTIFACT_ID --data-dir .folder_tasks
-omniagent folder-tasks artifacts download RUN_ID ARTIFACT_ID .folder_tasks/summary.md \
+omniagent folder-tasks artifacts download RUN_ID ARTIFACT_ID .folder_tasks/chart.png \
   --data-dir .folder_tasks
 ```
 
-运行以下无密钥浏览器冒烟示例。脚本通过正式 CLI 启动工作区，并运行本地 CSV 工作流生成 Markdown、SVG 图片和 CSV 表格；随后在成果页验证步骤和类型筛选、三种文件预览、单文件及 ZIP 下载，以及返回来源步骤。
+也可打开独立的运行成果页面 `http://127.0.0.1:8765/run-artifacts?run_id=<运行编号>`。该页面列出本次运行生成且仍存在的文件，并显示文件名、来源步骤、大小和生成时间。使用“按步骤筛选”和“按文件类型筛选”定位成果。选择“预览文件”可查看支持的文本、Markdown、图片和 CSV 文件内容；其他类型可在新窗口打开。选择“下载文件”保存单个原文件，或点击“下载本次运行全部成果”获取包含该次运行成果的 ZIP。点击来源步骤可返回运行详情并定位到该步骤。运行详情也保留自定义交付包功能，可勾选部分成果并编辑交付说明与包名，再导出附有中文说明和文件清单的 ZIP。
 
-```sh
-python3 -m venv "${TMPDIR:-/tmp}/venv"
-"${TMPDIR:-/tmp}/venv/bin/python" -m pip install -e '.[dev,browser]'
-mkdir -p .tmp/playwright-browsers
-PLAYWRIGHT_BROWSERS_PATH=.tmp/playwright-browsers "${TMPDIR:-/tmp}/venv/bin/python" -m playwright install chromium
-PLAYWRIGHT_BROWSERS_PATH=.tmp/playwright-browsers "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_run_output_gallery.py
-```
+成果页面列出该次运行步骤生成且仍存在的文件，并显示文件名、来源步骤、大小和生成时间。使用“按步骤筛选”和“按文件类型筛选”定位成果。选择“预览文件”可查看支持的文本、Markdown、图片和 CSV 文件内容；其他类型可在新窗口打开。选择“下载文件”保存单个原文件，或点击“下载本次运行全部成果”获取包含该次运行成果的 ZIP。点击来源步骤可返回运行详情并定位到该步骤的成果卡片。运行详情也保留自定义交付包功能，可勾选部分成果并编辑交付说明与包名，再导出附有中文说明和文件清单的 ZIP。
 
 若希望保留产物并在浏览器继续查看，可使用下面的完整示例。
 

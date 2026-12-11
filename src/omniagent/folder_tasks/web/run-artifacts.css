@@ -10,10 +10,12 @@
 .artifact-count { margin-left: auto; padding-bottom: 9px; color: var(--muted); font-size: 13px; }
 .artifacts-list { display: grid; gap: 12px; padding-top: 16px; }
 .artifact-card { min-width: 0; padding: 16px 18px; border: 1px solid var(--line); border-radius: 9px; background: #fff; }
+.artifact-card.artifact-missing { border-color: #f0dfb4; background: #fffaf0; }
 .artifact-card[hidden] { display: none; }
 .artifact-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .artifact-filename { min-width: 0; margin: 0; color: var(--ink); font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
 .artifact-kind { flex: 0 0 auto; padding: 4px 8px; border-radius: 99px; color: #43536b; background: #f0f3f7; font-size: 11px; font-weight: 650; }
+.artifact-status-missing { flex: 0 0 auto; padding: 4px 8px; border-radius: 99px; color: #946200; background: #fff0c9; font-size: 11px; font-weight: 650; }
 .artifact-metadata { display: grid; grid-template-columns: 95px minmax(0, 1fr); gap: 7px 12px; margin: 14px 0 0; color: var(--muted); font-size: 13px; }
 .artifact-metadata dt { color: #65748a; }
 .artifact-metadata dd { min-width: 0; margin: 0; color: #34445b; overflow-wrap: anywhere; }

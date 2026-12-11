@@ -378,6 +378,10 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function availableRunArtifacts() {
+  return (state.run?.artifacts || []).filter((artifact) => artifact.status !== "missing");
+}
+
 function renderRun() {
   if (!state.run) return;
   const fileRun = isFileRun();
@@ -397,9 +401,10 @@ function renderRun() {
   const working = documents.filter((document) => activeStatuses.has(document.status)).length;
 
   runSection.hidden = false;
-  runArtifactsLink.hidden = state.run.artifacts.length === 0;
+  const availableArtifacts = availableRunArtifacts();
+  runArtifactsLink.hidden = availableArtifacts.length === 0;
   runArtifactsLink.href = `/run-artifacts?run_id=${encodeURIComponent(state.run.run_id)}`;
-  runArtifactsLink.textContent = `查看运行成果（${state.run.artifacts.length}）`;
+  runArtifactsLink.textContent = `查看运行成果（${availableArtifacts.length}）`;
   const hasWorkflowInputs = state.run.inputs
     && typeof state.run.inputs === "object"
     && !Array.isArray(state.run.inputs);
@@ -452,7 +457,7 @@ function renderRun() {
   } else if (failures) {
     runSummary.textContent = `${successes} 项结果已就绪 · ${failures} 项未成功，可单独重试。`;
   } else if (fileRun) {
-    runSummary.textContent = `已提供 ${state.run.inputs.length} 个附件，生成 ${state.run.artifacts.length} 项产物。`;
+    runSummary.textContent = `已提供 ${state.run.inputs.length} 个附件，生成 ${availableArtifacts.length} 项产物。`;
   } else if (state.run.execution === "task-recipe") {
     runSummary.textContent = "工作流已完成，可查看或下载本次运行成果。";
   } else {
@@ -653,66 +658,101 @@ async function loadInputPreview(input, key) {
 
 function renderArtifacts() {
   const artifacts = state.run?.artifacts || [];
-  const registeredIds = new Set(artifacts.map((artifact) => String(artifact.artifact_id ?? artifact.id)));
+  const availableArtifacts = artifacts.filter((artifact) => artifact.status !== "missing");
+  const registeredIds = new Set(availableArtifacts.map((artifact) => String(artifact.artifact_id ?? artifact.id)));
   state.selectedArtifactIds = new Set(
     [...state.selectedArtifactIds].filter((artifactId) => registeredIds.has(artifactId)),
   );
   const selectedKind = artifactFilter.value;
   const visible = artifacts.filter((artifact) =>
     selectedKind === "all" || artifactDisplayKind(artifact) === selectedKind);
-  artifactCount.textContent = String(artifacts.length);
+  artifactCount.textContent = String(availableArtifacts.length);
   artifactList.replaceChildren();
   artifactEmpty.hidden = artifacts.length > 0 && visible.length > 0;
   artifactEmpty.textContent = artifacts.length
     ? "此类型下没有产物。"
     : "本次运行暂无已登记且存在的产物。";
 
+  const stepGroups = new Map();
   for (const artifact of visible) {
-    const artifactId = String(artifact.artifact_id ?? artifact.id);
-    const nameText = String(artifact.path ?? artifact.name ?? "未命名产物");
-    const card = document.createElement("article");
-    card.className = "file-run-item artifact-item";
-    card.dataset.sourceStep = String(artifact.source_step || "未记录");
-    const heading = document.createElement("div");
-    heading.className = "artifact-item-heading";
-    const name = document.createElement("strong");
-    name.textContent = nameText;
-    name.title = nameText;
-    const selection = document.createElement("label");
-    selection.className = "artifact-select";
-    const checkbox = document.createElement("input");
-    checkbox.type = "checkbox";
-    checkbox.disabled = isRunActive() || state.deliveryExporting;
-    checkbox.checked = state.selectedArtifactIds.has(artifactId);
-    checkbox.setAttribute("aria-label", `选择交付成果：${nameText}`);
-    checkbox.addEventListener("change", () => {
-      if (checkbox.checked) state.selectedArtifactIds.add(artifactId);
-      else state.selectedArtifactIds.delete(artifactId);
-      updateDeliveryControls();
-    });
-    selection.append(checkbox, name);
-    const metadata = document.createElement("span");
-    metadata.textContent = `${artifactKindLabel(artifactDisplayKind(artifact))} · ${formatBytes(Number(artifact.size || 0))}`;
-    heading.append(selection, metadata);
-
-    const source = document.createElement("p");
-    source.className = "artifact-source";
-    source.textContent = `来源步骤：${artifact.source_step || "未记录"}`;
-
-    const actions = document.createElement("div");
-    actions.className = "artifact-actions";
-    const download = document.createElement("a");
-    download.className = "download-link";
-    download.href = artifact.download_url || "#";
-    download.download = nameText.split("/").pop();
-    download.textContent = "下载文件";
-    actions.append(download);
-
-    const preview = createArtifactPreview(artifact, artifactId, nameText);
-    card.append(heading, source, actions, preview);
-    artifactList.append(card);
+    const stepKey = String(artifact.source_step || artifact.source_step_name || "未记录");
+    const stepLabel = String(artifact.source_step_name || artifact.source_step || "未记录");
+    if (!stepGroups.has(stepKey)) stepGroups.set(stepKey, { label: stepLabel, artifacts: [] });
+    stepGroups.get(stepKey).artifacts.push(artifact);
   }
-  deliveryForm.hidden = artifacts.length === 0;
+
+  for (const [stepKey, group] of stepGroups) {
+    const section = document.createElement("section");
+    section.className = "artifact-step-group";
+    section.dataset.sourceStep = stepKey;
+    const stepHeading = document.createElement("h3");
+    stepHeading.className = "artifact-step-heading";
+    stepHeading.textContent = group.label;
+    const stepList = document.createElement("div");
+    stepList.className = "artifact-step-list";
+
+    for (const artifact of group.artifacts) {
+      const artifactId = String(artifact.artifact_id ?? artifact.id ?? artifact.path);
+      const path = String(artifact.path ?? artifact.name ?? "未命名产物");
+      const displayName = String(artifact.display_name || path);
+      const missing = artifact.status === "missing";
+      const card = document.createElement("article");
+      card.className = `file-run-item artifact-item${missing ? " artifact-missing" : ""}`;
+      card.dataset.sourceStep = stepKey;
+      const heading = document.createElement("div");
+      heading.className = "artifact-item-heading";
+      const name = document.createElement("strong");
+      name.textContent = displayName;
+      name.title = path;
+      const metadata = document.createElement("span");
+      metadata.textContent = missing
+        ? `${artifactKindLabel(artifactDisplayKind(artifact))} · 未生成`
+        : `${artifactKindLabel(artifactDisplayKind(artifact))} · ${formatBytes(Number(artifact.size || 0))}`;
+
+      if (missing) {
+        heading.append(name, metadata);
+        const source = document.createElement("p");
+        source.className = "artifact-source";
+        source.textContent = path;
+        card.append(heading, source);
+      } else {
+        const selection = document.createElement("label");
+        selection.className = "artifact-select";
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.disabled = isRunActive() || state.deliveryExporting;
+        checkbox.checked = state.selectedArtifactIds.has(artifactId);
+        checkbox.setAttribute("aria-label", `选择交付成果：${path}`);
+        checkbox.addEventListener("change", () => {
+          if (checkbox.checked) state.selectedArtifactIds.add(artifactId);
+          else state.selectedArtifactIds.delete(artifactId);
+          updateDeliveryControls();
+        });
+        selection.append(checkbox, name);
+        heading.append(selection, metadata);
+
+        const source = document.createElement("p");
+        source.className = "artifact-source";
+        source.textContent = path;
+
+        const actions = document.createElement("div");
+        actions.className = "artifact-actions";
+        const download = document.createElement("a");
+        download.className = "download-link";
+        download.href = artifact.download_url || "#";
+        download.download = path.split("/").pop();
+        download.textContent = "下载文件";
+        actions.append(download);
+
+        const preview = createArtifactPreview(artifact, artifactId, path);
+        card.append(heading, source, actions, preview);
+      }
+      stepList.append(card);
+    }
+    section.append(stepHeading, stepList);
+    artifactList.append(section);
+  }
+  deliveryForm.hidden = availableArtifacts.length === 0;
   updateDeliveryControls();
 }
 
@@ -853,6 +893,11 @@ function artifactKindLabel(kind) {
 function artifactDisplayKind(artifact) {
   if (["markdown", "csv", "image"].includes(artifact.kind)) return artifact.kind;
   if (artifact.kind === "text" || artifactSupportsTextPreview(artifact)) return "text";
+  const path = String(artifact.path || artifact.name || "").toLowerCase();
+  const mediaType = String(artifact.media_type || "").toLowerCase();
+  if (mediaType.startsWith("image/") || /\.(avif|bmp|gif|jpe?g|png|svg|webp)$/.test(path)) return "image";
+  if (mediaType.includes("csv") || path.endsWith(".csv")) return "csv";
+  if (mediaType.includes("markdown") || /\.(md|markdown)$/.test(path)) return "markdown";
   return "other";
 }
 

@@ -471,7 +471,12 @@ progress::-moz-progress-bar { border-radius: 8px; background: #5478e8; }
 .artifact-gallery-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .artifact-filter-label { display: flex; align-items: center; gap: 8px; color: #728198; font-size: 10px; white-space: nowrap; }
 .artifact-gallery-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 8px; padding: 10px; }
+.artifact-step-group { min-width: 0; padding: 10px; border: 1px solid #e8ecf2; border-radius: 8px; background: #fbfcfe; }
+.artifact-step-heading { margin: 0 0 9px; color: #40536b; font-size: 11px; font-weight: 700; }
+.artifact-step-list { display: grid; gap: 8px; }
 .artifact-item { display: grid; align-content: start; gap: 8px; }
+.artifact-missing { border-color: #f0dfb4; background: #fffaf0; }
+.artifact-missing .artifact-item-heading > span { color: var(--amber); font-weight: 650; }
 .artifact-item-heading strong { min-width: 0; overflow: hidden; color: #32445e; font-size: 10px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .artifact-item-heading > span { flex: 0 0 auto; color: #8793a3; font-size: 9px; }
 .artifact-source { margin: -3px 0 0; color: #728198; font-size: 9px; line-height: 1.4; overflow-wrap: anywhere; }
