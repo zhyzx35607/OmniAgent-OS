@@ -1041,6 +1041,9 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             except KeyError:
                 self._error("未找到此工作流触发链接。", 404)
                 return
+            except FileNotFoundError:
+                self._error("此触发链接对应的工作流定义已不存在。", 404)
+                return
             except (ValueError, TypeError, json.JSONDecodeError) as error:
                 self._error(str(error), 409 if "已停用" in str(error) else 400)
                 return
