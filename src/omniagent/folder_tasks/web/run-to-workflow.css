@@ -17,6 +17,7 @@
 .rt-status[data-status="succeeded"] { color: #33865a; }
 .rt-status[data-status="failed"] { color: #ad4545; }
 .rt-status[data-status="awaiting_approval"] { color: #9a6b17; }
+.rt-status[data-status="awaiting_input"] { color: #355c91; }
 .rt-progress-summary { margin: 0 0 13px; color: #66768a; font-size: 12px; line-height: 1.5; }
 .rt-condition-results { display: grid; gap: 9px; margin: 0 0 14px; padding: 12px 14px; border: 1px solid #dce5f2; border-radius: 8px; background: #f8faff; }
 .rt-condition-results-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
@@ -39,6 +40,7 @@
 .rt-step[data-status="succeeded"] .rt-step-state { background: #edf7f0; color: #328057; }
 .rt-step[data-status="failed"] .rt-step-state { background: #fff0f0; color: #ad4545; }
 .rt-step[data-status="awaiting_approval"] .rt-step-state { background: #fff7e6; color: #9a6b17; }
+.rt-step[data-status="awaiting_input"] .rt-step-state { background: #edf4ff; color: #355c91; }
 .rt-step-deps { color: #77869a; font-size: 11px; }
 .rt-step-content { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .rt-step-content details { min-width: 0; }
@@ -61,6 +63,13 @@
 .rt-variable-fields { display: grid; gap: 10px; }
 .rt-input-field-editor { display: grid; gap: 12px; padding-top: 4px; }
 .rt-approval-editor { display: grid; gap: 12px; padding: 15px; border: 1px solid #e1e7f0; border-radius: 9px; background: #fbfcfe; }
+.rt-human-input-editor { display: grid; gap: 12px; padding: 15px; border: 1px solid #dce5f2; border-radius: 9px; background: #f8faff; }
+.rt-human-input-add-controls { display: flex; align-items: end; gap: 12px; }
+.rt-human-input-add-controls .field-label { flex: 1; margin: 0; }
+.rt-human-input-step-list { display: grid; gap: 10px; }
+.rt-human-input-step-card { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid #e1e7f0; border-radius: 8px; background: #fff; }
+.rt-human-input-step-card .field-label { margin: 0; }
+.rt-human-input-default { display: flex; align-items: center; gap: 8px; color: #52647b; font-size: 12px; }
 .rt-condition-editor { display: grid; gap: 12px; padding: 15px; border: 1px solid #dce5f2; border-radius: 9px; background: #f8faff; }
 .rt-condition-step-list { display: grid; gap: 10px; }
 .rt-condition-step-card { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; padding: 12px 14px; border: 1px solid #e1e7f0; border-radius: 8px; background: #fff; }
@@ -71,6 +80,7 @@
 .rt-approval-step-card { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid #e1e7f0; border-radius: 8px; background: #fff; }
 .rt-approval-step-card .field-label { margin: 0; }
 .rt-approval-panel { border-color: #e7dcc4; background: #fffdf8; }
+.rt-human-input-panel { border-color: #d2deef; background: #f8fbff; }
 .rt-approval-result { display: grid; gap: 7px; padding: 12px; border: 1px solid #e9e2d3; border-radius: 8px; background: #fff; }
 .rt-approval-result strong, .rt-approval-history h3 { margin: 0; color: #465873; font-size: 12px; }
 .rt-approval-result pre { max-height: 320px; overflow: auto; margin: 0; padding: 10px; border-radius: 6px; background: #f8f8f5; color: #34445a; font: 12px/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -124,6 +134,8 @@
   .rt-card-heading .primary-button { width: 100%; }
   .rt-field-editor-heading { align-items: flex-start; flex-direction: column; }
   .rt-approval-editor { padding: 12px; }
+  .rt-human-input-editor { padding: 12px; }
+  .rt-human-input-add-controls { align-items: stretch; flex-direction: column; }
   .rt-condition-editor { padding: 12px; }
   .rt-condition-step-card { grid-template-columns: 1fr; }
   .rt-condition-step-card .rt-field-card-heading { grid-column: auto; }

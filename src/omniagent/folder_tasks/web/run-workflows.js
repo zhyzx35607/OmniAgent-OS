@@ -14,6 +14,9 @@ const editorTasks = document.querySelector("#editor-tasks");
 const editorConditionSteps = document.querySelector("#editor-condition-steps");
 const editorApprovalAdd = document.querySelector("#editor-approval-add");
 const editorApprovalSteps = document.querySelector("#editor-approval-steps");
+const editorHumanInputAdd = document.querySelector("#editor-human-input-add");
+const editorHumanInputAfter = document.querySelector("#editor-human-input-after");
+const editorHumanInputSteps = document.querySelector("#editor-human-input-steps");
 const editorInputFields = document.querySelector("#editor-input-fields");
 const editorFieldAdd = document.querySelector("#editor-field-add");
 const editorMessage = document.querySelector("#editor-message");
@@ -88,6 +91,128 @@ function editorTaskList() {
 
 function isApprovalTask(task) {
   return task?.payload?.type === "approval";
+}
+
+function isHumanInputTask(task) {
+  return task?.payload?.type === "human_input";
+}
+
+function refreshHumanInputSourceOptions() {
+  const selected = editorHumanInputAfter.value;
+  const tasks = editorTaskList();
+  const options = [el("option", "", "工作流开头")];
+  options[0].value = "";
+  for (const task of tasks) {
+    const id = taskId(task);
+    if (!id) continue;
+    const option = el("option", "", `${task.name || id}（${id}）`);
+    option.value = id;
+    options.push(option);
+  }
+  editorHumanInputAfter.replaceChildren(...options);
+  if (tasks.some((task) => taskId(task) === selected)) {
+    editorHumanInputAfter.value = selected;
+  } else {
+    editorHumanInputAfter.value = taskId(tasks[tasks.length - 1]) || "";
+  }
+}
+
+function renderHumanInputEditor() {
+  editorHumanInputSteps.replaceChildren();
+  let tasks;
+  try {
+    tasks = JSON.parse(editorTasks.value);
+  } catch {
+    editorHumanInputSteps.append(el("p", "rt-copy", "任务定义 JSON 有效后可配置人工输入步骤。"));
+    return;
+  }
+  if (!Array.isArray(tasks)) return;
+  const humanInputs = tasks
+    .map((task, index) => ({ task, index }))
+    .filter(({ task }) => isHumanInputTask(task));
+  if (!humanInputs.length) {
+    editorHumanInputSteps.append(el("p", "rt-copy", "当前工作流没有人工输入步骤。"));
+    return;
+  }
+  for (const { task, index } of humanInputs) {
+    const card = el("article", "rt-human-input-step-card");
+    const heading = el("div", "rt-field-card-heading");
+    heading.append(el("strong", "", `人工输入：${taskId(task) || `第 ${index + 1} 步`}`));
+    const remove = el("button", "text-button rt-human-input-remove", "移除步骤");
+    remove.type = "button";
+    remove.dataset.taskIndex = String(index);
+    heading.append(remove);
+    card.append(heading);
+
+    const promptLabel = el("label", "field-label", "填写说明");
+    const prompt = el("textarea", "rt-input");
+    prompt.rows = 3;
+    prompt.required = true;
+    prompt.value = task.payload.prompt || "";
+    prompt.placeholder = "说明需要填写或修改的内容。";
+    prompt.dataset.taskIndex = String(index);
+    prompt.dataset.humanInputPrompt = "true";
+    promptLabel.append(prompt);
+    card.append(promptLabel);
+
+    const defaultLabel = el("label", "rt-human-input-default");
+    const usePrevious = el("input");
+    usePrevious.type = "checkbox";
+    usePrevious.checked = task.payload.default_from_previous !== false;
+    usePrevious.dataset.taskIndex = String(index);
+    usePrevious.dataset.humanInputDefault = "true";
+    defaultLabel.append(usePrevious, el("span", "", "将上一步输出作为文本框默认内容"));
+    card.append(defaultLabel);
+    editorHumanInputSteps.append(card);
+  }
+}
+
+function addHumanInputTask() {
+  let tasks;
+  try {
+    tasks = JSON.parse(editorTasks.value);
+  } catch (error) {
+    throw new Error(`任务定义 JSON 无效：${error.message}`);
+  }
+  if (!Array.isArray(tasks)) throw new Error("任务定义必须是 JSON 数组。");
+  const sourceId = editorHumanInputAfter.value;
+  const sourceIndex = sourceId ? tasks.findIndex((task) => taskId(task) === sourceId) : -1;
+  if (sourceId && sourceIndex < 0) throw new Error("插入位置已不存在，请重新选择。");
+  const ids = new Set(tasks.map(taskId).filter(Boolean));
+  let suffix = 1;
+  while (ids.has(`human_input_${suffix}`)) suffix += 1;
+  const id = `human_input_${suffix}`;
+  const task = {
+    id,
+    depends_on: sourceId ? [sourceId] : [],
+    required_capabilities: [],
+    deadline_seconds: null,
+    max_attempts: 1,
+    payload: {
+      type: "human_input",
+      prompt: "请检查并填写后续步骤需要使用的正文。",
+      default_from_previous: Boolean(sourceId),
+    },
+  };
+  if (sourceId) {
+    for (const downstream of tasks.slice(sourceIndex + 1)) {
+      if (!Array.isArray(downstream.depends_on) || !downstream.depends_on.includes(sourceId)) continue;
+      downstream.depends_on = [...new Set(downstream.depends_on.map((dependency) => (
+        dependency === sourceId ? id : dependency
+      )))];
+    }
+  } else {
+    for (const downstream of tasks) {
+      if (downstream.depends_on === undefined
+        || (Array.isArray(downstream.depends_on) && downstream.depends_on.length === 0)) {
+        downstream.depends_on = [id];
+      }
+    }
+  }
+  tasks.splice(sourceIndex + 1, 0, task);
+  editorTasks.value = safeJson(tasks);
+  editorTasks.dispatchEvent(new Event("input", { bubbles: true }));
+  editorHumanInputAfter.value = id;
 }
 
 function renderConditionEditor() {
@@ -640,8 +765,10 @@ function showEditor(workflow) {
   editorDescription.value = workflow.description || "";
   editorConcurrency.value = workflow.max_concurrency || 1;
   editorTasks.value = safeJson(workflow.tasks || []);
+  refreshHumanInputSourceOptions();
   renderConditionEditor();
   renderApprovalEditor();
+  renderHumanInputEditor();
   renderInputFieldEditor(fieldList(workflow));
   renderExecuteFields(workflow);
 }
@@ -694,6 +821,17 @@ function collectEditedWorkflow() {
     const value = prompt.value.trim();
     if (!value) throw new Error(`确认步骤“${taskId(task) || `第 ${index + 1} 步`}”需要填写确认提示。`);
     task.payload = { ...(task.payload || {}), prompt: value };
+  }
+  for (const prompt of editorHumanInputSteps.querySelectorAll("[data-human-input-prompt]")) {
+    const index = Number(prompt.dataset.taskIndex);
+    const task = tasks[index];
+    const value = prompt.value.trim();
+    if (!value) throw new Error(`人工输入步骤“${taskId(task) || `第 ${index + 1} 步`}”需要填写说明。`);
+    task.payload = { ...(task.payload || {}), prompt: value };
+  }
+  for (const usePrevious of editorHumanInputSteps.querySelectorAll("[data-human-input-default]")) {
+    const task = tasks[Number(usePrevious.dataset.taskIndex)];
+    if (task) task.payload = { ...(task.payload || {}), default_from_previous: usePrevious.checked };
   }
   const inputFields = [...editorInputFields.querySelectorAll(".rt-input-field-card")].map(readEditorCard);
   const taskIds = new Set(tasks.map(taskId).filter(Boolean));
@@ -757,9 +895,11 @@ editorInputFields.addEventListener("click", (event) => {
 });
 
 editorTasks.addEventListener("input", () => {
+  refreshHumanInputSourceOptions();
   refreshEditorTaskOptions();
   renderConditionEditor();
   renderApprovalEditor();
+  renderHumanInputEditor();
 });
 editorConditionSteps.addEventListener("change", (event) => {
   if (!event.target.matches("[data-condition-field]")) return;
@@ -801,6 +941,49 @@ editorApprovalAdd.addEventListener("click", () => {
   } catch (error) {
     message(editorMessage, error.message, "error");
   }
+});
+editorHumanInputSteps.addEventListener("input", (event) => {
+  if (!event.target.matches("[data-human-input-prompt]")) return;
+  const tasks = editorTaskList();
+  const task = tasks[Number(event.target.dataset.taskIndex)];
+  if (!task) return;
+  task.payload = { ...(task.payload || {}), prompt: event.target.value };
+  editorTasks.value = safeJson(tasks);
+});
+editorHumanInputSteps.addEventListener("change", (event) => {
+  if (!event.target.matches("[data-human-input-default]")) return;
+  const tasks = editorTaskList();
+  const task = tasks[Number(event.target.dataset.taskIndex)];
+  if (!task) return;
+  task.payload = { ...(task.payload || {}), default_from_previous: event.target.checked };
+  editorTasks.value = safeJson(tasks);
+});
+editorHumanInputAdd.addEventListener("click", () => {
+  try {
+    addHumanInputTask();
+    message(editorMessage, "已插入人工输入步骤，并将直接下游步骤接续到该步骤。", "success");
+  } catch (error) {
+    message(editorMessage, error.message, "error");
+  }
+});
+editorHumanInputSteps.addEventListener("click", (event) => {
+  const remove = event.target.closest(".rt-human-input-remove");
+  if (!remove) return;
+  const tasks = editorTaskList();
+  const index = Number(remove.dataset.taskIndex);
+  const task = tasks[index];
+  if (!Number.isInteger(index) || index < 0 || index >= tasks.length || !isHumanInputTask(task)) return;
+  const removedId = taskId(task);
+  const priorDependencies = Array.isArray(task.depends_on) ? task.depends_on : [];
+  for (const downstream of tasks) {
+    if (!Array.isArray(downstream.depends_on) || !downstream.depends_on.includes(removedId)) continue;
+    downstream.depends_on = [...new Set(downstream.depends_on.flatMap((dependency) => (
+      dependency === removedId ? priorDependencies : [dependency]
+    )))];
+  }
+  tasks.splice(index, 1);
+  editorTasks.value = safeJson(tasks);
+  editorTasks.dispatchEvent(new Event("input", { bubbles: true }));
 });
 editorApprovalSteps.addEventListener("click", (event) => {
   const remove = event.target.closest(".rt-approval-remove");

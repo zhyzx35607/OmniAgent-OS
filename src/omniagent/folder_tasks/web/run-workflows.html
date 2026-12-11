@@ -53,6 +53,11 @@
             <div class="rt-field-editor-heading"><div><h3 id="approval-editor-title">人工确认步骤</h3><p class="rt-copy">确认步骤会等待其依赖的任务完成。后续任务依赖确认步骤后，确认通过时才会继续执行。</p></div><button id="editor-approval-add" class="text-button" type="button">添加人工确认步骤</button></div>
             <div id="editor-approval-steps" class="rt-approval-step-list"></div>
           </section>
+          <section class="rt-human-input-editor" aria-labelledby="human-input-editor-title">
+            <div class="rt-field-editor-heading"><div><h3 id="human-input-editor-title">人工输入步骤</h3><p class="rt-copy">工作流会在这里暂停，等待用户填写正文。后续步骤依赖此步骤后会使用提交的内容继续运行。</p></div></div>
+            <div class="rt-human-input-add-controls"><label class="field-label" for="editor-human-input-after">插入到哪个步骤后<select id="editor-human-input-after" class="rt-input"></select></label><button id="editor-human-input-add" class="text-button" type="button">插入人工输入步骤</button></div>
+            <div id="editor-human-input-steps" class="rt-human-input-step-list"></div>
+          </section>
           <section class="rt-input-field-editor" aria-labelledby="input-fields-title">
             <div class="rt-field-editor-heading"><div><h3 id="input-fields-title">运行表单字段</h3><p class="rt-copy">为任务配置名称、填写说明和输入类型，运行者只需填写这里的内容。</p></div><button id="editor-field-add" class="text-button" type="button">添加输入字段</button></div>
             <div id="editor-input-fields" class="rt-input-field-list"></div>

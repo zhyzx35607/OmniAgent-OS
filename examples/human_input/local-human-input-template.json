@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "id": "local-human-input",
+  "name": "本地人工修改初稿",
+  "description": "先生成一份初稿，等待用户修改后将提交正文写入最终稿文件。",
+  "tags": ["人工输入", "本地运行"],
+  "step_count": 3,
+  "default_inputs": {},
+  "workflow": {
+    "schema_version": 1,
+    "id": "local-human-input-definition",
+    "name": "本地人工修改初稿",
+    "description": "生成初稿，等待人工输入修改后的正文，再输出最终稿文件。",
+    "source_run_id": "local-human-input-example",
+    "max_concurrency": 1,
+    "tasks": [
+      {
+        "id": "draft",
+        "payload": {
+          "operation": "copy",
+          "input": "项目进展：本周完成用户访谈，整理出三个主要需求。下一步计划继续确认交付范围。"
+        }
+      },
+      {
+        "id": "human_input",
+        "depends_on": ["draft"],
+        "payload": {
+          "type": "human_input",
+          "prompt": "请先查看上一步生成的初稿，修改后提交最终正文。",
+          "default_from_previous": true
+        }
+      },
+      {
+        "id": "final_file",
+        "depends_on": ["human_input"],
+        "payload": {
+          "operation": "write_file",
+          "filename": "最终稿.md"
+        }
+      }
+    ]
+  }
+}

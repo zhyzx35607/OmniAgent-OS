@@ -600,6 +600,9 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             ]
             self._json({"workflows": workflows})
             return
+        if path == "/api/run-workflows/runs":
+            self._json({"runs": self._run_workflow_service().list_runs()})
+            return
         workflow_match = re.fullmatch(r"/api/run-workflows/([A-Za-z0-9_-]+)", path)
         if workflow_match:
             try:
@@ -1044,6 +1047,40 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        human_input_match = re.fullmatch(
+            r"/api/run-replay/([a-f0-9]{32})/human-input", path
+        )
+        if human_input_match:
+            try:
+                request = self._body()
+                if (
+                    not isinstance(request, dict)
+                    or set(request) != {"text"}
+                    or not isinstance(request["text"], str)
+                ):
+                    raise ValueError("人工输入请求必须只包含文本字段 text。")
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            try:
+                run = self._run_workflow_service().submit_human_input(
+                    human_input_match.group(1), request["text"]
+                )
+            except KeyError:
+                self._error("未找到此工作流运行。", 404)
+                return
+            except ValueError as error:
+                try:
+                    self._run_workflow_service().detail(human_input_match.group(1))
+                except KeyError:
+                    self._error("未找到此工作流运行。", 404)
+                    return
+                except ValueError:
+                    pass
+                self._error(str(error), 409)
+                return
+            self._json({"run": run})
+            return
         approval_match = re.fullmatch(
             r"/api/run-replay/([a-f0-9]{32})/approval", path
         )

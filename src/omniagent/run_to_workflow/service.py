@@ -13,7 +13,12 @@ from typing import Any
 
 from ..run_replay.runner import _validate_operations, decide_approval, show_run
 from ..workflow_input_forms import validate_workflow_input_values
-from . import RunWorkflowDefinition, RunWorkflowStore, create_run_from_workflow
+from . import (
+    RunWorkflowDefinition,
+    RunWorkflowStore,
+    create_run_from_workflow,
+    resume_human_input,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -25,9 +30,11 @@ class RunWorkflowService:
         self.root = Path(root).expanduser().resolve()
         self.runs = self.root / "run-replay"
         self.artifacts = self.root / "run-replay-artifacts"
+        self.output_directory = self.root / "workflow-output"
         self.progress_dir = self.root / "run-replay-progress"
         self.progress_dir.mkdir(parents=True, exist_ok=True)
         self.definitions = RunWorkflowStore(self.root / "run-workflows")
+        self._human_input_lock = threading.Lock()
 
     def start(self, workflow_id: str, values: object) -> dict[str, str]:
         definition = self.definitions.get(workflow_id)
@@ -81,7 +88,9 @@ class RunWorkflowService:
     def list_runs(self) -> list[dict[str, Any]]:
         """Return saved and currently running workflow records for the history page."""
         summaries: dict[str, tuple[int, dict[str, Any]]] = {}
-        for directory in (self.runs, self.progress_dir):
+        # Progress is scanned first so a durable run record takes precedence if
+        # the process stopped between updating the run and progress snapshots.
+        for directory in (self.progress_dir, self.runs):
             if not directory.is_dir():
                 continue
             for path in directory.glob("*.json"):
@@ -133,6 +142,31 @@ class RunWorkflowService:
             artifacts=self.artifacts,
         )
 
+    def submit_human_input(self, run_id: str, text: str) -> dict[str, Any]:
+        """Save a user's text and continue the paused workflow from that step."""
+        with self._human_input_lock:
+            if not isinstance(text, str):
+                raise ValueError("人工输入内容必须是文本。")
+            run = self.detail(run_id)
+            human_input = run.get("human_input")
+            if (
+                run.get("status") != "awaiting_input"
+                or not isinstance(human_input, dict)
+                or human_input.get("status") != "pending"
+            ):
+                raise ValueError("此运行当前不在等待人工输入。")
+
+            resume_human_input(
+                run_id,
+                text,
+                runs=self.runs,
+                artifacts=self.artifacts,
+                output_directory=self.output_directory,
+            )
+            updated = self.detail(run_id)
+            self._write_progress(run_id, updated)
+            return updated
+
     def _execute(
         self,
         run_id: str,
@@ -159,6 +193,7 @@ class RunWorkflowService:
                 values=values,
                 run_id=run_id,
                 on_step=on_step,
+                output_directory=self.output_directory,
             )
             final = show_run(run_id, runs=self.runs, artifacts=self.artifacts)
             snapshot.clear()

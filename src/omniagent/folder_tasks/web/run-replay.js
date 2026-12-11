@@ -13,6 +13,13 @@ const runSelectedBranches = document.querySelector("#run-selected-branches");
 const runResultLink = document.querySelector("#run-result-link");
 const runSteps = document.querySelector("#run-steps");
 const runMessage = document.querySelector("#run-message");
+const humanInputPanel = document.querySelector("#human-input-panel");
+const humanInputStatus = document.querySelector("#human-input-status");
+const humanInputPrompt = document.querySelector("#human-input-prompt");
+const humanInputForm = document.querySelector("#human-input-form");
+const humanInputText = document.querySelector("#human-input-text");
+const humanInputMessage = document.querySelector("#human-input-message");
+const humanInputSubmit = document.querySelector("#human-input-submit");
 const approvalPanel = document.querySelector("#approval-panel");
 const approvalStatus = document.querySelector("#approval-status");
 const approvalPrompt = document.querySelector("#approval-prompt");
@@ -43,6 +50,7 @@ const statusNames = {
   skipped: "已跳过",
   cancelled: "已取消",
   awaiting_approval: "等待人工确认",
+  awaiting_input: "等待填写",
   rejected: "已拒绝",
 };
 const approvalStatusNames = { pending: "等待确认", approved: "已确认", rejected: "已拒绝" };
@@ -50,6 +58,7 @@ let currentRun = null;
 let currentRunId = null;
 let progressTimer = null;
 let progressLoading = false;
+let humanInputSubmitting = false;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -235,8 +244,9 @@ function renderSteps(run) {
   const running = states.filter((status) => status === "running").length;
   const failed = states.filter((status) => status === "failed").length;
   const waiting = states.filter((status) => ["pending", "queued"].includes(status)).length;
+  const awaitingInput = states.filter((status) => status === "awaiting_input").length;
   runProgressSummary.textContent = tasks.length
-    ? `已完成 ${completed} / ${tasks.length} 步${running ? ` · ${running} 步运行中` : ""}${waiting ? ` · ${waiting} 步等待执行` : ""}${failed ? ` · ${failed} 步失败` : ""}`
+    ? `已完成 ${completed} / ${tasks.length} 步${running ? ` · ${running} 步运行中` : ""}${awaitingInput ? ` · ${awaitingInput} 步等待填写` : ""}${waiting ? ` · ${waiting} 步等待执行` : ""}${failed ? ` · ${failed} 步失败` : ""}`
     : "";
   runSteps.replaceChildren();
   for (const task of tasks) {
@@ -312,6 +322,53 @@ function renderApproval(run) {
   for (const button of approvalButtons) button.disabled = !pending;
   approvalComment.disabled = !pending;
   document.querySelector("#approval-form").hidden = !pending;
+}
+
+function renderHumanInput(run) {
+  const input = run.human_input;
+  const pending = String(run.status || "").toLowerCase() === "awaiting_input"
+    && input?.status === "pending";
+  humanInputPanel.hidden = !pending;
+  if (!pending) {
+    humanInputSubmitting = false;
+    return;
+  }
+
+  humanInputStatus.textContent = "等待填写";
+  humanInputStatus.dataset.status = "awaiting_input";
+  humanInputPrompt.textContent = input.prompt || "请填写或修改内容后继续工作流。";
+  const stepId = input.step_id || "";
+  if (humanInputText.dataset.stepId !== stepId) {
+    const defaultValue = input.default_value ?? "";
+    humanInputText.value = typeof defaultValue === "string" ? defaultValue : formatJson(defaultValue);
+    humanInputText.dataset.stepId = stepId;
+    message(humanInputMessage, "");
+  }
+  humanInputText.disabled = humanInputSubmitting;
+  humanInputSubmit.disabled = humanInputSubmitting;
+}
+
+async function submitHumanInput(event) {
+  event.preventDefault();
+  if (!currentRunId || String(currentRun?.status || "").toLowerCase() !== "awaiting_input" || humanInputSubmit.disabled) return;
+
+  humanInputSubmitting = true;
+  humanInputSubmit.disabled = true;
+  humanInputText.disabled = true;
+  message(humanInputMessage, "正在提交内容并继续工作流…");
+  try {
+    await request(`/api/run-replay/${encodeURIComponent(currentRunId)}/human-input`, {
+      method: "POST",
+      body: JSON.stringify({ text: humanInputText.value }),
+    });
+    message(humanInputMessage, "内容已提交，工作流正在继续运行。");
+    await refreshProgress(currentRunId);
+  } catch (error) {
+    humanInputSubmitting = false;
+    message(humanInputMessage, error.message, "error");
+    humanInputSubmit.disabled = false;
+    humanInputText.disabled = false;
+  }
 }
 
 async function submitApproval(decision) {
@@ -391,6 +448,7 @@ async function loadFinalRun(runId) {
     updateRunHeader(currentRun, runId);
     renderSteps(currentRun);
     renderApproval(currentRun);
+    renderHumanInput(currentRun);
     message(approvalMessage, "");
     const success = currentRun.status === "succeeded";
     savePanel.hidden = !success;
@@ -427,14 +485,19 @@ async function refreshProgress(runId) {
       return;
     }
     savePanel.hidden = true;
-    if (status === "awaiting_approval") {
+    if (status === "awaiting_approval" || status === "awaiting_input") {
       const result = await request(`/api/run-replay/${encodeURIComponent(runId)}`);
       currentRun = result.run || result;
+      updateRunHeader(currentRun, runId);
+      renderSteps(currentRun);
     }
     renderApproval(currentRun);
+    renderHumanInput(currentRun);
     message(runMessage, status === "awaiting_approval"
       ? "运行正在等待人工确认，状态会在确认后自动更新。"
-      : "工作流正在执行，步骤进度和输出会自动更新。");
+      : status === "awaiting_input"
+        ? "工作流正在等待你填写内容，提交后会继续执行。"
+        : "工作流正在执行，步骤进度和输出会自动更新。");
   } catch (error) {
     if (currentRunId === runId) message(runMessage, error.message, "error");
   } finally {
@@ -462,6 +525,7 @@ function loadRun(runId) {
 document.querySelector("#approval-record").addEventListener("click", () => submitApproval("comment"));
 document.querySelector("#approval-approve").addEventListener("click", () => submitApproval("approve"));
 document.querySelector("#approval-reject").addEventListener("click", () => submitApproval("reject"));
+humanInputForm.addEventListener("submit", submitHumanInput);
 document.querySelector("#run-refresh")?.addEventListener("click", () => {
   if (currentRunId) refreshProgress(currentRunId);
 });

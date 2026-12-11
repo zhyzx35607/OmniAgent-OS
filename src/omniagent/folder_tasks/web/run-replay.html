@@ -47,6 +47,16 @@
           <p id="run-progress-summary" class="rt-progress-summary" role="status" aria-live="polite"></p>
           <div id="run-steps" class="rt-steps"></div>
         </section>
+        <section id="human-input-panel" class="card rt-panel rt-human-input-panel" aria-labelledby="human-input-title" hidden>
+          <div class="panel-heading"><div><p class="eyebrow">补充内容</p><h2 id="human-input-title">等待填写</h2></div><span id="human-input-status" class="rt-status">等待填写</span></div>
+          <p id="human-input-prompt" class="rt-copy"></p>
+          <form id="human-input-form" class="rt-form">
+            <label class="field-label" for="human-input-text">填写或修改正文<textarea id="human-input-text" class="rt-input" rows="10" required></textarea></label>
+            <p class="field-hint">内容会作为后续步骤的输入。提交后工作流将继续运行。</p>
+            <p id="human-input-message" class="message" role="status" aria-live="polite" hidden></p>
+            <div class="rt-actions"><button id="human-input-submit" class="primary-button" type="submit">提交并继续</button></div>
+          </form>
+        </section>
         <section id="approval-panel" class="card rt-panel rt-approval-panel" aria-labelledby="approval-title" hidden>
           <div class="panel-heading"><div><p class="eyebrow">人工确认</p><h2 id="approval-title">等待审核</h2></div><span id="approval-status" class="rt-status"></span></div>
           <p id="approval-prompt" class="rt-copy"></p>

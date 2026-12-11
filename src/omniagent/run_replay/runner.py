@@ -21,7 +21,7 @@ from ..execution_engine import ExecutionEngine, TaskGraph, TaskSpec, TaskState
 
 SCHEMA_VERSION = 1
 _RUN_ID = re.compile(r"^[0-9a-f]{32}$")
-_OPERATIONS = {"copy", "prefix", "append"}
+_OPERATIONS = {"copy", "prefix", "append", "write_file"}
 _RUN_LOCKS: dict[str, threading.RLock] = {}
 _RUN_LOCKS_GUARD = threading.Lock()
 
@@ -79,10 +79,17 @@ def _validate_operations(tasks: tuple[TaskSpec, ...]) -> None:
                 raise ValueError(
                     f"task {task.task_id}: condition task {source_id!r} must be a direct dependency"
                 )
-        if task.payload.get("type") == "approval":
+        step_type = task.payload.get("type")
+        if step_type in {"approval", "human_input"}:
             prompt = task.payload.get("prompt")
             if not isinstance(prompt, str) or not prompt.strip():
-                raise ValueError(f"task {task.task_id}: approval prompt must be non-empty text")
+                raise ValueError(f"task {task.task_id}: {step_type} prompt must be non-empty text")
+            if step_type == "human_input":
+                default_from_previous = task.payload.get("default_from_previous", False)
+                if not isinstance(default_from_previous, bool):
+                    raise ValueError(
+                        f"task {task.task_id}: default_from_previous must be a boolean"
+                    )
             continue
         operation = task.payload.get("operation")
         if not isinstance(operation, str) or operation not in _OPERATIONS:
@@ -95,6 +102,8 @@ def _validate_operations(tasks: tuple[TaskSpec, ...]) -> None:
             raise ValueError(f"task {task.task_id}: prefix must be text")
         if operation == "append" and not isinstance(task.payload.get("suffix", ""), str):
             raise ValueError(f"task {task.task_id}: suffix must be text")
+        if operation == "write_file":
+            _validate_output_filename(task.task_id, task.payload.get("filename"))
 
 
 def _run_graph(
@@ -104,7 +113,10 @@ def _run_graph(
     cached: dict[str, Any] | None = None,
     execute_steps: set[str] | None = None,
     awaiting_step: str | None = None,
+    awaiting_status: str = "awaiting_approval",
     on_step: Callable[[dict[str, Any]], None] | None = None,
+    run_id: str | None = None,
+    output_directory: str | Path | None = None,
 ) -> dict[str, Any]:
     prior = cached or {}
     selected = ({task.task_id for task in graph.tasks}
@@ -127,7 +139,10 @@ def _run_graph(
             prior=prior,
             selected=selected,
             awaiting_step=awaiting_step,
+            awaiting_status=awaiting_status,
             on_step=on_step,
+            run_id=run_id,
+            output_directory=output_directory,
         )
     execution_tasks = tuple(
         TaskSpec(
@@ -165,6 +180,10 @@ def _run_graph(
                 if len(dependencies) == 1:
                     return next(iter(dependencies.values()))
                 return dependencies
+            if payload.get("type") == "human_input":
+                if payload.get("default_from_previous") and dependencies:
+                    return _dependency_text(dependencies)
+                return ""
             operation = payload["operation"]
             if operation == "copy":
                 return payload["input"]
@@ -178,6 +197,19 @@ def _run_graph(
                 if value is None and "input" not in payload:
                     value = _dependency_text(dependencies)
                 return _display_value(value) + payload.get("suffix", "")
+            if operation == "write_file":
+                value = payload.get("input")
+                if value is None and "input" not in payload:
+                    value = _dependency_text(dependencies)
+                content = _display_value(value)
+                output_path = _write_workflow_file(
+                    output_directory,
+                    run_id,
+                    task.task_id,
+                    payload["filename"],
+                    content,
+                )
+                return {"filename": payload["filename"], "path": output_path, "content": content}
             raise ValueError(f"task {task.task_id}: unsupported operation {operation!r}")
         finally:
             duration_ns[task.task_id] += time.monotonic_ns() - started_ns
@@ -209,13 +241,13 @@ def _run_graph(
             }
     if (awaiting_step is not None
             and outcomes_by_id[awaiting_step]["state"] == TaskState.SUCCEEDED.value):
-        outcomes_by_id[awaiting_step]["state"] = "awaiting_approval"
+        outcomes_by_id[awaiting_step]["state"] = awaiting_status
     else:
         awaiting_step = None
     rows = [outcomes_by_id[task_id] for task_id in graph.topological_order()]
     states = [row["state"] for row in rows]
     status = (
-        "awaiting_approval" if awaiting_step is not None
+        awaiting_status if awaiting_step is not None
         else "failed" if any(state in {TaskState.FAILED.value, TaskState.TIMED_OUT.value}
                              for state in states)
         else "cancelled" if TaskState.CANCELLED.value in states
@@ -223,6 +255,7 @@ def _run_graph(
     )
     summary = {state.value: states.count(state.value) for state in TaskState}
     summary["awaiting_approval"] = states.count("awaiting_approval")
+    summary["awaiting_input"] = states.count("awaiting_input")
     outcomes = {
         "schema_version": 1,
         "graph_id": graph.graph_id,
@@ -246,7 +279,10 @@ def _run_conditional_graph(
     prior: dict[str, Any],
     selected: set[str],
     awaiting_step: str | None,
+    awaiting_status: str,
     on_step: Callable[[dict[str, Any]], None] | None,
+    run_id: str | None,
+    output_directory: str | Path | None,
 ) -> dict[str, Any]:
     """Run condition-bearing graphs in readiness waves so conditions see final outcomes."""
     task_by_id = {task.task_id: task for task in graph.tasks}
@@ -341,6 +377,10 @@ def _run_conditional_graph(
                     if len(dependencies) == 1:
                         return next(iter(dependencies.values()))
                     return dependencies
+                if payload.get("type") == "human_input":
+                    if payload.get("default_from_previous") and dependencies:
+                        return _dependency_text(dependencies)
+                    return ""
                 operation = payload["operation"]
                 if operation == "copy":
                     return payload["input"]
@@ -354,6 +394,20 @@ def _run_conditional_graph(
                     if value is None and "input" not in payload:
                         value = _dependency_text(dependencies)
                     return _display_value(value) + payload.get("suffix", "")
+                if operation == "write_file":
+                    value = payload.get("input")
+                    if value is None and "input" not in payload:
+                        value = _dependency_text(dependencies)
+                    content = _display_value(value)
+                    output_path = _write_workflow_file(
+                        output_directory,
+                        run_id,
+                        task.task_id,
+                        payload["filename"],
+                        content,
+                    )
+                    return {"filename": payload["filename"], "path": output_path,
+                            "content": content}
                 raise ValueError(f"task {task.task_id}: unsupported operation {operation!r}")
             finally:
                 duration_ns[spec.task_id] += time.monotonic_ns() - started_ns
@@ -378,13 +432,13 @@ def _run_conditional_graph(
         if rows[task_id]["state"] == "pending":
             rows[task_id]["state"] = "skipped"
     if awaiting_step is not None and rows[awaiting_step]["state"] == TaskState.SUCCEEDED.value:
-        rows[awaiting_step]["state"] = "awaiting_approval"
+        rows[awaiting_step]["state"] = awaiting_status
     else:
         awaiting_step = None
     ordered_rows = [rows[task_id] for task_id in graph.topological_order()]
     states = [row["state"] for row in ordered_rows]
     status = (
-        "awaiting_approval" if awaiting_step is not None
+        awaiting_status if awaiting_step is not None
         else "failed" if any(state in {TaskState.FAILED.value, TaskState.TIMED_OUT.value}
                              for state in states)
         else "cancelled" if TaskState.CANCELLED.value in states
@@ -392,6 +446,7 @@ def _run_conditional_graph(
     )
     summary = {state.value: states.count(state.value) for state in TaskState}
     summary["awaiting_approval"] = states.count("awaiting_approval")
+    summary["awaiting_input"] = states.count("awaiting_input")
     return {
         "schema_version": 1,
         "graph_id": graph.graph_id,
@@ -442,7 +497,10 @@ def _execute_workflow(
         cached=prior,
         execute_steps=selected,
         awaiting_step=approval_step,
+        awaiting_status=awaiting_status,
         on_step=on_step,
+        run_id=run_id,
+        output_directory=output_directory,
     )
     if outcomes["status"] != "awaiting_approval":
         approval_step = None
