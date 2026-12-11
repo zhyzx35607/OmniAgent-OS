@@ -6,6 +6,8 @@ const runsMessage = document.querySelector("#runs-message");
 const runTitle = document.querySelector("#run-title");
 const runSubtitle = document.querySelector("#run-subtitle");
 const runStatus = document.querySelector("#run-status");
+const runProgressSummary = document.querySelector("#run-progress-summary");
+const runResultLink = document.querySelector("#run-result-link");
 const runSteps = document.querySelector("#run-steps");
 const runMessage = document.querySelector("#run-message");
 const approvalPanel = document.querySelector("#approval-panel");
@@ -29,16 +31,22 @@ const saveMessage = document.querySelector("#save-message");
 const saveSubmit = document.querySelector("#save-submit");
 
 const statusNames = {
-  succeeded: "已成功",
+  succeeded: "已完成",
   failed: "失败",
   running: "运行中",
-  pending: "排队中",
+  timed_out: "已超时",
+  pending: "等待执行",
+  queued: "等待执行",
+  skipped: "已跳过",
+  cancelled: "已取消",
   awaiting_approval: "等待人工确认",
   rejected: "已拒绝",
 };
 const approvalStatusNames = { pending: "等待确认", approved: "已确认", rejected: "已拒绝" };
 let currentRun = null;
 let currentRunId = null;
+let progressTimer = null;
+let progressLoading = false;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -73,12 +81,28 @@ function workflowTasks(run) {
 }
 
 function stepMap(run) {
-  return new Map((Array.isArray(run.steps) ? run.steps : []).map((step) => [step.step_id, step]));
+  if (Array.isArray(run.steps)) {
+    return new Map(run.steps.map((step) => [step.step_id, step]));
+  }
+  if (run.steps && typeof run.steps === "object") {
+    return new Map(Object.entries(run.steps).map(([stepId, step]) => [stepId, { step_id: stepId, ...step }]));
+  }
+  return new Map();
 }
 
 function formatJson(value) {
   if (value === undefined) return "未设置";
   try { return JSON.stringify(value, null, 2); } catch { return String(value); }
+}
+
+function formatOutput(value) {
+  if (value === undefined) return "尚未产生输出";
+  if (typeof value === "string") return value;
+  return formatJson(value);
+}
+
+function isTerminal(status) {
+  return ["succeeded", "failed", "rejected", "cancelled"].includes(status);
 }
 
 function renderRuns(items) {
@@ -119,14 +143,27 @@ async function loadRuns() {
 function renderSteps(run) {
   const tasks = workflowTasks(run);
   const details = stepMap(run);
+  const states = tasks.map((task) => {
+    const id = task.id || task.task_id;
+    return String(details.get(id)?.status || "pending").toLowerCase();
+  });
+  const completed = states.filter((status) => status === "succeeded").length;
+  const running = states.filter((status) => status === "running").length;
+  const failed = states.filter((status) => status === "failed").length;
+  const waiting = states.filter((status) => ["pending", "queued"].includes(status)).length;
+  runProgressSummary.textContent = tasks.length
+    ? `已完成 ${completed} / ${tasks.length} 步${running ? ` · ${running} 步运行中` : ""}${waiting ? ` · ${waiting} 步等待执行` : ""}${failed ? ` · ${failed} 步失败` : ""}`
+    : "";
   runSteps.replaceChildren();
   for (const task of tasks) {
     const id = task.id || task.task_id;
     const step = details.get(id) || {};
+    const status = String(step.status || "pending").toLowerCase();
     const card = el("article", "rt-step");
+    card.dataset.status = status;
     const heading = el("div", "rt-step-heading");
     heading.append(el("strong", "", id));
-    heading.append(el("span", "rt-step-state", statusName(step.status)));
+    heading.append(el("span", "rt-step-state", statusName(status)));
     const depends = Array.isArray(task.depends_on) ? task.depends_on : [];
     heading.append(el("span", "rt-step-deps", depends.length ? `连接：${depends.join("、")}` : "起始步骤"));
     card.append(heading);
@@ -140,9 +177,22 @@ function renderSteps(run) {
     actual.append(el("pre", "", formatJson({ input: step.input, output: step.output })));
     content.append(actual);
     card.append(content);
+    if (step.output !== undefined || status === "running" || status === "failed" || status === "succeeded") {
+      const output = el("section", "rt-step-live-output");
+      output.append(el("strong", "", status === "running" ? "当前输出" : "步骤输出"));
+      output.append(el("pre", "", formatOutput(step.output)));
+      card.append(output);
+    }
+    if (step.error) {
+      const error = el("p", "rt-step-error", `失败原因：${step.error}`);
+      card.append(error);
+    }
     runSteps.append(card);
   }
-  if (!tasks.length) runSteps.append(el("p", "rt-copy", "该运行没有可显示的工作流步骤。"));
+  if (!tasks.length) {
+    runProgressSummary.textContent = "该运行没有可显示的工作流步骤。";
+    runSteps.append(el("p", "rt-copy", "该运行没有可显示的工作流步骤。"));
+  }
 }
 
 function renderApproval(run) {
@@ -238,18 +288,23 @@ function renderVariableChoices(run) {
   }
 }
 
-async function loadRun(runId) {
-  currentRunId = runId;
-  runsView.hidden = true;
-  runView.hidden = false;
-  message(runMessage, "正在读取运行详情…");
+function updateRunHeader(run, runId) {
+  runTitle.textContent = run.workflow?.name || `运行 ${runId.slice(0, 8)}`;
+  runSubtitle.textContent = `运行编号：${run.run_id || runId}`;
+  runStatus.textContent = statusName(run.status);
+  runStatus.dataset.status = run.status || "";
+}
+
+function updateResultLink(runId) {
+  runResultLink.href = `/run-replay/${encodeURIComponent(runId)}#steps-title`;
+  runResultLink.hidden = false;
+}
+
+async function loadFinalRun(runId) {
   try {
     const data = await request(`/api/run-replay/${encodeURIComponent(runId)}`);
     currentRun = data.run || data;
-    runTitle.textContent = currentRun.workflow?.name || `运行 ${runId.slice(0, 8)}`;
-    runSubtitle.textContent = `运行编号：${currentRun.run_id || runId}`;
-    runStatus.textContent = statusName(currentRun.status);
-    runStatus.dataset.status = currentRun.status || "";
+    updateRunHeader(currentRun, runId);
     renderSteps(currentRun);
     renderApproval(currentRun);
     message(approvalMessage, "");
@@ -261,17 +316,70 @@ async function loadRun(runId) {
       renderVariableChoices(currentRun);
     }
     message(runMessage, "");
+    return true;
   } catch (error) {
-    message(runMessage, error.message, "error");
     savePanel.hidden = true;
+    message(runMessage, `运行已结束，完整运行记录暂时无法加载，正在重试：${error.message}`, "error");
+    return false;
   }
+}
+
+async function refreshProgress(runId) {
+  if (progressLoading || currentRunId !== runId) return;
+  progressLoading = true;
+  let finished = false;
+  if (progressTimer) clearTimeout(progressTimer);
+  progressTimer = null;
+  try {
+    const data = await request(`/api/run-workflows/runs/${encodeURIComponent(runId)}/progress`);
+    if (currentRunId !== runId) return;
+    currentRun = data.run || data;
+    const status = String(currentRun.status || "").toLowerCase();
+    updateRunHeader(currentRun, runId);
+    renderSteps(currentRun);
+    if (isTerminal(status)) {
+      updateResultLink(runId);
+      finished = await loadFinalRun(runId);
+      return;
+    }
+    savePanel.hidden = true;
+    if (status === "awaiting_approval") {
+      const result = await request(`/api/run-replay/${encodeURIComponent(runId)}`);
+      currentRun = result.run || result;
+    }
+    renderApproval(currentRun);
+    message(runMessage, status === "awaiting_approval"
+      ? "运行正在等待人工确认，状态会在确认后自动更新。"
+      : "工作流正在执行，步骤进度和输出会自动更新。");
+  } catch (error) {
+    if (currentRunId === runId) message(runMessage, error.message, "error");
+  } finally {
+    progressLoading = false;
+    if (currentRunId === runId && !finished) {
+      progressTimer = setTimeout(() => refreshProgress(runId), 1200);
+    }
+  }
+}
+
+function loadRun(runId) {
+  if (progressTimer) clearTimeout(progressTimer);
+  progressTimer = null;
+  currentRunId = runId;
+  currentRun = null;
+  progressLoading = false;
+  runsView.hidden = true;
+  runView.hidden = false;
+  savePanel.hidden = true;
+  runResultLink.hidden = true;
+  message(runMessage, "正在读取运行进度…");
+  return refreshProgress(runId);
 }
 
 document.querySelector("#approval-record").addEventListener("click", () => submitApproval("comment"));
 document.querySelector("#approval-approve").addEventListener("click", () => submitApproval("approve"));
 document.querySelector("#approval-reject").addEventListener("click", () => submitApproval("reject"));
 document.querySelector("#run-refresh")?.addEventListener("click", () => {
-  if (currentRunId) loadRun(currentRunId);
+  if (currentRunId) refreshProgress(currentRunId);
 });
 
 saveForm.addEventListener("submit", async (event) => {

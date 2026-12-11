@@ -11,6 +11,7 @@ import tempfile
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -83,6 +84,7 @@ def _run_graph(
     cached: dict[str, Any] | None = None,
     execute_steps: set[str] | None = None,
     awaiting_step: str | None = None,
+    on_step: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     prior = cached or {}
     selected = ({task.task_id for task in graph.tasks}
@@ -151,7 +153,14 @@ def _run_graph(
         finally:
             duration_ns[task.task_id] += time.monotonic_ns() - started_ns
 
-    engine = ExecutionEngine(execution_graph, run_task, max_concurrency=concurrency)
+    def emit_progress(event: dict[str, Any]) -> None:
+        if on_step is not None and event.get("type") == "transition":
+            outcome = engine_holder["engine"].outcomes[event["task_id"]]
+            on_step(outcome.to_dict())
+
+    engine = ExecutionEngine(
+        execution_graph, run_task, max_concurrency=concurrency, event_sink=emit_progress
+    )
     engine_holder["engine"] = engine
     execution_outcomes = asyncio.run(engine.run())
     execution_by_id = {row["task_id"]: row for row in execution_outcomes["outcomes"]}
@@ -207,6 +216,7 @@ def _execute_workflow(
     *,
     cached: dict[str, Any] | None = None,
     execute_steps: set[str] | None = None,
+    on_step: Callable[[dict[str, Any]], None] | None = None,
 ) -> tuple[dict[str, Any], str | None, list[str]]:
     """Run through the next approval task, or finish the remaining graph."""
     prior = cached or {}
@@ -228,6 +238,7 @@ def _execute_workflow(
         cached=prior,
         execute_steps=selected,
         awaiting_step=approval_step,
+        on_step=on_step,
     )
     if outcomes["status"] != "awaiting_approval":
         approval_step = None
@@ -624,6 +635,10 @@ def show_run(
     graph = _graph_from_record(record)
     artifact_store = FileArtifactStore(artifacts)
     allowed_scopes = record.get("artifact_scopes", [])
+    outcome_by_id = {
+        outcome["task_id"]: outcome
+        for outcome in record.get("outcomes", {}).get("outcomes", [])
+    }
     details = []
     for task_id in graph.topological_order():
         step = record.get("steps", {}).get(task_id, {})
@@ -640,6 +655,8 @@ def show_run(
             "status": step.get("status", "missing"),
             "input": input_document,
             "output": output,
+            "error": outcome_by_id.get(task_id, {}).get("error"),
+            "duration_ms": step.get("duration_ms"),
             "input_artifact": step.get("input_ref"),
             "output_artifact": step.get("output_ref"),
         })

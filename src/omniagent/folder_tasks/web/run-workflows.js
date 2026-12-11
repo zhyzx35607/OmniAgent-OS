@@ -19,7 +19,6 @@ const editorMessage = document.querySelector("#editor-message");
 const executeForm = document.querySelector("#execute-form");
 const executeFields = document.querySelector("#execute-fields");
 const executeMessage = document.querySelector("#execute-message");
-const latestRun = document.querySelector("#latest-run");
 const editorSave = document.querySelector("#editor-save");
 const executeSubmit = document.querySelector("#execute-submit");
 const saveTemplateDialog = document.querySelector("#save-template-dialog");
@@ -578,7 +577,6 @@ function showEditor(workflow) {
   renderApprovalEditor();
   renderInputFieldEditor(fieldList(workflow));
   renderExecuteFields(workflow);
-  latestRun.hidden = true;
 }
 
 async function loadWorkflow(workflowId) {
@@ -813,23 +811,14 @@ executeForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!currentWorkflow || executeSubmit.disabled) return;
   executeSubmit.disabled = true;
-  latestRun.hidden = true;
-  message(executeMessage, "正在执行工作流…");
+  message(executeMessage, "正在启动工作流…");
   try {
     const data = await request(`/api/run-workflows/${encodeURIComponent(currentWorkflow.id)}/runs`, {
       method: "POST", body: JSON.stringify({ values: collectValues() }),
     });
     const run = data.run || data;
-    const status = run.status === "succeeded" ? "已成功" : run.status || "已提交";
-    latestRun.replaceChildren(el("strong", "", `本次运行${status}`));
-    if (run.run_id) {
-      latestRun.append(el("code", "rt-run-id", `  ${run.run_id}`));
-      const link = el("a", "", "查看运行详情");
-      link.href = `/run-replay/${encodeURIComponent(run.run_id)}`;
-      latestRun.append(link);
-    }
-    latestRun.hidden = false;
-    message(executeMessage, run.status === "succeeded" ? "工作流已执行完成。" : "工作流运行请求已完成。", run.status === "succeeded" ? "success" : "info");
+    if (!run.run_id) throw new Error("服务端没有返回运行编号。");
+    window.location.assign(`/run-replay/${encodeURIComponent(run.run_id)}`);
   } catch (error) {
     message(executeMessage, error.message, "error");
   } finally {

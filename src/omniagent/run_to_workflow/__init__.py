@@ -7,7 +7,7 @@ import os
 import re
 import tempfile
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -237,14 +237,16 @@ def create_run_from_workflow(
     runs: str | Path,
     artifacts: str | Path,
     values: Mapping[str, Any] | None = None,
+    run_id: str | None = None,
+    on_step: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     """Execute a saved definition as a new run, applying declared input values."""
     if not isinstance(definition, RunWorkflowDefinition):
         raise ValueError("definition must be a RunWorkflowDefinition")
     from ..artifact_store import FileArtifactStore
     from ..run_replay.runner import (
+        _execute_workflow,
         _record_outcomes,
-        _run_graph,
         _runs_dir,
         _save_step_artifacts,
         _summary,
@@ -255,8 +257,13 @@ def create_run_from_workflow(
     input_values = validate_workflow_input_values(definition.input_fields, values)
     graph = definition.graph_with_values(input_values)
     _validate_operations(graph.tasks)
-    outcomes = _run_graph(graph, definition.max_concurrency)
-    run_id = uuid.uuid4().hex
+    if run_id is None:
+        run_id = uuid.uuid4().hex
+    elif not isinstance(run_id, str) or not re.fullmatch(r"[0-9a-f]{32}", run_id):
+        raise ValueError("run id must be a 32-character lowercase hexadecimal id")
+    outcomes, _, executed_steps = _execute_workflow(
+        graph, definition.max_concurrency, on_step=on_step
+    )
     saved_steps = _save_step_artifacts(
         FileArtifactStore(artifacts), graph, run_id, outcomes,
         source_run_id=None, boundary_step=None,
@@ -275,8 +282,9 @@ def create_run_from_workflow(
         "input_overrides": input_values,
         "outcomes": _record_outcomes(outcomes),
         "steps": saved_steps,
+        "approvals": [],
         "reused_steps": [],
-        "executed_steps": list(graph.topological_order()),
+        "executed_steps": executed_steps,
         "artifact_scopes": [run_id],
     }
     _write_record(_runs_dir(runs) / f"{run_id}.json", record)
