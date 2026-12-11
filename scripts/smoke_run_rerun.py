@@ -207,6 +207,7 @@ def main() -> int:
                     assert original["inputs"] == original_inputs, original["inputs"]
                     assert rerun["inputs"] == revised_inputs, rerun["inputs"]
                     assert original["run_id"] != rerun["run_id"]
+                    assert rerun["source_run_id"] == original_id
                     listed = request_json(base + "/api/runs")["runs"]
                     listed_by_id = {run["run_id"]: run for run in listed}
                     assert listed_by_id[original_id]["inputs"] == original_inputs
@@ -216,12 +217,30 @@ def main() -> int:
                     page.locator("#source-run-result-link").click()
                     page.wait_for_url(f"**/folder-tasks?run_id={original_id}")
                     expect(page.locator("#open-run-id")).to_have_value(original_id)
+
+                    # Open the newly saved run and inspect its rendered result.
+                    page.goto(f"{base}/folder-tasks?run_id={new_id}")
+                    expect(page.locator("#run-state span:last-child")).to_have_text("已完成")
+                    result_preview = page.locator(
+                        "#document-detail .result-preview .preview-content"
+                    )
+                    expect(result_preview).to_be_visible()
+                    result_text = result_preview.inner_text()
+                    assert revised_inputs["document"] in result_text, result_text
                     assert not page_errors, f"页面脚本报错：{page_errors}"
+                    print("通过：复制历史参数、修改输入、再次运行并查看新结果。")
                     print(
-                        "通过：从历史详情复制输入、修改一项并真实运行，"
-                        "新旧运行记录均保留且可返回原运行。\n"
-                        + json.dumps(
-                            {"original_run_id": original_id, "new_run_id": new_id},
+                        json.dumps(
+                            {
+                                "original_run_id": original_id,
+                                "original_status": original["status"],
+                                "copied_inputs": original_inputs,
+                                "new_run_id": new_id,
+                                "new_status": rerun["status"],
+                                "source_run_id": rerun["source_run_id"],
+                                "revised_inputs": rerun["inputs"],
+                                "rendered_result": result_text,
+                            },
                             ensure_ascii=False,
                             indent=2,
                         )

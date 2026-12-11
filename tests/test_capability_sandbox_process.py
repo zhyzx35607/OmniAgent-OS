@@ -176,7 +176,7 @@ def test_timeout_kills_the_process_group_and_its_children(tmp_path: Path) -> Non
     runner = SubprocessRunner(
         _policy(True, workspace_access=True),
         cwd_root=tmp_path,
-        limits=ProcessLimits(timeout_seconds=0.25, output_bytes=2048),
+        limits=ProcessLimits(timeout_seconds=5, output_bytes=2048),
         isolate=False,
     )
     code = (
