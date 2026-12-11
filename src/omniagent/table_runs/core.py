@@ -280,17 +280,23 @@ class TableRunService:
             record = {
                 **{
                     header: original.get(column, "")
-                    for column, header in zip(input_columns, input_headers)
+                    for column, header in zip(input_columns, input_headers, strict=False)
                 },
-                **dict(zip(metadata_headers, (
-                    row.get("row_id", row.get("row_number", "")),
-                    row.get("run_id") or "",
-                    row.get("task_url") or "",
-                    row.get("status", ""),
-                ))),
+                **dict(
+                    zip(
+                        metadata_headers,
+                        (
+                            row.get("row_id", row.get("row_number", "")),
+                            row.get("run_id") or "",
+                            row.get("task_url") or "",
+                            row.get("status", ""),
+                        ),
+                        strict=False,
+                    )
+                ),
                 **{
                     header: row.get("outputs", {}).get(field, "")
-                    for field, header in zip(selected, output_headers)
+                    for field, header in zip(selected, output_headers, strict=False)
                 },
             }
             writer.writerow(record)

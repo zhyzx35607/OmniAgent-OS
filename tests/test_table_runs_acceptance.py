@@ -13,7 +13,7 @@ from pathlib import Path
 from threading import Thread
 from urllib.request import Request, urlopen
 
-from omniagent.run_to_workflow import RunWorkflowStore
+from omniagent.run_to_workflow import RunWorkflowDefinition, RunWorkflowStore
 from omniagent.workflow_template_library import WorkflowTemplateStore
 
 
@@ -148,7 +148,7 @@ def _start_batch(base_url: str, workflow_id: str, csv_text: str) -> dict:
     return _wait_for_batch(base_url, batch["id"])
 
 
-def _import_example_workflow(data_dir: Path) -> str:
+def _import_example_workflow(data_dir: Path) -> RunWorkflowDefinition:
     repository_root = Path(__file__).resolve().parents[1]
     template_path = repository_root / "examples/batch_workflow_runs/local-text-template.json"
     templates = WorkflowTemplateStore(data_dir / "workflow-templates")
@@ -159,12 +159,13 @@ def _import_example_workflow(data_dir: Path) -> str:
         workflows,
         name="本地文本整理验收工作流",
     )
-    return workflow.id
+    return workflow
 
 
 def test_real_application_runs_csv_rows_and_exports_failed_batches(tmp_path):
     data_dir = tmp_path / "workspace"
-    workflow_id = _import_example_workflow(data_dir)
+    workflow = _import_example_workflow(data_dir)
+    workflow_id = workflow.id
     process, base_url = _start_application(data_dir)
     try:
         status, page = _request(base_url, "/table-runs")
@@ -215,9 +216,10 @@ def test_real_application_runs_csv_rows_and_exports_failed_batches(tmp_path):
             assert detail["status"] == "succeeded"
             page_status, _ = _request(base_url, row["task_url"])
             assert page_status == 200
-        assert "六月开放周末阅读区" in json.loads(
-            _request(base_url, rows[0]["task_url"])[1]
-        )["output"]
+        first_detail = json.loads(
+            _request(base_url, f"/api/run-replay/{rows[0]['run_id']}")[1]
+        )
+        assert "六月开放周末阅读区" in first_detail["steps"][-1]["output"]
         assert "秋季举办科学讲座" in json.loads(
             _request(base_url, f"/api/run-replay/{rows[2]['run_id']}")[1]
         )["steps"][-1]["output"]
