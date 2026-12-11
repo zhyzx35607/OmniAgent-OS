@@ -331,12 +331,37 @@ def test_schedule_web_flow_executes_due_workflow_and_pause_stops_next_trigger(tm
             body={
                 "workflow_id": recipe.id,
                 "values": {"document": "暂停后不得执行"},
-                "frequency": "once",
+                "frequency": "daily",
                 "timezone": "UTC",
                 "start_at": _local_start(minutes=0, seconds=5),
                 "provider": "local-text",
             },
         )
+        _, schedule_list = _schedule_request(base_url, "/api/workflow-schedules")
+        visible_schedule = next(
+            item
+            for item in schedule_list["schedules"]
+            if item["id"] == next_schedule["id"]
+        )
+        assert visible_schedule["next_run_at"] == visible_schedule["next_runs"][0]
+        assert len(visible_schedule["next_runs"]) == 3
+
+        _, paused = _schedule_request(
+            base_url,
+            f"/api/workflow-schedules/{next_schedule['id']}/pause",
+            method="POST",
+            body={},
+        )
+        assert paused["enabled"] is False
+        _, resumed = _schedule_request(
+            base_url,
+            f"/api/workflow-schedules/{next_schedule['id']}/resume",
+            method="POST",
+            body={},
+        )
+        assert resumed["enabled"] is True
+        assert resumed["next_run_at"] == paused["next_run_at"]
+        assert resumed["next_runs"] == paused["next_runs"]
         _, paused = _schedule_request(
             base_url,
             f"/api/workflow-schedules/{next_schedule['id']}/pause",

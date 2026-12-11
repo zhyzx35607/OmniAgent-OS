@@ -173,6 +173,42 @@ function addRunInputs(card, inputs) {
   card.append(details);
 }
 
+function addRecentResult(card, schedule) {
+  const history = Array.isArray(schedule.history) ? schedule.history : [];
+  const latest = history.find((item) => item.run_id === schedule.last_run_id) || history[0];
+  const runId = schedule.last_run_id || latest?.run_id;
+  const run = state.runs.find((item) => item.run_id === runId);
+  const status = String(run?.status || latest?.status || schedule.last_run_status || "").toLowerCase();
+  if (!status && !runId) return;
+
+  const block = element("div", "schedule-result");
+  block.append(element("h3", "schedule-subheading", "最近结果"));
+  const timestamp = run?.finished_at || latest?.finished_at || schedule.last_run_at;
+  const statusName = runStatusNames[status] || status || "状态未知";
+  const summary = timestamp
+    ? `${statusName} · ${formatDate(timestamp, schedule.timezone)}`
+    : statusName;
+  block.append(element("p", "schedule-result-summary", summary));
+
+  const output = run?.output;
+  if (output !== undefined && output !== null && output !== "") {
+    const details = element("details", "workflow-run-inputs");
+    details.append(element("summary", "", "查看执行结果"));
+    const outputText = typeof output === "string" ? output : JSON.stringify(output, null, 2);
+    details.append(element("pre", "workflow-run-output", outputText));
+    block.append(details);
+  } else if (run?.error || latest?.error) {
+    block.append(element("p", "schedule-history-error", `执行错误：${run?.error || latest.error}`));
+  }
+
+  if (runId) {
+    const link = element("a", "schedule-artifact-link", "查看运行详情");
+    link.href = `/folder-tasks?run_id=${encodeURIComponent(runId)}`;
+    block.append(link);
+  }
+  card.append(block);
+}
+
 function addHistory(card, schedule) {
   const history = Array.isArray(schedule.history) ? schedule.history : [];
   if (!history.length) return;
@@ -290,6 +326,7 @@ async function loadRuns() {
     const payload = await request("/api/runs");
     state.runs = payload.runs || [];
     renderRuns();
+    renderSchedules();
   } catch (error) {
     runMessage.textContent = error.message;
     runMessage.className = "message error";
@@ -351,10 +388,7 @@ function renderSchedules() {
       const detail = schedule.last_missed_at ? `，最近一次为 ${formatDate(schedule.last_missed_at, schedule.timezone)}` : "";
       card.append(element("p", "schedule-missed", `${missed}${detail}。已跳过这些时间，不会补跑错过的运行。`));
     }
-    if (schedule.last_run_at) {
-      const last = schedule.last_run_status === "completed" ? "上次运行已完成" : `上次运行状态：${schedule.last_run_status || "未知"}`;
-      card.append(element("p", "schedule-last-run", `${last} · ${formatDate(schedule.last_run_at, schedule.timezone)}`));
-    }
+    addRecentResult(card, schedule);
 
     const actions = element("div", "schedule-card-actions");
     actions.append(button("修改", "text-button", () => editSchedule(schedule)));

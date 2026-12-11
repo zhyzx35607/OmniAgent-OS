@@ -20,8 +20,6 @@ from ..result_compare.core import ComparisonStore
 from ..result_compare.report import render_html
 from ..run_comparison import RunComparisonStore
 from ..run_output_gallery import ArtifactViewer
-from ..run_replay.runner import decide_approval as decide_run_approval
-from ..run_replay.runner import show_run as show_run_replay
 from ..run_rerun import resolve_source_run
 from ..run_to_workflow import create_recipe_from_run
 from ..submission import open_artifact
