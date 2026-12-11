@@ -19,6 +19,7 @@ const editorMessage = document.querySelector("#editor-message");
 const executeForm = document.querySelector("#execute-form");
 const executeFields = document.querySelector("#execute-fields");
 const executeMessage = document.querySelector("#execute-message");
+const executeBatch = document.querySelector("#execute-batch");
 const editorSave = document.querySelector("#editor-save");
 const executeSubmit = document.querySelector("#execute-submit");
 const saveTemplateDialog = document.querySelector("#save-template-dialog");
@@ -569,6 +570,7 @@ function showEditor(workflow) {
   editorView.hidden = false;
   editorTitle.textContent = workflow.name || "工作流编辑器";
   editorSubtitle.textContent = `工作流编号：${workflow.id}`;
+  executeBatch.href = `/table-runs?workflow_id=${encodeURIComponent(workflow.id)}`;
   editorSource.textContent = workflow.source_run_id ? `来源运行：${workflow.source_run_id}` : "可编辑工作流";
   editorName.value = workflow.name || "";
   editorDescription.value = workflow.description || "";

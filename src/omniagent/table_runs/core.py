@@ -256,18 +256,43 @@ class TableRunService:
         unknown = set(selected) - set(batch["output_fields"])
         if unknown:
             raise ValueError(f"没有这些工作流输出字段：{', '.join(sorted(unknown))}")
+        input_columns = list(batch.get("columns") or _input_columns(batch["rows"]))
+        used_columns: set[str] = set()
+        input_headers = [
+            _export_column(column, used_columns, "输入：")
+            for column in input_columns
+        ]
+        metadata_columns = ["原始行标识", "运行编号", "运行链接", "运行状态"]
+        metadata_headers = [
+            _export_column(column, used_columns, "运行：")
+            for column in metadata_columns
+        ]
+        output_headers = [
+            _export_column(field, used_columns, "结果：")
+            for field in selected
+        ]
         output = io.StringIO(newline="")
-        columns = ["原始行标识", "运行编号", "运行链接", "运行状态", *selected]
+        columns = [*input_headers, *metadata_headers, *output_headers]
         writer = csv.DictWriter(output, fieldnames=columns, lineterminator="\n")
         writer.writeheader()
         for row in batch["rows"]:
+            original = row.get("original", {})
             record = {
-                "原始行标识": row["row_id"],
-                "运行编号": row.get("run_id") or "",
-                "运行链接": row.get("task_url") or "",
-                "运行状态": row["status"],
+                **{
+                    header: original.get(column, "")
+                    for column, header in zip(input_columns, input_headers)
+                },
+                **dict(zip(metadata_headers, (
+                    row.get("row_id", row.get("row_number", "")),
+                    row.get("run_id") or "",
+                    row.get("task_url") or "",
+                    row.get("status", ""),
+                ))),
+                **{
+                    header: row.get("outputs", {}).get(field, "")
+                    for field, header in zip(selected, output_headers)
+                },
             }
-            record.update({field: row.get("outputs", {}).get(field, "") for field in selected})
             writer.writerow(record)
         return output.getvalue()
 
@@ -514,6 +539,26 @@ def _output_cell(value: Any) -> str:
     if isinstance(value, str):
         return value
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _input_columns(rows: list[dict[str, Any]]) -> list[str]:
+    columns = []
+    for row in rows:
+        for column in row.get("original", {}):
+            if column not in columns:
+                columns.append(column)
+    return columns
+
+
+def _export_column(name: str, used: set[str], collision_prefix: str) -> str:
+    candidate = name if name not in used else f"{collision_prefix}{name}"
+    base = candidate
+    suffix = 2
+    while candidate in used:
+        candidate = f"{base}（{suffix}）"
+        suffix += 1
+    used.add(candidate)
+    return candidate
 
 
 def _union_output_fields(rows: list[dict[str, Any]]) -> list[str]:

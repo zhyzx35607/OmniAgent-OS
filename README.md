@@ -166,32 +166,20 @@ OMNIAGENT_PROVIDER=local-text omniagent folder-tasks web --data-dir .folder_task
 
 ## CSV 批量运行
 
-批量任务和表格运行都能把 CSV 列映射到已保存工作流的输入变量。批量任务按工作流配方运行每行；表格运行支持预览、少量试跑、整表提交、失败行重试和结果 CSV 导出。每行会保留真实运行编号和运行详情链接。
+CSV 批量运行直接调用已保存工作流的运行服务，按行顺序执行。每一行都保留独立运行编号和真实运行详情链接；单行失败会显示在对应记录中，后续行仍会继续。批次完成后可下载结果 CSV，其中包含原始输入列、行标识、运行编号、运行链接、状态和工作流结果。
 
-批量任务示例位于 [`examples/batch_jobs/`](examples/batch_jobs/)，使用本地执行器，无需模型密钥：
+启动本地工作区：
 
 ```sh
-python3 -m omniagent.cli recipe import examples/batch_jobs/local-text.json \
-  --store .folder_tasks/task-recipes
-python3 -m omniagent.cli batch preview \
-  --recipe local-text --csv examples/batch_jobs/rows.csv \
-  --map document=text --id-column id --data-dir .folder_tasks
-python3 -m omniagent.cli batch run \
-  --recipe local-text --csv examples/batch_jobs/rows.csv \
-  --map document=text --id-column id --data-dir .folder_tasks --provider local-text
+omniagent folder-tasks web --data-dir .folder_tasks
 ```
 
-也可启动表格运行页面：
+在浏览器打开 <http://127.0.0.1:8765/workflow-templates>，选择 [`examples/batch_workflow_runs/local-text-template.json`](examples/batch_workflow_runs/local-text-template.json) 并点击“导入模板”，再点击模板卡片上的“创建工作流副本”。这个示例由本地工作流操作组成，无需模型密钥或外部账号。新工作流会在启动页打开；点击“从 CSV 批量运行”进入批量运行页面，上传 [`examples/batch_workflow_runs/records.csv`](examples/batch_workflow_runs/records.csv)，把 CSV 列 `text` 映射到工作流参数“待整理文本”，并选择 `id` 作为行标识。确认 CSV 预览后启动批次。
+
+批次详情会显示每一行的待运行、运行中、完成或失败状态。点击行内运行链接可查看该行的实际工作流运行详情。所有行处理完成后，点击“下载结果 CSV”即可取得包含输入、运行状态、运行详情链接和结果的汇总表。真实应用批次冒烟验证可运行：
 
 ```sh
-omniagent table-runs web --data-dir .folder_tasks
-```
-
-打开 <http://127.0.0.1:8765/table-runs>，上传 `examples/table_runs/records.csv`，把 `text` 映射到“待整理文本”，并选择 `id` 作为行标识。选择本地文本处理服务后可先试跑一行，再提交整表。运行冒烟验证：
-
-```sh
-python3 scripts/smoke_batch_jobs.py
-python3 scripts/smoke_table_runs.py
+python3 -m pytest tests/test_table_runs_acceptance.py -q
 ```
 
 ## 产物查看、筛选与下载

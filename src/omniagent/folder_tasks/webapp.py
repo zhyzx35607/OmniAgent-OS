@@ -12,6 +12,7 @@ from urllib.parse import quote, urlsplit
 
 from ..artifact_store import ArtifactStoreError
 from ..batch_jobs import BatchJobService
+from ..batch_workflow_runs import BatchWorkflowRunService
 from ..delivery_bundles import bundle_filename, create_delivery_bundle
 from ..folder_inbox import FolderInboxService
 from ..folder_inbox_ui import WEB_ROOT as FOLDER_INBOX_WEB_ROOT
@@ -24,7 +25,6 @@ from ..run_rerun import resolve_source_run
 from ..run_to_workflow import create_recipe_from_run
 from ..run_to_workflow.service import RunWorkflowService
 from ..submission import open_artifact
-from ..table_runs import TableRunService
 from ..table_runs_ui import WEB_ROOT as TABLE_RUNS_WEB_ROOT
 from ..task_apps import TaskApp, TaskAppStore
 from ..task_recipes import TaskRecipe, TaskRecipeStore, submit_recipe
@@ -53,7 +53,7 @@ def _run_timestamp(value: object) -> float:
 class FolderTaskHandler(BaseHTTPRequestHandler):
     manager: FolderTaskManager
     batch_jobs: BatchJobService
-    table_runs: TableRunService
+    table_runs: BatchWorkflowRunService
     folder_inbox: FolderInboxService
 
     def _json(self, value: object, status: int = 200) -> None:
@@ -524,6 +524,16 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             r"/run-replay/[a-f0-9]{32}/?", path
         ):
             file_path = WEB_ROOT / "run-replay.html"
+        elif path in {"/run-workflows", "/run-workflows/"} or re.fullmatch(
+            r"/run-workflows/[A-Za-z0-9_-]+/?", path
+        ):
+            file_path = WEB_ROOT / "run-workflows.html"
+        elif path.startswith("/run-workflows/assets/"):
+            name = path.removeprefix("/run-workflows/assets/")
+            if name not in {"run-workflows.js", "run-to-workflow.css"}:
+                self._error("未找到请求的界面资源。", 404)
+                return
+            file_path = WEB_ROOT / name
         elif path.startswith("/run-replay/assets/"):
             name = path.removeprefix("/run-replay/assets/")
             if name not in {"run-replay.js", "run-to-workflow.css"}:
@@ -577,6 +587,24 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/run-workflows":
+            workflows = [
+                definition.to_dict()
+                for definition in self._run_workflow_service().definitions.list()
+            ]
+            self._json({"workflows": workflows})
+            return
+        workflow_match = re.fullmatch(r"/api/run-workflows/([A-Za-z0-9_-]+)", path)
+        if workflow_match:
+            try:
+                workflow = self._run_workflow_service().definitions.get(
+                    workflow_match.group(1)
+                )
+            except KeyError:
+                self._error("未找到此工作流。", 404)
+                return
+            self._json({"workflow": workflow.to_dict()})
+            return
         progress_match = re.fullmatch(
             r"/api/run-workflows/runs/([a-f0-9]{32})/progress", path
         )
@@ -2032,6 +2060,7 @@ def serve(
     from ..workflow_schedules import WorkflowScheduleRunner
 
     schedule_runner = WorkflowScheduleRunner(manager.root)
+    run_workflow_service = RunWorkflowService(manager.root)
     try:
         schedule_runner.start()
         handler = type(
@@ -2040,7 +2069,11 @@ def serve(
             {
                 "manager": manager,
                 "batch_jobs": BatchJobService(manager.root),
-                "table_runs": TableRunService(manager.root),
+                "run_workflow_service": run_workflow_service,
+                "table_runs": BatchWorkflowRunService(
+                    manager.root,
+                    workflow_service=run_workflow_service,
+                ),
                 "folder_inbox": folder_inbox,
                 "workflow_schedule_runner": schedule_runner,
                 "workflow_webhook_runner": WorkflowWebhookRunner(manager.root),

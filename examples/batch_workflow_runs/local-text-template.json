@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "id": "batch-local-text",
+  "name": "CSV 本地文本整理",
+  "description": "整理 CSV 中的单条文本，无需模型密钥。",
+  "tags": ["CSV", "本地运行"],
+  "step_count": 2,
+  "default_inputs": {
+    "prepare": "在这里填写待整理文本"
+  },
+  "workflow": {
+    "schema_version": 1,
+    "id": "batch-local-text-definition",
+    "name": "CSV 本地文本整理",
+    "description": "逐条保留输入内容并生成带有中文标记的结果。",
+    "source_run_id": "batch-local-text-example",
+    "max_concurrency": 1,
+    "tasks": [
+      {
+        "id": "prepare",
+        "payload": {
+          "operation": "copy",
+          "input": "在这里填写待整理文本"
+        }
+      },
+      {
+        "id": "result",
+        "depends_on": ["prepare"],
+        "payload": {
+          "operation": "prefix",
+          "prefix": "整理结果："
+        }
+      }
+    ],
+    "input_fields": [
+      {
+        "task_id": "prepare",
+        "name": "document",
+        "label": "待整理文本",
+        "description": "将 CSV 中选定列的内容送入工作流。",
+        "kind": "text",
+        "required": true,
+        "default": "示例文本",
+        "options": []
+      }
+    ]
+  }
+}

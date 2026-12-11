@@ -52,6 +52,11 @@ async function loadWorkflows() {
   for (const workflow of workflows) {
     workflowSelect.add(new Option(`${workflow.name} · ${workflow.id}`, workflow.id));
   }
+  const requestedWorkflowId = new URLSearchParams(window.location.search).get("workflow_id");
+  if (requestedWorkflowId && workflows.some((workflow) => workflow.id === requestedWorkflowId)) {
+    workflowSelect.value = requestedWorkflowId;
+    previewButton.disabled = !csvInput.files?.[0];
+  }
   if (workflows.length === 0) {
     message("请先导入一个已有工作流，再返回这里。可运行 `omniagent recipe import 工作流文件 --store .folder_tasks/task-recipes`。");
   }
@@ -205,7 +210,7 @@ function makeStatus(status) {
 
 function linkToRun(runId, label) {
   const link = document.createElement("a");
-  link.href = `/api/runs/${runId}`;
+  link.href = `/run-replay/${runId}`;
   link.target = "_blank";
   link.rel = "noreferrer";
   link.textContent = label || runId;
@@ -221,10 +226,16 @@ function valueForOutput(row, field) {
 function renderOutputFieldChoices(batch, holder) {
   const label = document.createElement("label");
   label.className = "field-hint";
-  label.textContent = "导出字段";
+  label.textContent = "结果字段（可选）";
   const fields = document.createElement("span");
   fields.className = "batch-tools";
-  for (const field of batch.output_fields || []) {
+  const outputFields = batch.output_fields || [];
+  if (!outputFields.length) {
+    const empty = document.createElement("span");
+    empty.textContent = "暂无结果字段，CSV 仍会包含输入、运行状态和链接。";
+    fields.append(empty);
+  }
+  for (const field of outputFields) {
     const choice = document.createElement("label");
     choice.className = "inline-choice";
     const checkbox = document.createElement("input");
@@ -280,24 +291,15 @@ function renderBatch(batch) {
     .map((checkbox) => checkbox.dataset.outputField);
   const setExportUrl = () => {
     const fields = selectedFields();
-    if (!fields.length) {
-      exportLink.removeAttribute("href");
-      exportLink.setAttribute("aria-disabled", "true");
-      return;
-    }
     const query = new URLSearchParams();
-    for (const field of fields) query.append("fields", field);
+    if (fields.length) {
+      for (const field of fields) query.append("fields", field);
+    } else {
+      query.set("fields", "");
+    }
     exportLink.href = `/api/table-runs/batches/${batch.id}/export.csv?${query}`;
-    exportLink.removeAttribute("aria-disabled");
   };
   exportLink.textContent = "下载结果 CSV";
-  exportLink.addEventListener("click", (event) => {
-    setExportUrl();
-    if (!selectedFields().length) {
-      event.preventDefault();
-      message("请至少勾选一个工作流输出字段。");
-    }
-  });
   tools.append(exportLink, makeStatus(batch.status));
   heading.append(title, tools);
   const rows = batch.rows || [];
