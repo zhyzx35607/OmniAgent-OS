@@ -22,7 +22,7 @@ from ..result_compare.report import render_html
 from ..run_comparison import RunComparisonStore
 from ..run_output_gallery import ArtifactViewer
 from ..run_rerun import relate_run_history, resolve_source_run
-from ..run_to_workflow import create_recipe_from_run
+from ..run_to_workflow import RunWorkflowDefinition, create_recipe_from_run
 from ..run_to_workflow.service import RunWorkflowService
 from ..submission import open_artifact
 from ..table_runs_ui import WEB_ROOT as TABLE_RUNS_WEB_ROOT
@@ -2001,6 +2001,28 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_PUT(self) -> None:
         path = urlsplit(self.path).path
+        workflow_match = re.fullmatch(r"/api/run-workflows/([A-Za-z0-9_-]+)", path)
+        if workflow_match:
+            workflow_id = workflow_match.group(1)
+            store = self._run_workflow_service().definitions
+            try:
+                store.get(workflow_id)
+            except KeyError:
+                self._error("未找到此工作流。", 404)
+                return
+            try:
+                request = self._body()
+                if not isinstance(request, dict) or set(request) != {"workflow"}:
+                    raise ValueError("更新工作流必须包含 workflow 定义。")
+                definition = RunWorkflowDefinition.from_dict(request["workflow"])
+                if definition.id != workflow_id:
+                    raise ValueError("工作流编号不能与请求路径不一致。")
+                saved = store.save(definition)
+            except (ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json({"workflow": saved.to_dict()})
+            return
         preset_match = re.fullmatch(
             r"/api/workflow-input-presets/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)",
             path,

@@ -40,6 +40,10 @@
         <p id="run-message" class="message" role="status" aria-live="polite" hidden></p>
         <section class="card rt-panel" aria-labelledby="steps-title">
           <div class="panel-heading"><div><p class="eyebrow">实际执行</p><h2 id="steps-title">步骤与输出</h2></div><span id="run-status" class="rt-status"></span></div>
+          <section id="run-condition-panel" class="rt-condition-results" aria-labelledby="run-condition-title" hidden>
+            <div class="rt-condition-results-heading"><h3 id="run-condition-title">条件判断</h3><p id="run-selected-branches" class="rt-copy" hidden></p></div>
+            <div id="run-condition-results" class="rt-condition-result-list"></div>
+          </section>
           <p id="run-progress-summary" class="rt-progress-summary" role="status" aria-live="polite"></p>
           <div id="run-steps" class="rt-steps"></div>
         </section>

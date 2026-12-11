@@ -45,6 +45,10 @@
           <label class="field-label" for="editor-description">说明<textarea id="editor-description" class="rt-input" rows="2" maxlength="1000"></textarea></label>
           <label class="field-label" for="editor-concurrency">最大并发数<input id="editor-concurrency" class="rt-input rt-short-input" type="number" min="1" step="1" required /></label>
           <label class="field-label" for="editor-tasks">任务与连接关系 <span class="rt-hint-inline">JSON 数组；用 `id`、`depends_on`、`payload` 编辑步骤、依赖与参数</span><textarea id="editor-tasks" class="rt-code-input" rows="15" spellcheck="false" required></textarea></label>
+          <section class="rt-condition-editor" aria-labelledby="condition-editor-title">
+            <div class="rt-field-editor-heading"><div><h3 id="condition-editor-title">条件分支</h3><p class="rt-copy">选择来源步骤及其成功或失败结果，决定当前步骤是否执行。设置条件时会自动添加来源依赖，清除条件后已有依赖仍保留。</p></div></div>
+            <div id="editor-condition-steps" class="rt-condition-step-list"></div>
+          </section>
           <section class="rt-approval-editor" aria-labelledby="approval-editor-title">
             <div class="rt-field-editor-heading"><div><h3 id="approval-editor-title">人工确认步骤</h3><p class="rt-copy">确认步骤会等待其依赖的任务完成。后续任务依赖确认步骤后，确认通过时才会继续执行。</p></div><button id="editor-approval-add" class="text-button" type="button">添加人工确认步骤</button></div>
             <div id="editor-approval-steps" class="rt-approval-step-list"></div>

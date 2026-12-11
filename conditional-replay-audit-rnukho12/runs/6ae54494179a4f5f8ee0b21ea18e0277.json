@@ -1,0 +1,244 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "6ae54494179a4f5f8ee0b21ea18e0277"
+  ],
+  "boundary_step": null,
+  "executed_steps": [
+    "source",
+    "summary"
+  ],
+  "input_overrides": {},
+  "kind": "original",
+  "outcomes": {
+    "condition_results": [
+      {
+        "actual_state": "succeeded",
+        "expected_state": "failed",
+        "matched": false,
+        "step_id": "diagnosis",
+        "task_id": "source"
+      },
+      {
+        "actual_state": "succeeded",
+        "expected_state": "succeeded",
+        "matched": true,
+        "step_id": "summary",
+        "task_id": "source"
+      }
+    ],
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "source",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "source",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "summary",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "summary",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "conditional-replay-audit",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "source"
+      },
+      {
+        "attempts": 0,
+        "error": null,
+        "state": "skipped",
+        "task_id": "diagnosis"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "summary"
+      }
+    ],
+    "schema_version": 1,
+    "selected_branch_task_ids": [
+      "summary"
+    ],
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 1,
+      "succeeded": 2,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "6ae54494179a4f5f8ee0b21ea18e0277",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "source": {
+      "duration_ms": 0.003275,
+      "input_ref": {
+        "digest": "sha256:02131678d9d7e00c31dc43b4d2e427d8032eafb79981a2c32b2836b286b92cc4",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "6ae54494179a4f5f8ee0b21ea18e0277",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "source"
+        },
+        "run_scope": "6ae54494179a4f5f8ee0b21ea18e0277",
+        "schema_version": 1,
+        "size": 67,
+        "step_id": "source.input",
+        "task_id": "source.input"
+      },
+      "output_ref": {
+        "digest": "sha256:5a73ae60f30b97285ed8b3669e7a75af4d9a5e89414c801598af24f18b828c49",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:02131678d9d7e00c31dc43b4d2e427d8032eafb79981a2c32b2836b286b92cc4"
+        ],
+        "producer_run": "6ae54494179a4f5f8ee0b21ea18e0277",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "source"
+        },
+        "run_scope": "6ae54494179a4f5f8ee0b21ea18e0277",
+        "schema_version": 1,
+        "size": 8,
+        "step_id": "source.output",
+        "task_id": "source.output"
+      },
+      "status": "succeeded"
+    },
+    "summary": {
+      "duration_ms": 0.011715,
+      "input_ref": {
+        "digest": "sha256:233706c54374fc4f5dcef9cc77ffa0a8451b0270ab64c12c8a7fb57570e6fa9b",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:5a73ae60f30b97285ed8b3669e7a75af4d9a5e89414c801598af24f18b828c49"
+        ],
+        "producer_run": "6ae54494179a4f5f8ee0b21ea18e0277",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "summary"
+        },
+        "run_scope": "6ae54494179a4f5f8ee0b21ea18e0277",
+        "schema_version": 1,
+        "size": 140,
+        "step_id": "summary.input",
+        "task_id": "summary.input"
+      },
+      "output_ref": {
+        "digest": "sha256:486b33ca9538d58b0124acd08cf04ed1c796b9c3f50307e01186665c0cb822bf",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:233706c54374fc4f5dcef9cc77ffa0a8451b0270ab64c12c8a7fb57570e6fa9b"
+        ],
+        "producer_run": "6ae54494179a4f5f8ee0b21ea18e0277",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "summary"
+        },
+        "run_scope": "6ae54494179a4f5f8ee0b21ea18e0277",
+        "schema_version": 1,
+        "size": 17,
+        "step_id": "summary.output",
+        "task_id": "summary.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "description": "",
+    "id": "conditional-replay-audit",
+    "input_fields": [],
+    "max_concurrency": 1,
+    "name": "条件重放检查",
+    "schema_version": 1,
+    "source_run_id": "audit-source",
+    "tasks": [
+      {
+        "deadline_seconds": null,
+        "depends_on": [],
+        "id": "source",
+        "max_attempts": 1,
+        "payload": {
+          "input": "完成",
+          "operation": "copy"
+        },
+        "required_capabilities": []
+      },
+      {
+        "deadline_seconds": null,
+        "depends_on": [
+          "source"
+        ],
+        "id": "summary",
+        "max_attempts": 1,
+        "payload": {
+          "condition": {
+            "state": "succeeded",
+            "task": "source"
+          },
+          "operation": "prefix",
+          "prefix": "摘要："
+        },
+        "required_capabilities": []
+      },
+      {
+        "deadline_seconds": null,
+        "depends_on": [
+          "source"
+        ],
+        "id": "diagnosis",
+        "max_attempts": 1,
+        "payload": {
+          "condition": {
+            "state": "failed",
+            "task": "source"
+          },
+          "input": "诊断",
+          "operation": "copy"
+        },
+        "required_capabilities": []
+      }
+    ]
+  },
+  "workflow_id": "conditional-replay-audit"
+}

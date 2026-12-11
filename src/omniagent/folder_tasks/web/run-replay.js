@@ -7,6 +7,9 @@ const runTitle = document.querySelector("#run-title");
 const runSubtitle = document.querySelector("#run-subtitle");
 const runStatus = document.querySelector("#run-status");
 const runProgressSummary = document.querySelector("#run-progress-summary");
+const runConditionPanel = document.querySelector("#run-condition-panel");
+const runConditionResults = document.querySelector("#run-condition-results");
+const runSelectedBranches = document.querySelector("#run-selected-branches");
 const runResultLink = document.querySelector("#run-result-link");
 const runSteps = document.querySelector("#run-steps");
 const runMessage = document.querySelector("#run-message");
@@ -102,7 +105,7 @@ function formatOutput(value) {
 }
 
 function isTerminal(status) {
-  return ["succeeded", "failed", "rejected", "cancelled"].includes(status);
+  return ["succeeded", "failed", "timed_out", "rejected", "cancelled"].includes(status);
 }
 
 function renderRuns(items) {
@@ -140,11 +143,92 @@ async function loadRuns() {
   }
 }
 
+function taskStepId(task) {
+  return task?.id || task?.task_id || "";
+}
+
+function conditionResults(run) {
+  return Array.isArray(run.condition_results) ? run.condition_results : [];
+}
+
+function taskIds(values) {
+  return values.map((value) => typeof value === "string" ? value : value?.step_id || value?.task_id || "")
+    .filter(Boolean);
+}
+
+function terminalExecutedTaskIds(run, details) {
+  if (!isTerminal(String(run.status || "").toLowerCase())) return null;
+  if (Array.isArray(run.executed_steps)) return new Set(taskIds(run.executed_steps));
+  if (Array.isArray(run.steps)) {
+    return new Set(run.steps
+      .filter((step) => step && String(step.status || "").toLowerCase() !== "missing")
+      .map((step) => step.step_id || step.task_id)
+      .filter(Boolean));
+  }
+  if (run.steps && typeof run.steps === "object") {
+    return new Set(Object.entries(run.steps)
+      .filter(([, step]) => step && String(step.status || "").toLowerCase() !== "missing")
+      .map(([stepId]) => stepId));
+  }
+  return details.size ? new Set(details.keys()) : null;
+}
+
+function renderConditionResults(run, tasks) {
+  const results = conditionResults(run);
+  const hasSelectedBranches = Array.isArray(run.selected_branch_task_ids);
+  const selectedIds = hasSelectedBranches ? taskIds(run.selected_branch_task_ids) : [];
+  runConditionResults.replaceChildren();
+  runSelectedBranches.hidden = true;
+  runSelectedBranches.textContent = "";
+  runConditionPanel.hidden = results.length === 0 && !hasSelectedBranches;
+  if (runConditionPanel.hidden) return;
+
+  const taskById = new Map(tasks.map((task) => [taskStepId(task), task]));
+  for (const result of results) {
+    const card = el("article", "rt-condition-result");
+    card.dataset.matched = result.matched ? "true" : "false";
+    const heading = el("div", "rt-condition-result-heading");
+    heading.append(el("strong", "", `分支步骤：${result.step_id || "未知"}`));
+    heading.append(el("span", "rt-condition-match", result.matched ? "条件匹配" : "条件未匹配"));
+    card.append(heading);
+    const source = el("p", "rt-condition-result-detail",
+      `来源步骤：${result.task_id || "未知"} · 期望结果：${statusName(result.expected_state)} · 实际结果：${statusName(result.actual_state)}`);
+    card.append(source);
+    runConditionResults.append(card);
+  }
+
+  if (hasSelectedBranches) {
+    const labels = selectedIds.map((id) => {
+      const task = taskById.get(id);
+      return task?.name ? `${task.name}（${id}）` : id;
+    });
+    runSelectedBranches.textContent = labels.length
+      ? `已选择分支步骤：${labels.join("、")}`
+      : "本次没有匹配的条件分支步骤。";
+    runSelectedBranches.hidden = false;
+  }
+}
+
 function renderSteps(run) {
-  const tasks = workflowTasks(run);
+  const allTasks = workflowTasks(run);
   const details = stepMap(run);
+  const results = conditionResults(run);
+  const resultsByStep = new Map(results.map((result) => [result.step_id, result]));
+  const selectedBranchesKnown = Array.isArray(run.selected_branch_task_ids);
+  const selectedBranchIds = new Set(selectedBranchesKnown ? taskIds(run.selected_branch_task_ids) : []);
+  const executedIds = terminalExecutedTaskIds(run, details);
+  const tasks = allTasks.filter((task) => {
+    const id = taskStepId(task);
+    const condition = task.payload?.condition;
+    const conditionResult = resultsByStep.get(id);
+    if (condition && selectedBranchesKnown && !selectedBranchIds.has(id)) return false;
+    if (conditionResult?.matched === false) return false;
+    if (executedIds && !executedIds.has(id)) return false;
+    return true;
+  });
+  renderConditionResults(run, allTasks);
   const states = tasks.map((task) => {
-    const id = task.id || task.task_id;
+    const id = taskStepId(task);
     return String(details.get(id)?.status || "pending").toLowerCase();
   });
   const completed = states.filter((status) => status === "succeeded").length;
@@ -156,7 +240,7 @@ function renderSteps(run) {
     : "";
   runSteps.replaceChildren();
   for (const task of tasks) {
-    const id = task.id || task.task_id;
+    const id = taskStepId(task);
     const step = details.get(id) || {};
     const status = String(step.status || "pending").toLowerCase();
     const card = el("article", "rt-step");

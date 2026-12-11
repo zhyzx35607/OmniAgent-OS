@@ -106,10 +106,30 @@ class RunWorkflowDefinition:
         steps = record.get("steps")
         if not isinstance(steps, Mapping):
             raise ValueError("successful run record has no completed steps")
+        outcomes = record.get("outcomes")
+        condition_results = (
+            outcomes.get("condition_results", []) if isinstance(outcomes, Mapping) else []
+        )
+        conditions_by_step = {
+            result.get("step_id"): result
+            for result in condition_results
+            if isinstance(result, Mapping) and isinstance(result.get("step_id"), str)
+        } if isinstance(condition_results, list) else {}
         for task in graph.tasks:
             step = steps.get(task.task_id)
             if (not isinstance(step, Mapping) or step.get("status") != "succeeded"
                     or not isinstance(step.get("output_ref"), Mapping)):
+                condition = task.payload.get("condition")
+                result = conditions_by_step.get(task.task_id)
+                if (
+                    isinstance(condition, Mapping)
+                    and isinstance(result, Mapping)
+                    and result.get("task_id") == condition.get("task")
+                    and result.get("expected_state") == condition.get("state")
+                    and result.get("matched") is False
+                    and step is None
+                ):
+                    continue
                 raise ValueError(f"run record is missing the successful output for {task.task_id}")
         return cls(
             id=workflow_id or uuid.uuid4().hex,

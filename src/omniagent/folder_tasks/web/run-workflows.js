@@ -11,6 +11,7 @@ const editorName = document.querySelector("#editor-name");
 const editorDescription = document.querySelector("#editor-description");
 const editorConcurrency = document.querySelector("#editor-concurrency");
 const editorTasks = document.querySelector("#editor-tasks");
+const editorConditionSteps = document.querySelector("#editor-condition-steps");
 const editorApprovalAdd = document.querySelector("#editor-approval-add");
 const editorApprovalSteps = document.querySelector("#editor-approval-steps");
 const editorInputFields = document.querySelector("#editor-input-fields");
@@ -73,7 +74,7 @@ function workflowTasks(workflow = currentWorkflow) {
 }
 
 function taskId(task) {
-  return task.id || task.task_id || "";
+  return task?.id || task?.task_id || "";
 }
 
 function editorTaskList() {
@@ -87,6 +88,69 @@ function editorTaskList() {
 
 function isApprovalTask(task) {
   return task?.payload?.type === "approval";
+}
+
+function renderConditionEditor() {
+  editorConditionSteps.replaceChildren();
+  let tasks;
+  try {
+    tasks = JSON.parse(editorTasks.value);
+  } catch {
+    editorConditionSteps.append(el("p", "rt-copy", "任务定义 JSON 有效后可配置条件分支。"));
+    return;
+  }
+  if (!Array.isArray(tasks) || !tasks.length) {
+    editorConditionSteps.append(el("p", "rt-copy", "添加任务后可为步骤设置执行条件。"));
+    return;
+  }
+
+  for (const [index, task] of tasks.entries()) {
+    const condition = task?.payload?.condition;
+    const card = el("article", "rt-condition-step-card");
+    card.dataset.taskIndex = String(index);
+    const heading = el("div", "rt-field-card-heading");
+    heading.append(el("strong", "", `步骤：${task?.name || taskId(task) || `第 ${index + 1} 步`}`));
+    card.append(heading);
+
+    const sourceLabel = el("label", "field-label", "根据哪个步骤的结果执行");
+    const sourceSelect = el("select", "rt-input");
+    sourceSelect.dataset.conditionField = "task";
+    const noCondition = el("option", "", "始终执行");
+    noCondition.value = "";
+    sourceSelect.append(noCondition);
+    const precedingTaskIds = tasks.slice(0, index).map(taskId).filter(Boolean);
+    if (condition?.task && !precedingTaskIds.includes(condition.task)) {
+      const sourceIndex = tasks.findIndex((candidate) => taskId(candidate) === condition.task);
+      const reason = sourceIndex < 0 ? "任务编号不存在" : "来源步骤需位于当前步骤之前";
+      const missing = el("option", "", `${condition.task}（${reason}）`);
+      missing.value = condition.task;
+      sourceSelect.append(missing);
+    }
+    for (const sourceTask of tasks.slice(0, index)) {
+      const sourceId = taskId(sourceTask);
+      if (!sourceId) continue;
+      const option = el("option", "", `${sourceTask.name || sourceId}（${sourceId}）`);
+      option.value = sourceId;
+      sourceSelect.append(option);
+    }
+    sourceSelect.value = condition?.task || "";
+    sourceLabel.append(sourceSelect);
+    card.append(sourceLabel);
+
+    const stateLabel = el("label", "field-label", "来源步骤结果");
+    const stateSelect = el("select", "rt-input");
+    stateSelect.dataset.conditionField = "state";
+    for (const [state, label] of [["succeeded", "成功时执行"], ["failed", "失败时执行"]]) {
+      const option = el("option", "", label);
+      option.value = state;
+      stateSelect.append(option);
+    }
+    stateSelect.value = condition?.state || "succeeded";
+    stateSelect.disabled = !sourceSelect.value;
+    stateLabel.append(stateSelect);
+    card.append(stateLabel);
+    editorConditionSteps.append(card);
+  }
 }
 
 function renderApprovalEditor() {
@@ -576,6 +640,7 @@ function showEditor(workflow) {
   editorDescription.value = workflow.description || "";
   editorConcurrency.value = workflow.max_concurrency || 1;
   editorTasks.value = safeJson(workflow.tasks || []);
+  renderConditionEditor();
   renderApprovalEditor();
   renderInputFieldEditor(fieldList(workflow));
   renderExecuteFields(workflow);
@@ -604,6 +669,25 @@ function collectEditedWorkflow() {
     throw new Error(`任务定义 JSON 无效：${error.message}`);
   }
   if (!Array.isArray(tasks)) throw new Error("任务定义必须是 JSON 数组。");
+  for (const [index, task] of tasks.entries()) {
+    const condition = task?.payload?.condition;
+    if (condition === undefined || condition === null) continue;
+    if (!condition || typeof condition !== "object" || Array.isArray(condition)) {
+      throw new Error(`步骤“${taskId(task) || "未命名步骤"}”的条件配置无效。`);
+    }
+    const sourceIndex = tasks.findIndex((candidate) => taskId(candidate) === condition.task);
+    if (!condition.task || sourceIndex < 0 || sourceIndex >= index) {
+      throw new Error(`步骤“${taskId(task) || "未命名步骤"}”的条件来源必须是前置步骤。`);
+    }
+    if (!["succeeded", "failed"].includes(condition.state)) {
+      throw new Error(`步骤“${taskId(task) || "未命名步骤"}”的条件结果必须是成功或失败。`);
+    }
+    if (task.depends_on !== undefined && !Array.isArray(task.depends_on)) {
+      throw new Error(`步骤“${taskId(task) || "未命名步骤"}”的依赖关系必须是数组。`);
+    }
+    task.depends_on = task.depends_on || [];
+    if (!task.depends_on.includes(condition.task)) task.depends_on.push(condition.task);
+  }
   for (const prompt of editorApprovalSteps.querySelectorAll("[data-approval-prompt]")) {
     const index = Number(prompt.dataset.taskIndex);
     const task = tasks[index];
@@ -674,7 +758,33 @@ editorInputFields.addEventListener("click", (event) => {
 
 editorTasks.addEventListener("input", () => {
   refreshEditorTaskOptions();
+  renderConditionEditor();
   renderApprovalEditor();
+});
+editorConditionSteps.addEventListener("change", (event) => {
+  if (!event.target.matches("[data-condition-field]")) return;
+  const card = event.target.closest(".rt-condition-step-card");
+  const tasks = editorTaskList();
+  const task = tasks[Number(card.dataset.taskIndex)];
+  if (!task) return;
+  const source = card.querySelector('[data-condition-field="task"]').value;
+  const state = card.querySelector('[data-condition-field="state"]').value;
+  if (!source) {
+    if (task.payload && Object.hasOwn(task.payload, "condition")) {
+      task.payload = { ...task.payload };
+      delete task.payload.condition;
+    }
+  } else {
+    task.payload = { ...(task.payload || {}), condition: { task: source, state } };
+    if (task.depends_on !== undefined && !Array.isArray(task.depends_on)) {
+      message(editorMessage, `步骤“${taskId(task) || "未命名步骤"}”的依赖关系必须是数组。`, "error");
+      return;
+    }
+    task.depends_on = task.depends_on || [];
+    if (!task.depends_on.includes(source)) task.depends_on.push(source);
+  }
+  editorTasks.value = safeJson(tasks);
+  editorTasks.dispatchEvent(new Event("input", { bubbles: true }));
 });
 editorApprovalSteps.addEventListener("input", (event) => {
   if (!event.target.matches("[data-approval-prompt]")) return;

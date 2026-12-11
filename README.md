@@ -327,6 +327,39 @@ omniagent 运行控制 取消 RUN_ID --服务地址 http://127.0.0.1:8765
 
 运行者在同一页面填写生成的表单并启动工作流。必填项未填写时无法提交。未修改的字段使用表单默认值，选填字段留空时沿用工作流中已保存的任务参数。表单值会传给现有工作流运行引擎，提交成功后页面显示运行编号和“查看运行详情”链接。也可从“运行记录”打开该次记录，查看实际提交的输入、运行状态和结果。详情页面地址格式为 `http://127.0.0.1:8765/run-replay/RUN_ID`。
 
+### 根据上一步结果选择分支
+
+在工作流编辑器的“任务与连接关系”中，为分支步骤的 `payload` 添加 `condition`。条件指定上一步任务 ID 和期望状态，`state` 支持 `succeeded` 与 `failed`。分支步骤的 `depends_on` 需要包含条件指定的任务。下面的配置会在 `source` 成功时执行成功结果步骤，失败时执行诊断步骤：
+
+```json
+[
+  {
+    "id": "source",
+    "payload": {"operation": "copy", "input": "待整理的文本"}
+  },
+  {
+    "id": "success_result",
+    "depends_on": ["source"],
+    "payload": {
+      "operation": "prefix",
+      "prefix": "成功结果：",
+      "condition": {"task": "source", "state": "succeeded"}
+    }
+  },
+  {
+    "id": "diagnostic",
+    "depends_on": ["source"],
+    "payload": {
+      "operation": "prefix",
+      "prefix": "诊断：",
+      "condition": {"task": "source", "state": "failed"}
+    }
+  }
+]
+```
+
+保存后运行此配置，`source` 默认成功，运行详情中会记录条件评估并执行 `success_result`，未选中的 `diagnostic` 不会出现在步骤结果中。要检查失败分支，可在 `source` 对象中加入 `"required_capabilities": ["demo.unavailable"]`，本地工作流执行器因缺少该能力会将它标记为失败，随后选择并执行 `diagnostic`。运行详情会列出各条件的期望状态、实际状态和匹配结果，以及本次实际执行的步骤。
+
 ## 保存和分享工作流模板
 
 先按上文步骤从成功运行详情保存工作流，或打开已有工作流并在编辑器中确认步骤与输入配置。进入工作流详情页后选择“保存为模板”，填写模板名称、说明和逗号分隔的标签。模板会沿用当前可编辑输入的值作为默认输入。保存后，打开 <http://127.0.0.1:8765/workflow-templates>，可查看每个模板的说明、标签、步骤数量和默认输入。

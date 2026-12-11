@@ -58,7 +58,27 @@ def _read_workflow(path: str | Path) -> tuple[dict[str, Any], TaskGraph, int]:
 
 
 def _validate_operations(tasks: tuple[TaskSpec, ...]) -> None:
+    task_by_id = {task.task_id: task for task in tasks}
     for task in tasks:
+        condition = task.payload.get("condition")
+        if "condition" in task.payload:
+            if (not isinstance(condition, dict)
+                    or set(condition) != {"task", "state"}
+                    or not isinstance(condition.get("task"), str)
+                    or condition.get("state") not in ("succeeded", "failed")):
+                raise ValueError(
+                    f"task {task.task_id}: condition must name a task and a "
+                    "succeeded or failed state"
+                )
+            source_id = condition["task"]
+            if source_id not in task_by_id:
+                raise ValueError(
+                    f"task {task.task_id}: condition references unknown task {source_id!r}"
+                )
+            if source_id not in task.depends_on:
+                raise ValueError(
+                    f"task {task.task_id}: condition task {source_id!r} must be a direct dependency"
+                )
         if task.payload.get("type") == "approval":
             prompt = task.payload.get("prompt")
             if not isinstance(prompt, str) or not prompt.strip():
@@ -100,6 +120,15 @@ def _run_graph(
                 f"execution selection is missing dependency {sorted(missing)[0]!r} "
                 f"for step {task_id!r}"
             )
+    if any(task_by_id[task_id].payload.get("condition") for task_id in selected):
+        return _run_conditional_graph(
+            graph,
+            concurrency,
+            prior=prior,
+            selected=selected,
+            awaiting_step=awaiting_step,
+            on_step=on_step,
+        )
     execution_tasks = tuple(
         TaskSpec(
             task.task_id,
@@ -210,6 +239,181 @@ def _run_graph(
     return outcomes
 
 
+def _run_conditional_graph(
+    graph: TaskGraph,
+    concurrency: int,
+    *,
+    prior: dict[str, Any],
+    selected: set[str],
+    awaiting_step: str | None,
+    on_step: Callable[[dict[str, Any]], None] | None,
+) -> dict[str, Any]:
+    """Run condition-bearing graphs in readiness waves so conditions see final outcomes."""
+    task_by_id = {task.task_id: task for task in graph.tasks}
+    rows: dict[str, dict[str, Any]] = {}
+    for task_id in graph.topological_order():
+        if task_id in prior:
+            rows[task_id] = {
+                "task_id": task_id, "state": "succeeded", "attempts": 0,
+                "result": prior[task_id], "error": None,
+            }
+        else:
+            rows[task_id] = {
+                "task_id": task_id,
+                "state": "pending" if task_id in selected else "pending",
+                "attempts": 0, "result": None, "error": None,
+            }
+
+    events: list[dict[str, Any]] = []
+    duration_ns = {task_id: 0 for task_id in graph.topological_order()}
+    condition_results: dict[str, dict[str, Any]] = {}
+    selected_branches: list[str] = []
+
+    while True:
+        ready = [
+            task_id for task_id in graph.topological_order()
+            if task_id in selected
+            and rows[task_id]["state"] == "pending"
+            and all(rows[dependency]["state"] not in {"pending", "ready", "running"}
+                    for dependency in task_by_id[task_id].depends_on)
+        ]
+        if not ready:
+            break
+
+        runnable: list[str] = []
+        for task_id in ready:
+            task = task_by_id[task_id]
+            condition = task.payload.get("condition")
+            failed_dependency = None
+            if condition:
+                source_id = condition["task"]
+                actual = rows[source_id]["state"]
+                matched = actual == condition["state"]
+                condition_results[task_id] = {
+                    "step_id": task_id,
+                    "task_id": source_id,
+                    "expected_state": condition["state"],
+                    "actual_state": actual,
+                    "matched": matched,
+                }
+                if not matched:
+                    rows[task_id]["state"] = "skipped"
+                    continue
+                selected_branches.append(task_id)
+                failed_dependency = source_id if condition["state"] == "failed" else None
+            if any(rows[dependency]["state"] != "succeeded"
+                   and dependency != failed_dependency
+                   for dependency in task.depends_on):
+                rows[task_id]["state"] = "skipped"
+                continue
+            runnable.append(task_id)
+
+        if not runnable:
+            continue
+
+        specs = tuple(
+            TaskSpec(
+                task_id,
+                (),
+                task_by_id[task_id].required_capabilities,
+                task_by_id[task_id].deadline_seconds,
+                task_by_id[task_id].max_attempts,
+                task_by_id[task_id].payload,
+            )
+            for task_id in runnable
+        )
+        wave_graph = TaskGraph(graph.graph_id, specs, graph.schema_version, graph.max_tasks)
+        engine_holder: dict[str, ExecutionEngine] = {}
+
+        def run_task(spec: TaskSpec) -> Any:
+            started_ns = time.monotonic_ns()
+            try:
+                task = task_by_id[spec.task_id]
+                dependencies = {
+                    dependency: rows[dependency].get("result")
+                    for dependency in task.depends_on
+                    if rows[dependency]["state"] == "succeeded"
+                }
+                payload = dict(task.payload)
+                if payload.get("type") == "approval":
+                    if not dependencies:
+                        return payload.get("input")
+                    if len(dependencies) == 1:
+                        return next(iter(dependencies.values()))
+                    return dependencies
+                operation = payload["operation"]
+                if operation == "copy":
+                    return payload["input"]
+                if operation == "prefix":
+                    value = payload.get("input")
+                    if value is None and "input" not in payload:
+                        value = _dependency_text(dependencies)
+                    return payload.get("prefix", "") + _display_value(value)
+                if operation == "append":
+                    value = payload.get("input")
+                    if value is None and "input" not in payload:
+                        value = _dependency_text(dependencies)
+                    return _display_value(value) + payload.get("suffix", "")
+                raise ValueError(f"task {task.task_id}: unsupported operation {operation!r}")
+            finally:
+                duration_ns[spec.task_id] += time.monotonic_ns() - started_ns
+
+        def emit_progress(
+            event: dict[str, Any], current_engine: dict[str, ExecutionEngine] = engine_holder
+        ) -> None:
+            events.append(event)
+            if on_step is not None and event.get("type") == "transition":
+                outcome = current_engine["engine"].outcomes[event["task_id"]]
+                on_step(outcome.to_dict())
+
+        engine = ExecutionEngine(
+            wave_graph, run_task, max_concurrency=concurrency, event_sink=emit_progress
+        )
+        engine_holder["engine"] = engine
+        wave_result = asyncio.run(engine.run())
+        for row in wave_result["outcomes"]:
+            rows[row["task_id"]] = row
+
+    for task_id in selected:
+        if rows[task_id]["state"] == "pending":
+            rows[task_id]["state"] = "skipped"
+    if awaiting_step is not None and rows[awaiting_step]["state"] == TaskState.SUCCEEDED.value:
+        rows[awaiting_step]["state"] = "awaiting_approval"
+    else:
+        awaiting_step = None
+    ordered_rows = [rows[task_id] for task_id in graph.topological_order()]
+    states = [row["state"] for row in ordered_rows]
+    status = (
+        "awaiting_approval" if awaiting_step is not None
+        else "failed" if any(state in {TaskState.FAILED.value, TaskState.TIMED_OUT.value}
+                             for state in states)
+        else "cancelled" if TaskState.CANCELLED.value in states
+        else "succeeded"
+    )
+    summary = {state.value: states.count(state.value) for state in TaskState}
+    summary["awaiting_approval"] = states.count("awaiting_approval")
+    return {
+        "schema_version": 1,
+        "graph_id": graph.graph_id,
+        "outcomes": ordered_rows,
+        "events": events,
+        "status": status,
+        "summary": summary,
+        "duration_ms_by_task": {
+            task_id: elapsed_ns / 1_000_000
+            for task_id, elapsed_ns in duration_ns.items() if task_id in selected
+        },
+        "condition_results": [
+            condition_results[task_id] for task_id in graph.topological_order()
+            if task_id in condition_results
+        ],
+        "selected_branch_task_ids": [
+            task_id for task_id in graph.topological_order()
+            if task_id in set(selected_branches)
+        ],
+    }
+
+
 def _execute_workflow(
     graph: TaskGraph,
     concurrency: int,
@@ -242,7 +446,14 @@ def _execute_workflow(
     )
     if outcomes["status"] != "awaiting_approval":
         approval_step = None
-    executed_steps = [task_id for task_id in graph.topological_order() if task_id in selected]
+    if outcomes.get("condition_results"):
+        executed = {
+            row["task_id"] for row in outcomes["outcomes"]
+            if row["state"] not in {"pending", "skipped", "cancelled"}
+        }
+        executed_steps = [task_id for task_id in graph.topological_order() if task_id in executed]
+    else:
+        executed_steps = [task_id for task_id in graph.topological_order() if task_id in selected]
     return outcomes, approval_step, executed_steps
 
 
@@ -352,8 +563,17 @@ def _save_step_artifacts(
     outcome_by_id = {row["task_id"]: row for row in outcomes["outcomes"]}
     prior_steps = reused_steps or {}
     saved: dict[str, dict[str, Any]] = {}
+    unmatched_conditions = {
+        row["step_id"] for row in outcomes.get("condition_results", [])
+        if not row["matched"]
+    }
+    conditional_run = bool(outcomes.get("condition_results"))
     for step_id in graph.topological_order():
         outcome = outcome_by_id[step_id]
+        if step_id in unmatched_conditions:
+            continue
+        if conditional_run and outcome["state"] in {"pending", "skipped"}:
+            continue
         if step_id in prior_steps:
             saved[step_id] = prior_steps[step_id]
             continue
@@ -597,7 +817,7 @@ def list_steps(
                 "replayable": (record.get("status") == "succeeded"
                                and bool(step_records.get(task_id, {}).get("output_ref"))),
             }
-            for task_id in graph.topological_order()
+            for task_id in graph.topological_order() if task_id in step_records
         ],
     }
 
@@ -640,8 +860,11 @@ def show_run(
         for outcome in record.get("outcomes", {}).get("outcomes", [])
     }
     details = []
+    saved_step_records = record.get("steps", {})
     for task_id in graph.topological_order():
-        step = record.get("steps", {}).get(task_id, {})
+        if task_id not in saved_step_records:
+            continue
+        step = saved_step_records.get(task_id, {})
         input_document = (
             _read_json_artifact(artifact_store, step["input_ref"], allowed_scopes)
             if step.get("input_ref") else None
@@ -671,6 +894,10 @@ def show_run(
         },
         "approval": approval,
         "approvals": record.get("approvals", []),
+        "condition_results": record.get("outcomes", {}).get("condition_results", []),
+        "selected_branch_task_ids": record.get("outcomes", {}).get(
+            "selected_branch_task_ids", []
+        ),
         "steps": details,
     }
 
@@ -684,13 +911,13 @@ def _current_approval(
 
     selected = next(
         (step_id for step_id in graph.topological_order()
-         if detail_by_id[step_id]["status"] == "awaiting_approval"),
+         if detail_by_id.get(step_id, {}).get("status") == "awaiting_approval"),
         None,
     )
     if selected is None:
         selected = next(
             (step_id for step_id in graph.topological_order()
-             if detail_by_id[step_id]["status"] == "rejected"),
+             if detail_by_id.get(step_id, {}).get("status") == "rejected"),
             None,
         )
     if selected is None:
@@ -999,6 +1226,7 @@ def _descendants(graph: TaskGraph, step_id: str) -> set[str]:
 
 
 def _summary(record: dict[str, Any]) -> dict[str, Any]:
+    outcomes = record.get("outcomes", {})
     return {
         "run_id": record["run_id"],
         "kind": record["kind"],
@@ -1008,4 +1236,6 @@ def _summary(record: dict[str, Any]) -> dict[str, Any]:
         "status": record["status"],
         "executed_steps": record.get("executed_steps", []),
         "reused_steps": record.get("reused_steps", []),
+        "condition_results": outcomes.get("condition_results", []),
+        "selected_branch_task_ids": outcomes.get("selected_branch_task_ids", []),
     }
