@@ -646,6 +646,7 @@ def show_run(
     approval = _current_approval(record, graph, details)
     return {
         **_summary(record),
+        "workflow": record.get("workflow", {}),
         "linked_runs": _linked_runs(runs, record),
         "replay_action": {
             "review": f"omniagent run-replay plan {run_id} [--input TASK=JSON]",

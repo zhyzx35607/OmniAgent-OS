@@ -18,7 +18,10 @@ from ..folder_inbox_ui import WEB_ROOT as FOLDER_INBOX_WEB_ROOT
 from ..policy import Policy
 from ..result_compare.core import ComparisonStore
 from ..result_compare.report import render_html
+from ..run_comparison import RunComparisonStore
 from ..run_output_gallery import ArtifactViewer
+from ..run_replay.runner import decide_approval as decide_run_approval
+from ..run_replay.runner import show_run as show_run_replay
 from ..run_rerun import resolve_source_run
 from ..run_to_workflow import create_recipe_from_run
 from ..submission import open_artifact
@@ -142,6 +145,12 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def _comparison_store(self) -> ComparisonStore:
         return ComparisonStore(self.manager.root, self.manager)
+
+    def _run_workflow_store(self) -> RunComparisonStore:
+        return RunComparisonStore(
+            self.manager.root / "run-replay",
+            self.manager.root / "run-replay-artifacts",
+        )
 
     def _run_detail(self, run_id: str) -> dict[str, object]:
         try:
@@ -425,6 +434,16 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             file_path = WEB_ROOT / "index.html"
         elif path in {"/run-artifacts", "/run-artifacts/"}:
             file_path = WEB_ROOT / "run-artifacts.html"
+        elif path in {"/run-replay", "/run-replay/"} or re.fullmatch(
+            r"/run-replay/[a-f0-9]{32}/?", path
+        ):
+            file_path = WEB_ROOT / "run-replay.html"
+        elif path.startswith("/run-replay/assets/"):
+            name = path.removeprefix("/run-replay/assets/")
+            if name not in {"run-replay.js", "run-to-workflow.css"}:
+                self._error("未找到请求的界面资源。", 404)
+                return
+            file_path = WEB_ROOT / name
         elif path.startswith("/run-artifacts/assets/"):
             name = path.removeprefix("/run-artifacts/assets/")
             if name not in {"run-artifacts.js", "run-artifacts.css"}:
@@ -472,6 +491,23 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/run-workflows/runs":
+            self._json({"runs": self._run_workflow_store().list_runs()})
+            return
+        run_replay_match = re.fullmatch(r"/api/run-replay/([a-f0-9]{32})", path)
+        if run_replay_match:
+            run_id = run_replay_match.group(1)
+            try:
+                self._json(
+                    show_run_replay(
+                        run_id,
+                        runs=self.manager.root / "run-replay",
+                        artifacts=self.manager.root / "run-replay-artifacts",
+                    )
+                )
+            except (OSError, ValueError, json.JSONDecodeError):
+                self._error("run not found", 404)
+            return
         if path == "/api/runs":
             schedule_sources = self._workflow_schedule_sources()
             runs: list[dict[str, object]] = []
@@ -870,6 +906,33 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        run_approval_match = re.fullmatch(
+            r"/api/run-replay/([a-f0-9]{32})/approval", path
+        )
+        if run_approval_match:
+            run_id = run_approval_match.group(1)
+            try:
+                request = self._body()
+                if not isinstance(request, dict) or set(request) - {"decision", "comment"}:
+                    raise ValueError("request must contain only decision and comment")
+                decision = request.get("decision")
+                comment = request.get("comment", "")
+                if not isinstance(decision, str) or not isinstance(comment, str):
+                    raise ValueError("decision and comment must be text")
+                result = decide_run_approval(
+                    run_id,
+                    decision,
+                    comment,
+                    runs=self.manager.root / "run-replay",
+                    artifacts=self.manager.root / "run-replay-artifacts",
+                )
+            except (OSError, ValueError, json.JSONDecodeError) as error:
+                message = str(error)
+                status = 404 if "not found" in message.lower() else 409
+                self._error(message or "run not found", status)
+                return
+            self._json(result)
+            return
         preset_copy_match = re.fullmatch(
             r"/api/workflow-input-presets/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)/copy",
             path,
