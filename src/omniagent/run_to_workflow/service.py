@@ -11,7 +11,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from ..run_replay.runner import _validate_operations, show_run
+from ..run_replay.runner import _validate_operations, decide_approval, show_run
 from ..workflow_input_forms import validate_workflow_input_values
 from . import RunWorkflowDefinition, RunWorkflowStore, create_run_from_workflow
 
@@ -120,6 +120,18 @@ class RunWorkflowService:
             return json.loads(progress_path.read_text(encoding="utf-8"))
         except FileNotFoundError as error:
             raise KeyError(run_id) from error
+
+    def decide_approval(
+        self, run_id: str, decision: str, comment: str = ""
+    ) -> dict[str, Any]:
+        """Record a review comment or decision for a paused workflow run."""
+        return decide_approval(
+            run_id,
+            decision,
+            comment,
+            runs=self.runs,
+            artifacts=self.artifacts,
+        )
 
     def _execute(
         self,

@@ -1010,6 +1010,44 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        approval_match = re.fullmatch(
+            r"/api/run-replay/([a-f0-9]{32})/approval", path
+        )
+        if approval_match:
+            try:
+                request = self._body()
+                if (
+                    not isinstance(request, dict)
+                    or set(request) - {"decision", "comment"}
+                    or "decision" not in request
+                ):
+                    raise ValueError("审核请求必须包含 decision 和可选 comment。")
+                decision = request["decision"]
+                comment = request.get("comment", "")
+                if not isinstance(decision, str) or not isinstance(comment, str):
+                    raise ValueError("审核决定和意见必须是文本。")
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            try:
+                run = self._run_workflow_service().decide_approval(
+                    approval_match.group(1), decision, comment
+                )
+            except KeyError:
+                self._error("未找到此工作流运行。", 404)
+                return
+            except ValueError as error:
+                try:
+                    self._run_workflow_service().detail(approval_match.group(1))
+                except KeyError:
+                    self._error("未找到此工作流运行。", 404)
+                    return
+                except ValueError:
+                    pass
+                self._error(str(error), 409)
+                return
+            self._json({"run": run})
+            return
         workflow_run_match = re.fullmatch(
             r"/api/run-workflows/([A-Za-z0-9_-]+)/runs", path
         )
