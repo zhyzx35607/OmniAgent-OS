@@ -14,6 +14,7 @@ OmniAgent-OS 是一个轻量级 Python 智能体运行框架。它通过可重�
 - 在运行详情页或 CLI 查看代理任务状态与进度，暂停后检查并继续，或取消任务。运行详情和已有成果仍可查看。
 - 将 CSV 行映射到工作流，逐行运行并保留每行对应的真实运行详情。
 - 为已保存的工作流设置每日或每周定时运行，可暂停、恢复或立即运行，并从运行记录查看每次执行结果。
+- 为已保存的工作流生成专属触发链接。外部工具提交运行参数后会启动一次真实工作流运行，工作区保留触发记录并可打开对应运行详情。
 - 在运行记录中选择两次已完成的工作流运行，并排比较输入、状态、耗时、输出和产物；可从比较结果打开对应运行详情或产物。
 - 使用 SQLite 保存事件记录，支持追踪查询、运行比较、回放、审批和检查点恢复。
 - 通过能力授权、JSON Schema 校验和超时控制限制工具调用；通过 `LLMRouter` 接入 OpenAI、Anthropic 和 Gemini，也可显式使用本地执行器处理无需模型的任务。
@@ -380,6 +381,29 @@ omniagent workflow-schedules delete SCHEDULE_ID --data-dir .folder_tasks
 ```sh
 python scripts/smoke_workflow_schedules.py
 ```
+
+## 通过专属链接触发工作流
+
+在工作区的“工作流触发链接”页面选择已保存的工作流和执行服务商，创建专属链接。链接会启动一次真实运行；页面会列出提交时间、运行状态和输入，并可跳转到对应运行详情。链接支持停用、重新启用和轮换。轮换后，外部调用方需要改用新链接。
+
+下面用无需模型密钥的“本地文件摘要”工作流演示。先导入示例并启动工作区：
+
+```sh
+python3 -m pip install -e '.[dev]'
+python3 -m omniagent.cli recipe import examples/workflow_forms/file-summary.json \
+  --store .folder_tasks/task-recipes
+OMNIAGENT_PROVIDER=local-text omniagent folder-tasks web --data-dir .folder_tasks
+```
+
+打开 <http://127.0.0.1:8765/workflow-webhook-triggers> 创建链接并复制页面显示的调用地址。外部工具通过 HTTP POST 提交 JSON 对象，键使用工作流输入字段名，值使用字符串。例如：
+
+```sh
+curl -X POST 'http://127.0.0.1:8765/webhooks/workflows/替换为页面生成的令牌' \
+  -H 'Content-Type: application/json' \
+  -d '{"document":"项目上线时间为周五。","style":"简洁摘要","count":"3","title":"发布安排"}'
+```
+
+请求成功时返回 HTTP 202，响应 JSON 包含运行编号 `run_id`、初始状态 `running` 和运行接口地址 `task_url`；可通过 `task_url` 查询运行状态与结果。在触发链接页面刷新运行记录，或从响应中取得运行编号后打开 `http://127.0.0.1:8765/folder-tasks?run_id=<运行编号>` 查看运行详情。自定义工作流请将 JSON 字段替换为该工作流定义的输入字段。
 
 ## Python 示例
 

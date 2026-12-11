@@ -30,6 +30,7 @@ from ..trace import EventLedger
 from ..workflow_forms import WorkflowForm, WorkflowFormStore, map_form_values
 from ..workflow_forms_ui import WEB_ROOT as WORKFLOW_FORMS_WEB_ROOT
 from ..workflow_input_presets import WorkflowInputPresetStore
+from ..workflow_webhook_trigger import WorkflowWebhookRunner
 from .manager import FolderTaskManager
 
 WEB_ROOT = Path(__file__).with_name("web")
@@ -95,6 +96,10 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
         runner = getattr(self, "workflow_schedule_runner", None)
         return runner or WorkflowScheduleRunner(self.manager.root)
+
+    def _workflow_webhook_runner(self) -> WorkflowWebhookRunner:
+        runner = getattr(self, "workflow_webhook_runner", None)
+        return runner or WorkflowWebhookRunner(self.manager.root)
 
     def _choose_folder_inbox_directory(self) -> None:
         origin = self.headers.get("Origin")
@@ -213,6 +218,7 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         schedule_source: dict[str, object] | None = None,
     ) -> dict[str, object]:
         store = self._task_recipe_store()
+        webhook_source: tuple[dict[str, object], dict[str, object]] | None = None
         if recipe is None:
             recipe = next(
                 (
@@ -230,6 +236,24 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                     except (FileNotFoundError, KeyError):
                         continue
                     break
+        for webhook in self._workflow_webhook_runner().store.list():
+            webhook_record = next(
+                (
+                    item
+                    for item in webhook["history"]
+                    if item.get("run_id") == run_id
+                ),
+                None,
+            )
+            if webhook_record is None:
+                continue
+            if recipe is None:
+                try:
+                    recipe = store.get(webhook["workflow_id"])
+                except (FileNotFoundError, KeyError):
+                    continue
+            webhook_source = (webhook, webhook_record)
+            break
         if recipe is None:
             raise KeyError(run_id)
         events = EventLedger(self.manager.root / "task-recipe-traces.sqlite").events(run_id)
@@ -265,8 +289,23 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         )
         if record is not None and "inputs" in record:
             result["inputs"] = record["inputs"]
+        if record is not None and record.get("status") in {"completed", "failed"}:
+            result["status"] = record["status"]
         if record is not None and "source_run_id" in record:
             result["source_run_id"] = record["source_run_id"]
+        if webhook_source is not None:
+            webhook, webhook_record = webhook_source
+            result.update(
+                {
+                    "source": "工作流触发链接",
+                    "webhook_id": webhook["id"],
+                    "status": webhook_record["status"],
+                    "created_at": webhook_record["received_at"],
+                    "inputs": webhook_record["values"],
+                }
+            )
+            if webhook_record.get("error"):
+                result["error"] = webhook_record["error"]
         source = (
             self._workflow_schedule_sources().get(run_id, {})
             if schedule_source is None
@@ -274,7 +313,8 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         )
         result.update(source)
         if failed:
-            result["error"] = failed.payload.get("error_type", "execution_failed")
+            if webhook_source is None or not webhook_source[1].get("error"):
+                result["error"] = failed.payload.get("error_type", "execution_failed")
         if completed:
             result["result_url"] = f"/api/task-recipes/{recipe.id}/runs/{run_id}/artifact"
             result["documents"] = [
@@ -413,6 +453,14 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 self._error("未找到请求的界面资源。", 404)
                 return
             file_path = WEB_ROOT / name
+        elif path in {"/workflow-webhook-triggers", "/workflow-webhook-triggers/"}:
+            file_path = WEB_ROOT / "workflow-webhook-triggers.html"
+        elif path.startswith("/workflow-webhook-triggers/assets/"):
+            name = path.removeprefix("/workflow-webhook-triggers/assets/")
+            if name not in {"workflow-webhook-triggers.js", "workflow-webhook-triggers.css"}:
+                self._error("未找到请求的界面资源。", 404)
+                return
+            file_path = WEB_ROOT / name
         elif path in {"/folder-inbox", "/folder-inbox/"}:
             file_path = FOLDER_INBOX_WEB_ROOT / "index.html"
         elif path.startswith("/folder-inbox/assets/"):
@@ -472,6 +520,15 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/workflow-webhooks":
+            store = self._workflow_webhook_runner().store
+            self._json({
+                "webhooks": store.list(),
+                "workflows": [
+                    recipe.to_dict() for recipe in self._task_recipe_store().list()
+                ],
+            })
+            return
         if path == "/api/runs":
             schedule_sources = self._workflow_schedule_sources()
             runs: list[dict[str, object]] = []
@@ -870,6 +927,62 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        trigger_match = re.fullmatch(r"/webhooks/workflows/([A-Za-z0-9_-]+)", path)
+        if trigger_match:
+            try:
+                values = self._body()
+                if not isinstance(values, dict):
+                    raise ValueError("工作流参数必须是 JSON 对象。")
+                result = self._workflow_webhook_runner().trigger(
+                    trigger_match.group(1), values
+                )
+            except KeyError:
+                self._error("未找到此工作流触发链接。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 409 if "已停用" in str(error) else 400)
+                return
+            self._json(result, 202)
+            return
+        if path == "/api/workflow-webhooks":
+            try:
+                request = self._body()
+                if not isinstance(request, dict) or set(request) - {"workflow_id", "provider"}:
+                    raise ValueError("请求必须包含工作流 ID 和可选执行服务商。")
+                workflow_id = request.get("workflow_id")
+                provider = request.get("provider") or None
+                if not isinstance(workflow_id, str) or (
+                    provider is not None and not isinstance(provider, str)
+                ):
+                    raise ValueError("工作流 ID 和执行服务商必须是文本。")
+                webhook = self._workflow_webhook_runner().create(workflow_id, provider)
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此工作流。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json(webhook, 201)
+            return
+        webhook_rotate_match = re.fullmatch(
+            r"/api/workflow-webhooks/([A-Za-z0-9_-]+)/rotate", path
+        )
+        if webhook_rotate_match:
+            try:
+                request = self._body()
+                if request not in ({}, None):
+                    raise ValueError("轮换链接请求内容必须为空。")
+                webhook = self._workflow_webhook_runner().store.rotate(
+                    webhook_rotate_match.group(1)
+                )
+            except KeyError:
+                self._error("未找到此工作流触发链接。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json(webhook)
+            return
         preset_copy_match = re.fullmatch(
             r"/api/workflow-input-presets/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)/copy",
             path,
@@ -1558,6 +1671,23 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_PATCH(self) -> None:
         path = urlsplit(self.path).path
+        webhook_match = re.fullmatch(r"/api/workflow-webhooks/([A-Za-z0-9_-]+)", path)
+        if webhook_match:
+            try:
+                request = self._body()
+                if not isinstance(request, dict) or set(request) != {"enabled"}:
+                    raise ValueError("请求必须只包含 enabled 布尔值。")
+                webhook = self._workflow_webhook_runner().store.update(
+                    webhook_match.group(1), enabled=request["enabled"]
+                )
+            except KeyError:
+                self._error("未找到此工作流触发链接。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json(webhook)
+            return
         schedule_match = re.fullmatch(r"/api/workflow-schedules/([A-Za-z0-9_-]+)", path)
         if schedule_match:
             try:
@@ -1650,6 +1780,15 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_DELETE(self) -> None:
         path = urlsplit(self.path).path
+        webhook_match = re.fullmatch(r"/api/workflow-webhooks/([A-Za-z0-9_-]+)", path)
+        if webhook_match:
+            try:
+                self._workflow_webhook_runner().store.delete(webhook_match.group(1))
+            except KeyError:
+                self._error("未找到此工作流触发链接。", 404)
+                return
+            self._json({"deleted": True})
+            return
         preset_match = re.fullmatch(
             r"/api/workflow-input-presets/([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)",
             path,
@@ -1760,6 +1899,7 @@ def serve(
                 "table_runs": TableRunService(manager.root),
                 "folder_inbox": folder_inbox,
                 "workflow_schedule_runner": schedule_runner,
+                "workflow_webhook_runner": WorkflowWebhookRunner(manager.root),
             },
         )
         server = ThreadingHTTPServer((host, port), handler)

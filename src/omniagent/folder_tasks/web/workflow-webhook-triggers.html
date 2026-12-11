@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <title>触发链接 · OmniAgent</title>
+    <link rel="stylesheet" href="/folder-tasks/assets/styles.css" />
+    <link rel="stylesheet" href="/workflow-webhook-triggers/assets/workflow-webhook-triggers.css" />
+    <script src="/workflow-webhook-triggers/assets/workflow-webhook-triggers.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="OmniAgent 首页">
+        <span class="brand-mark" aria-hidden="true">O</span>
+        <span>OmniAgent</span>
+      </a>
+      <nav aria-label="主导航">
+        <a class="nav-link" href="/">首页</a>
+        <a class="nav-link" href="/folder-tasks">文件任务</a>
+        <a class="nav-link" href="/folder-inbox">文件收件箱</a>
+        <a class="nav-link" href="/batch-jobs">CSV 批次</a>
+        <a class="nav-link" href="/workflow-schedules">定时工作流</a>
+        <a class="nav-link active" href="/workflow-webhook-triggers" aria-current="page">触发链接</a>
+      </nav>
+      <span class="topbar-note"><span class="status-dot" aria-hidden="true"></span> 本地工作区</span>
+    </header>
+
+    <main class="page-shell webhook-shell">
+      <div class="page-heading">
+        <div>
+          <p class="eyebrow">外部自动化</p>
+          <h1>工作流触发链接</h1>
+          <p class="heading-copy">为已保存的工作流创建专属链接。外部工具通过 POST 提交 JSON 参数后即可启动运行。</p>
+        </div>
+      </div>
+
+      <section class="webhook-editor card" aria-labelledby="webhook-form-title">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">新建入口</p>
+            <h2 id="webhook-form-title">创建触发链接</h2>
+          </div>
+        </div>
+        <form id="webhook-form">
+          <div class="webhook-grid">
+            <label class="field-label" for="webhook-workflow">工作流
+              <select id="webhook-workflow" class="webhook-input" required></select>
+            </label>
+            <label class="field-label" for="webhook-provider">执行服务商
+              <select id="webhook-provider" class="webhook-input">
+                <option value="">使用应用默认配置</option>
+                <option value="local-text">本地文本（无需模型密钥）</option>
+                <option value="openai-chat">OpenAI Chat</option>
+                <option value="openai-responses">OpenAI Responses</option>
+                <option value="anthropic">Anthropic</option>
+                <option value="gemini">Gemini</option>
+              </select>
+            </label>
+          </div>
+          <div class="webhook-actions">
+            <button id="webhook-submit" class="primary-button" type="submit">创建触发链接</button>
+          </div>
+          <p id="webhook-message" class="message" role="status" aria-live="polite" hidden></p>
+        </form>
+      </section>
+
+      <section class="webhook-list-section" aria-labelledby="webhook-list-title">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">已配置</p>
+            <h2 id="webhook-list-title">触发链接与运行记录</h2>
+          </div>
+          <button id="webhook-refresh" class="text-button" type="button">刷新</button>
+        </div>
+        <p id="webhook-empty" class="webhook-empty card" hidden>还没有触发链接。选择一个已保存的工作流即可创建。</p>
+        <div id="webhook-list" class="webhook-list" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <footer class="page-footer">
+      <span>OMNIAGENT</span>
+      <span>工作流触发链接</span>
+    </footer>
+  </body>
+</html>

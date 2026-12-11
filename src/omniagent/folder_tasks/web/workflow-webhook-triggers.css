@@ -1,0 +1,74 @@
+.webhook-shell { max-width: 1080px; }
+.webhook-editor { padding: 22px; }
+.webhook-editor .panel-heading { margin-bottom: 18px; }
+.webhook-editor h2, .webhook-list-section h2 { margin: 0; font-size: 22px; }
+.webhook-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.webhook-input {
+  display: block;
+  width: 100%;
+  min-height: 42px;
+  margin-top: 7px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--ink);
+  background: white;
+  font-size: 14px;
+}
+.webhook-input:focus { border-color: var(--blue); outline: 3px solid rgb(49 95 232 / 12%); }
+.webhook-actions { display: flex; align-items: center; gap: 10px; margin-top: 18px; }
+.webhook-message { margin: 14px 0 0; }
+.webhook-list-section { margin-top: 30px; }
+.webhook-list-section > .panel-heading { align-items: center; margin-bottom: 14px; }
+.webhook-list { display: grid; gap: 12px; }
+.webhook-empty { padding: 18px; color: var(--muted); font-size: 14px; }
+.webhook-card { padding: 18px 20px; }
+.webhook-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.webhook-title { margin: 0; font-size: 17px; overflow-wrap: anywhere; }
+.webhook-meta { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.webhook-state { flex: 0 0 auto; padding: 5px 9px; border-radius: 99px; font-size: 12px; font-weight: 650; }
+.webhook-state.enabled { color: var(--green); background: var(--green-pale); }
+.webhook-state.disabled { color: var(--muted); background: #eef1f5; }
+.webhook-link-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-top: 16px; }
+.webhook-url {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: #34445b;
+  background: #f8f9fb;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.webhook-copy { white-space: nowrap; }
+.webhook-example { margin-top: 12px; color: var(--muted); font-size: 12px; }
+.webhook-example summary { width: fit-content; color: #34445b; cursor: pointer; font-weight: 650; }
+.webhook-example pre { max-height: 15rem; overflow: auto; margin: 9px 0 0; padding: 10px 12px; border-radius: 6px; color: #34445b; background: #f5f7fa; font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.webhook-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.webhook-card-actions .text-button { padding: 5px 8px; }
+.webhook-delete { color: var(--red); }
+.webhook-history { margin-top: 16px; padding-top: 13px; border-top: 1px solid var(--line); }
+.webhook-history h3 { margin: 0 0 9px; color: #34445b; font-size: 13px; }
+.webhook-history-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.webhook-history-item { display: grid; grid-template-columns: minmax(150px, auto) auto minmax(0, 1fr) auto; align-items: start; gap: 8px 12px; padding: 10px; border-radius: 7px; background: #f8f9fb; color: var(--muted); font-size: 12px; }
+.webhook-history-time { white-space: nowrap; }
+.webhook-history-status { font-weight: 650; }
+.webhook-history-status.completed { color: var(--green); }
+.webhook-history-status.failed { color: var(--red); }
+.webhook-history-status.active { color: var(--blue); }
+.webhook-history-error { min-width: 0; color: var(--red); overflow-wrap: anywhere; }
+.webhook-history-inputs { grid-column: 1 / -1; color: #52627a; }
+.webhook-history-inputs summary { width: fit-content; cursor: pointer; font-weight: 600; }
+.webhook-history-inputs pre { max-height: 15rem; overflow: auto; margin: 7px 0 0; padding: 8px 10px; border-radius: 5px; color: var(--ink); background: white; white-space: pre-wrap; overflow-wrap: anywhere; }
+.webhook-history-link { justify-self: end; color: var(--blue); font-weight: 650; text-decoration: none; white-space: nowrap; }
+.webhook-history-link:hover { text-decoration: underline; }
+
+@media (max-width: 680px) {
+  .webhook-grid { grid-template-columns: 1fr; gap: 12px; }
+  .webhook-editor, .webhook-card { padding: 16px; }
+  .webhook-card-heading { align-items: flex-start; }
+  .webhook-history-item { grid-template-columns: 1fr auto; }
+  .webhook-history-error { grid-column: 1 / -1; }
+  .webhook-history-link { grid-column: 2; grid-row: 1; }
+}

@@ -70,7 +70,9 @@ def test_saved_workflow_form_values_run_and_remain_in_the_run_record(tmp_path):
     }
     source_path = tmp_path / "source.json"
     source_path.write_text(json.dumps(source), encoding="utf-8")
-    original = create_run(source_path, runs=tmp_path / "source-runs", artifacts=tmp_path / "source-artifacts")
+    original = create_run(
+        source_path, runs=tmp_path / "source-runs", artifacts=tmp_path / "source-artifacts"
+    )
     source_record = json.loads(
         (tmp_path / "source-runs" / f"{original['run_id']}.json").read_text(encoding="utf-8")
     )
