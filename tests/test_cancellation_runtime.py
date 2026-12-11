@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 from typing import Any
 
 from omniagent.cancellation import RetryPolicy, retry_async
@@ -196,7 +197,7 @@ def test_supervisor_discards_sync_result_returned_after_cancellation(tmp_path) -
 
     def agent(inputs, dependencies, cancellation):
         entered.set()
-        release.wait(timeout=1)
+        release.wait()
         return AgentResult(True, output={"late": True})
 
     plan = OrchestrationPlan(1, "late-run", (TaskSpec("agent-task", "agent"),))
@@ -205,14 +206,24 @@ def test_supervisor_discards_sync_result_returned_after_cancellation(tmp_path) -
     result_holder: dict[str, Any] = {}
     runner = threading.Thread(target=lambda: result_holder.setdefault("result", supervisor.run()))
     runner.start()
-    assert entered.wait(timeout=1)
+    assert entered.wait(timeout=5)
     token.cancel(CancellationReason.SHUTDOWN, "test shutdown")
-    release.set()
-    runner.join(timeout=1)
+    try:
+        runner.join(timeout=5)
+        assert not runner.is_alive(), "supervisor did not finish its bounded cancellation drain"
+    finally:
+        release.set()
+        runner.join(timeout=5)
 
-    assert not runner.is_alive()
+    assert not runner.is_alive(), "supervisor thread remained alive after releasing the agent"
     assert result_holder["result"]["states"]["agent-task"] == "cancelled"
+    event_deadline = time.monotonic() + 5
     events = supervisor.ledger.events("late-run")
+    while not any(event.kind == "task.late_result" for event in events):
+        if time.monotonic() >= event_deadline:
+            break
+        time.sleep(0.01)
+        events = supervisor.ledger.events("late-run")
     assert any(event.kind == "task.late_result" for event in events)
     assert not any(event.kind == "task.completed" for event in events)
 
