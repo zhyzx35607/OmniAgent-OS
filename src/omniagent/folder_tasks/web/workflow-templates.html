@@ -37,8 +37,18 @@
       </section>
 
       <p id="templates-message" class="message" role="status" aria-live="polite" hidden></p>
+      <section class="card wt-filters" aria-label="搜索和筛选模板">
+        <label class="field-label" for="templates-search">搜索模板<input id="templates-search" class="wt-search" type="search" placeholder="搜索名称、说明、标签或步骤" autocomplete="off" /></label>
+        <label class="field-label" for="templates-purpose">用途或标签<select id="templates-purpose" class="wt-select"><option value="">所有用途 / 标签</option></select></label>
+        <button id="templates-clear-filters" class="text-button" type="button">清除筛选</button>
+        <p id="templates-count" class="wt-count" aria-live="polite"></p>
+      </section>
       <section id="templates-list" class="wt-list" aria-label="已保存模板" aria-live="polite"></section>
       <p id="templates-empty" class="wt-empty card" hidden>模板库还是空的。打开一个工作流，选择“保存为模板”来创建模板。</p>
+      <section id="templates-no-results" class="wt-empty card" aria-live="polite" hidden>
+        <p>没有符合条件的模板。试试其他关键词或用途筛选。</p>
+        <button class="text-button" type="button" data-clear-template-filters>清除筛选</button>
+      </section>
     </main>
     <footer class="page-footer"><span>OMNIAGENT</span><span>工作流模板库</span></footer>
   </body>
