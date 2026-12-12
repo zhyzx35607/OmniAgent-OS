@@ -26,6 +26,7 @@ const executeMessage = document.querySelector("#execute-message");
 const executeBatch = document.querySelector("#execute-batch");
 const editorSave = document.querySelector("#editor-save");
 const executeSubmit = document.querySelector("#execute-submit");
+const saveTemplateOpen = document.querySelector("#save-template-open");
 const saveTemplateDialog = document.querySelector("#save-template-dialog");
 const saveTemplateForm = document.querySelector("#save-template-form");
 const saveTemplateName = document.querySelector("#template-name");
@@ -34,6 +35,7 @@ const saveTemplateTags = document.querySelector("#template-tags");
 const saveTemplateMessage = document.querySelector("#save-template-message");
 const saveTemplateSubmit = document.querySelector("#save-template-submit");
 let currentWorkflow = null;
+let currentWorkflowIsNew = false;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -158,7 +160,7 @@ function renderHumanInputEditor() {
     const defaultLabel = el("label", "rt-human-input-default");
     const usePrevious = el("input");
     usePrevious.type = "checkbox";
-    usePrevious.checked = task.payload.default_from_previous !== false;
+    usePrevious.checked = task.payload.default_from_previous === true;
     usePrevious.dataset.taskIndex = String(index);
     usePrevious.dataset.humanInputDefault = "true";
     defaultLabel.append(usePrevious, el("span", "", "将上一步输出作为文本框默认内容"));
@@ -195,7 +197,7 @@ function addHumanInputTask() {
     },
   };
   if (sourceId) {
-    for (const downstream of tasks.slice(sourceIndex + 1)) {
+    for (const downstream of tasks) {
       if (!Array.isArray(downstream.depends_on) || !downstream.depends_on.includes(sourceId)) continue;
       downstream.depends_on = [...new Set(downstream.depends_on.map((dependency) => (
         dependency === sourceId ? id : dependency
@@ -361,10 +363,12 @@ function renderWorkflows(items) {
     const meta = el("div", "rt-meta");
     meta.append(el("span", "", `步骤：${workflowTasks(workflow).length}`));
     meta.append(el("span", "", `输入字段：${fieldList(workflow).length}`));
-    if (workflow.source_run_id) {
+    if (workflow.source_run_id && workflow.source_run_id !== workflow.id) {
       const source = el("a", "", "查看来源运行");
       source.href = `/run-replay/${encodeURIComponent(workflow.source_run_id)}`;
       meta.append(source);
+    } else if (workflow.source_run_id === workflow.id) {
+      meta.append(el("span", "", "手动创建"));
     }
     card.append(meta);
     workflowsList.append(card);
@@ -757,10 +761,15 @@ function showEditor(workflow) {
   currentWorkflow = workflow;
   workflowsView.hidden = true;
   editorView.hidden = false;
+  editorSave.textContent = currentWorkflowIsNew ? "创建工作流" : "保存修改";
+  saveTemplateOpen.disabled = currentWorkflowIsNew;
+  executeSubmit.disabled = currentWorkflowIsNew || !workflowTasks(workflow).length;
   editorTitle.textContent = workflow.name || "工作流编辑器";
   editorSubtitle.textContent = `工作流编号：${workflow.id}`;
   executeBatch.href = `/table-runs?workflow_id=${encodeURIComponent(workflow.id)}`;
-  editorSource.textContent = workflow.source_run_id ? `来源运行：${workflow.source_run_id}` : "可编辑工作流";
+  editorSource.textContent = workflow.source_run_id === workflow.id
+    ? "手动创建工作流"
+    : workflow.source_run_id ? `来源运行：${workflow.source_run_id}` : "可编辑工作流";
   editorName.value = workflow.name || "";
   editorDescription.value = workflow.description || "";
   editorConcurrency.value = workflow.max_concurrency || 1;
@@ -778,6 +787,7 @@ async function loadWorkflow(workflowId) {
   try {
     const data = await request(`/api/run-workflows/${encodeURIComponent(workflowId)}`);
     const workflow = data.workflow || data;
+    currentWorkflowIsNew = false;
     showEditor(workflow);
     message(editorMessage, "");
   } catch (error) {
@@ -786,6 +796,22 @@ async function loadWorkflow(workflowId) {
     await loadWorkflows();
     message(workflowsMessage, error.message, "error");
   }
+}
+
+function createWorkflowDraft() {
+  const id = `manual_${crypto.randomUUID()}`;
+  currentWorkflowIsNew = true;
+  showEditor({
+    schema_version: 1,
+    id,
+    name: "新建工作流",
+    description: "",
+    source_run_id: id,
+    max_concurrency: 1,
+    tasks: [],
+    input_fields: [],
+  });
+  message(editorMessage, "添加任务并保存后即可运行工作流。");
 }
 
 function collectEditedWorkflow() {
@@ -1021,11 +1047,15 @@ editorForm.addEventListener("submit", async (event) => {
   try {
     const workflow = collectEditedWorkflow();
     if (!workflow.name) throw new Error("请填写工作流名称。");
-    const data = await request(`/api/run-workflows/${encodeURIComponent(currentWorkflow.id)}`, {
-      method: "PUT", body: JSON.stringify({ workflow }),
-    });
+    const isNew = currentWorkflowIsNew;
+    const data = await request(
+      isNew ? "/api/run-workflows" : `/api/run-workflows/${encodeURIComponent(currentWorkflow.id)}`,
+      { method: isNew ? "POST" : "PUT", body: JSON.stringify({ workflow }) },
+    );
+    currentWorkflowIsNew = false;
     showEditor(data.workflow || workflow);
-    message(editorMessage, "工作流已保存。", "success");
+    if (isNew) window.history.replaceState(null, "", `/run-workflows/${encodeURIComponent(workflow.id)}`);
+    message(editorMessage, isNew ? "工作流已创建。" : "工作流已保存。", "success");
   } catch (error) {
     message(editorMessage, error.message, "error");
   } finally {
@@ -1122,6 +1152,10 @@ executeForm.addEventListener("submit", async (event) => {
 });
 
 document.querySelector("#workflows-refresh")?.addEventListener("click", loadWorkflows);
+document.querySelector("#workflow-create")?.addEventListener("click", () => {
+  window.location.assign("/run-workflows?new=1");
+});
 const workflowMatch = window.location.pathname.match(/^\/run-workflows\/([A-Za-z0-9_-]+)\/?$/);
 if (workflowMatch) loadWorkflow(workflowMatch[1]);
+else if (new URLSearchParams(window.location.search).get("new") === "1") createWorkflowDraft();
 else loadWorkflows();

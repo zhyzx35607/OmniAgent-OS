@@ -24,6 +24,7 @@ _RUN_ID = re.compile(r"^[0-9a-f]{32}$")
 _OPERATIONS = {"copy", "prefix", "append", "write_file"}
 _RUN_LOCKS: dict[str, threading.RLock] = {}
 _RUN_LOCKS_GUARD = threading.Lock()
+_WORKFLOW_OUTPUT_DIRECTORY = Path("workflow-output")
 
 
 def canonical_json(value: Any) -> bytes:
@@ -106,6 +107,37 @@ def _validate_operations(tasks: tuple[TaskSpec, ...]) -> None:
             _validate_output_filename(task.task_id, task.payload.get("filename"))
 
 
+def _validate_output_filename(task_id: str, filename: Any) -> str:
+    if (
+        not isinstance(filename, str)
+        or not filename.strip()
+        or filename in {".", ".."}
+        or Path(filename).name != filename
+        or "/" in filename
+        or "\\" in filename
+    ):
+        raise ValueError(f"task {task_id}: filename must be a simple file name")
+    return filename
+
+
+def _write_workflow_file(
+    output_directory: str | Path | None,
+    run_id: str | None,
+    task_id: str,
+    filename: str,
+    content: str,
+) -> str:
+    safe_filename = _validate_output_filename(task_id, filename)
+    if run_id is None or not _RUN_ID.fullmatch(run_id):
+        raise ValueError("workflow file output requires a valid run id")
+    root = Path(output_directory or _WORKFLOW_OUTPUT_DIRECTORY).expanduser().resolve()
+    target_directory = root / run_id
+    target_directory.mkdir(parents=True, exist_ok=True)
+    target = target_directory / safe_filename
+    target.write_text(content, encoding="utf-8")
+    return str(target)
+
+
 def _run_graph(
     graph: TaskGraph,
     concurrency: int,
@@ -117,6 +149,7 @@ def _run_graph(
     on_step: Callable[[dict[str, Any]], None] | None = None,
     run_id: str | None = None,
     output_directory: str | Path | None = None,
+    pause_at_gate: bool = False,
 ) -> dict[str, Any]:
     prior = cached or {}
     selected = ({task.task_id for task in graph.tasks}
@@ -143,6 +176,7 @@ def _run_graph(
             on_step=on_step,
             run_id=run_id,
             output_directory=output_directory,
+            pause_at_gate=pause_at_gate,
         )
     execution_tasks = tuple(
         TaskSpec(
@@ -181,6 +215,8 @@ def _run_graph(
                     return next(iter(dependencies.values()))
                 return dependencies
             if payload.get("type") == "human_input":
+                if "input" in payload:
+                    return payload["input"]
                 if payload.get("default_from_previous") and dependencies:
                     return _dependency_text(dependencies)
                 return ""
@@ -283,6 +319,7 @@ def _run_conditional_graph(
     on_step: Callable[[dict[str, Any]], None] | None,
     run_id: str | None,
     output_directory: str | Path | None,
+    pause_at_gate: bool,
 ) -> dict[str, Any]:
     """Run condition-bearing graphs in readiness waves so conditions see final outcomes."""
     task_by_id = {task.task_id: task for task in graph.tasks}
@@ -346,6 +383,22 @@ def _run_conditional_graph(
 
         if not runnable:
             continue
+
+        if pause_at_gate:
+            gate_step = next(
+                (task_id for task_id in graph.topological_order()
+                 if task_id in runnable
+                 and task_by_id[task_id].payload.get("type") in {"approval", "human_input"}),
+                None,
+            )
+            if gate_step is not None:
+                awaiting_step = gate_step
+                awaiting_status = (
+                    "awaiting_input"
+                    if task_by_id[gate_step].payload.get("type") == "human_input"
+                    else "awaiting_approval"
+                )
+                runnable = [gate_step]
 
         specs = tuple(
             TaskSpec(
@@ -427,10 +480,13 @@ def _run_conditional_graph(
         wave_result = asyncio.run(engine.run())
         for row in wave_result["outcomes"]:
             rows[row["task_id"]] = row
+        if awaiting_step is not None:
+            break
 
-    for task_id in selected:
-        if rows[task_id]["state"] == "pending":
-            rows[task_id]["state"] = "skipped"
+    if awaiting_step is None:
+        for task_id in selected:
+            if rows[task_id]["state"] == "pending":
+                rows[task_id]["state"] = "skipped"
     if awaiting_step is not None and rows[awaiting_step]["state"] == TaskState.SUCCEEDED.value:
         rows[awaiting_step]["state"] = awaiting_status
     else:
@@ -476,34 +532,48 @@ def _execute_workflow(
     cached: dict[str, Any] | None = None,
     execute_steps: set[str] | None = None,
     on_step: Callable[[dict[str, Any]], None] | None = None,
+    run_id: str | None = None,
+    output_directory: str | Path | None = None,
 ) -> tuple[dict[str, Any], str | None, list[str]]:
-    """Run through the next approval task, or finish the remaining graph."""
+    """Run until the next approval or human-input task, or finish the graph."""
     prior = cached or {}
     requested = ({task.task_id for task in graph.tasks}
                  if execute_steps is None else set(execute_steps))
     remaining = requested - prior.keys() if execute_steps is None else requested
     tasks = {task.task_id: task for task in graph.tasks}
-    approval_step = next(
+    gate_step = next(
         (task_id for task_id in graph.topological_order()
-         if task_id in remaining and tasks[task_id].payload.get("type") == "approval"),
+         if task_id in remaining
+         and tasks[task_id].payload.get("type") in {"approval", "human_input"}),
         None,
     )
     selected = remaining
-    if approval_step is not None:
-        selected = (_ancestors(graph, approval_step) | {approval_step}) & remaining
+    has_conditions = any(
+        task.payload.get("condition") for task in graph.tasks if task.task_id in remaining
+    )
+    if has_conditions:
+        gate_step = None
+    elif gate_step is not None:
+        selected = (_ancestors(graph, gate_step) | {gate_step}) & remaining
+    awaiting_status = (
+        "awaiting_input"
+        if gate_step is not None and tasks[gate_step].payload.get("type") == "human_input"
+        else "awaiting_approval"
+    )
     outcomes = _run_graph(
         graph,
         concurrency,
         cached=prior,
         execute_steps=selected,
-        awaiting_step=approval_step,
+        awaiting_step=gate_step,
         awaiting_status=awaiting_status,
         on_step=on_step,
         run_id=run_id,
         output_directory=output_directory,
+        pause_at_gate=has_conditions,
     )
-    if outcomes["status"] != "awaiting_approval":
-        approval_step = None
+    if outcomes["status"] not in {"awaiting_approval", "awaiting_input"}:
+        gate_step = None
     if outcomes.get("condition_results"):
         executed = {
             row["task_id"] for row in outcomes["outcomes"]
@@ -512,7 +582,7 @@ def _execute_workflow(
         executed_steps = [task_id for task_id in graph.topological_order() if task_id in executed]
     else:
         executed_steps = [task_id for task_id in graph.topological_order() if task_id in selected]
-    return outcomes, approval_step, executed_steps
+    return outcomes, gate_step, executed_steps
 
 
 def _ancestors(graph: TaskGraph, step_id: str) -> set[str]:
@@ -669,7 +739,7 @@ def _save_step_artifacts(
                         "step_id": step_id},
         )
         output_ref = None
-        if outcome["state"] in {"succeeded", "awaiting_approval"}:
+        if outcome["state"] in {"succeeded", "awaiting_approval", "awaiting_input"}:
             output_digest = "sha256:" + hashlib.sha256(
                 canonical_json(outcome.get("result"))
             ).hexdigest()

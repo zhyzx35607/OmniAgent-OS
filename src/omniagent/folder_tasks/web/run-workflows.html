@@ -25,12 +25,12 @@
     <main class="page-shell rt-shell">
       <section id="workflows-view">
         <div class="page-heading">
-          <div><p class="eyebrow">可重复运行</p><h1>工作流</h1><p class="heading-copy">从成功运行保存的 DAG 工作流可以继续编辑步骤、参数与依赖关系。</p></div>
-          <div class="rt-heading-actions"><a class="text-button" href="/workflow-templates">模板库</a><a class="text-button" href="/run-replay">查看运行记录</a><button id="workflows-refresh" class="text-button" type="button">刷新</button></div>
+          <div><p class="eyebrow">可重复运行</p><h1>工作流</h1><p class="heading-copy">可从成功运行保存，也可新建 DAG 工作流，再编辑步骤、参数与依赖关系。</p></div>
+          <div class="rt-heading-actions"><button id="workflow-create" class="primary-button" type="button">新建工作流</button><a class="text-button" href="/workflow-templates">模板库</a><a class="text-button" href="/run-replay">查看运行记录</a><button id="workflows-refresh" class="text-button" type="button">刷新</button></div>
         </div>
         <p id="workflows-message" class="message" role="status" aria-live="polite" hidden></p>
         <div id="workflows-list" class="rt-list" aria-live="polite"></div>
-        <p id="workflows-empty" class="rt-empty card" hidden>还没有已保存的工作流。先打开一条成功运行记录，选择“保存为工作流”。</p>
+        <p id="workflows-empty" class="rt-empty card" hidden>还没有已保存的工作流。可以新建工作流，或从成功运行记录中保存。</p>
       </section>
 
       <section id="editor-view" hidden>

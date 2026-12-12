@@ -130,31 +130,9 @@ def main() -> int:
     scratch.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="human-input-smoke-", dir=scratch) as temporary:
         data_dir = Path(temporary) / "workspace"
-        definition = {
-            "schema_version": 1,
-            "id": "human-input-smoke",
-            "name": "人工输入冒烟验证",
-            "description": "验证等待人工补充内容后继续执行。",
-            "source_run_id": "human-input-smoke-source",
-            "max_concurrency": 1,
-            "tasks": [
-                {"id": "draft", "payload": {"operation": "copy", "input": "待补充的初稿。"}},
-                {
-                    "id": "human_input",
-                    "depends_on": ["draft"],
-                    "payload": {
-                        "type": "human_input",
-                        "prompt": "请提交补充后的正文。",
-                        "default_from_previous": True,
-                    },
-                },
-                {
-                    "id": "final_file",
-                    "depends_on": ["human_input"],
-                    "payload": {"operation": "write_file", "filename": "最终稿.md"},
-                },
-            ],
-        }
+        template_path = ROOT / "examples" / "human_input" / "local-human-input-template.json"
+        template = json.loads(template_path.read_text(encoding="utf-8"))
+        definition = template["workflow"]
         process, base = start_app(data_dir, environment)
         try:
             status, created = json_request(base, "/api/run-workflows", {"workflow": definition})
@@ -177,6 +155,13 @@ def main() -> int:
                 raise RuntimeError(f"等待状态或步骤状态不符：{waiting.get('status')}，{states}")
             if (data_dir / "workflow-output" / run_id / "最终稿.md").exists():
                 raise RuntimeError("等待人工输入期间不应提前生成最终稿文件")
+            _, runs = json_request(base, "/api/run-workflows/runs")
+            summary = next(
+                (item for item in runs.get("runs", []) if item.get("run_id") == run_id),
+                None,
+            )
+            if not isinstance(summary, dict) or summary.get("status") != "awaiting_input":
+                raise RuntimeError(f"运行列表没有显示待填写运行：{summary}")
         finally:
             stop_app(process)
 
@@ -190,7 +175,8 @@ def main() -> int:
                 not isinstance(human_input, dict)
                 or human_input.get("status") != "pending"
                 or human_input.get("step_id") != "human_input"
-                or human_input.get("default_value") != "待补充的初稿。"
+                or human_input.get("default_text", human_input.get("default_value"))
+                != "项目进展：本周完成用户访谈，整理出三个主要需求。下一步计划继续确认交付范围。"
             ):
                 raise RuntimeError(f"重启后人工输入表单没有恢复：{human_input}")
             text = "补充内容：已完成访谈，并确认下周交付范围。"
@@ -200,8 +186,36 @@ def main() -> int:
             if completed.get("status") != "succeeded":
                 raise RuntimeError(f"提交正文后工作流没有成功完成：{completed.get('status')}")
             states = {step["step_id"]: step["status"] for step in completed.get("steps", [])}
-            if states != {"draft": "succeeded", "human_input": "succeeded", "final_file": "succeeded"}:
+            expected_states = {
+                "draft": "succeeded",
+                "human_input": "succeeded",
+                "final_file": "succeeded",
+            }
+            if states != expected_states:
                 raise RuntimeError(f"提交后步骤状态不符：{states}")
+            completed_input = completed.get("human_input")
+            if (
+                not isinstance(completed_input, dict)
+                or completed_input.get("status") != "submitted"
+                or completed_input.get("value", completed_input.get("text")) != text
+            ):
+                raise RuntimeError(f"运行详情没有展示已提交的人工输入：{completed_input}")
+            steps = {step["step_id"]: step for step in completed.get("steps", [])}
+            if steps["human_input"].get("output") != text:
+                raise RuntimeError("人工输入步骤的运行记录没有保留提交正文")
+            final_output = steps["final_file"].get("output")
+            if not isinstance(final_output, dict) or final_output.get("content") != text:
+                raise RuntimeError("最终文件步骤的运行记录没有保留最终正文")
+            record_path = data_dir / "run-replay" / f"{run_id}.json"
+            record = json.loads(record_path.read_text(encoding="utf-8"))
+            submitted_inputs = record.get("human_inputs")
+            if (
+                not isinstance(submitted_inputs, list)
+                or len(submitted_inputs) != 1
+                or submitted_inputs[0].get("step_id") != "human_input"
+                or submitted_inputs[0].get("text") != text
+            ):
+                raise RuntimeError(f"持久化运行记录没有保存人工输入：{submitted_inputs}")
             output = data_dir / "workflow-output" / run_id / "最终稿.md"
             if not output.is_file() or output.read_text(encoding="utf-8") != text:
                 raise RuntimeError("最终稿文件缺失或内容与提交正文不符")

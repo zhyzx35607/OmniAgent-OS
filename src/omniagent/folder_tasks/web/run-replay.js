@@ -128,7 +128,7 @@ function renderRuns(items) {
     const runId = el("code", "rt-run-id", run.run_id || "");
     copy.append(runId);
     heading.append(copy);
-    const link = el("a", "primary-button", "查看运行详情");
+    const link = el("a", "primary-button", run.status === "awaiting_input" ? "填写并继续" : "查看运行详情");
     link.href = `/run-replay/${encodeURIComponent(run.run_id)}`;
     heading.append(link);
     card.append(heading);
@@ -273,8 +273,18 @@ function renderSteps(run) {
     card.append(content);
     if (step.output !== undefined || status === "running" || status === "failed" || status === "succeeded") {
       const output = el("section", "rt-step-live-output");
-      output.append(el("strong", "", status === "running" ? "当前输出" : "步骤输出"));
-      output.append(el("pre", "", formatOutput(step.output)));
+      let outputLabel = status === "running" ? "当前输出" : "步骤输出";
+      let outputValue = step.output;
+      if (task.payload?.type === "human_input" && status === "succeeded") {
+        outputLabel = "用户提交内容";
+      }
+      if (task.payload?.operation === "write_file" && typeof step.output?.content === "string") {
+        outputLabel = `文件内容 · ${step.output.filename || task.payload.filename}`;
+        outputValue = step.output.content;
+        if (step.output.path) output.append(el("p", "rt-copy", `保存位置：${step.output.path}`));
+      }
+      output.prepend(el("strong", "", outputLabel));
+      output.append(el("pre", "", formatOutput(outputValue)));
       card.append(output);
     }
     if (step.error) {
@@ -337,11 +347,12 @@ function renderHumanInput(run) {
   humanInputStatus.textContent = "等待填写";
   humanInputStatus.dataset.status = "awaiting_input";
   humanInputPrompt.textContent = input.prompt || "请填写或修改内容后继续工作流。";
-  const stepId = input.step_id || "";
-  if (humanInputText.dataset.stepId !== stepId) {
-    const defaultValue = input.default_value ?? "";
+  const inputKey = `${run.run_id || currentRunId}:${input.step_id || ""}`;
+  if (humanInputText.dataset.inputKey !== inputKey) {
+    const defaultValue = input.default_text ?? input.default_value ?? input.value ?? "";
     humanInputText.value = typeof defaultValue === "string" ? defaultValue : formatJson(defaultValue);
-    humanInputText.dataset.stepId = stepId;
+    humanInputText.dataset.inputKey = inputKey;
+    humanInputSubmitting = false;
     message(humanInputMessage, "");
   }
   humanInputText.disabled = humanInputSubmitting;
