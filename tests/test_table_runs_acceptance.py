@@ -294,6 +294,13 @@ def test_real_application_runs_csv_rows_and_exports_failed_batches(tmp_path):
             "",
             mixed_rows[2]["run_id"],
         ]
+        assert [item["运行链接"] for item in failed_export] == [
+            mixed_rows[0]["task_url"],
+            "",
+            mixed_rows[2]["task_url"],
+        ]
+        assert failed_export[1]["失败说明"] == mixed_rows[1]["error"]["message"]
+        assert "required" in failed_export[1]["失败说明"]
         assert "可以完成" in failed_export[0]["输出"]
         assert not failed_export[1]["输出"]
         assert "最后一行仍会完成" in failed_export[2]["输出"]

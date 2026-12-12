@@ -58,6 +58,18 @@ PYTHONPATH=src python3 -m omniagent.cli folder-tasks web \
 - [人工输入示例操作说明](examples/human_input/README.zh-CN.md)
 - [工作流模板 JSON](examples/human_input/local-human-input-template.json)
 
+## CSV 批量运行示例
+
+仓库提供无需模型服务或密钥的确定性本地工作流，可将 CSV 每行文本整理为带中文前缀的结果，并下载包含运行详情链接、输出和失败说明的逐行结果表。完整导入步骤、中文任务定义和本地冒烟命令见[批量运行示例说明](examples/batch_workflow_runs/README.zh-CN.md)。
+
+在仓库根目录运行真实工作区入口的端到端冒烟验证：
+
+```sh
+python3 scripts/smoke_batch_workflow_runs.py
+```
+
+脚本使用临时工作区，并显式清除常见模型服务密钥；它提交成功与必填输入为空的记录，检查逐行详情链接、实际输出及导出 CSV 中的失败说明。
+
 ## 文档与开发
 
 - [完整使用指南](docs/user-guide.md)：工作区、工作流、文件处理、CLI 与 Python 示例。
