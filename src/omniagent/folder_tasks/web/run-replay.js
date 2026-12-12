@@ -11,6 +11,8 @@ const runConditionPanel = document.querySelector("#run-condition-panel");
 const runConditionResults = document.querySelector("#run-condition-results");
 const runSelectedBranches = document.querySelector("#run-selected-branches");
 const runResultLink = document.querySelector("#run-result-link");
+const runReportMarkdownLink = document.querySelector("#run-report-markdown");
+const runReportHtmlLink = document.querySelector("#run-report-html");
 const runSteps = document.querySelector("#run-steps");
 const runMessage = document.querySelector("#run-message");
 const humanInputPanel = document.querySelector("#human-input-panel");
@@ -445,6 +447,9 @@ function updateRunHeader(run, runId) {
   runSubtitle.textContent = `运行编号：${run.run_id || runId}`;
   runStatus.textContent = statusName(run.status);
   runStatus.dataset.status = run.status || "";
+  const encodedRunId = encodeURIComponent(run.run_id || runId);
+  runReportMarkdownLink.href = `/api/run-replay/${encodedRunId}/report.md`;
+  runReportHtmlLink.href = `/api/run-replay/${encodedRunId}/report.html`;
 }
 
 function updateResultLink(runId) {

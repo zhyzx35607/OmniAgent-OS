@@ -45,6 +45,24 @@ omniagent folder-tasks web --data-dir .folder_tasks
 
 工作流运行时无需等待执行结束。在导航栏打开“工作流”，选择已保存的工作流并启动运行，页面会立即进入本次运行详情。详情页“步骤进度与输出”区域会随真实执行状态更新，显示当前运行中的步骤、已完成步骤、失败步骤以及逐步产生的输出。运行完成后，仍可从同一详情页查看完整结果和运行产物；也可复制详情页地址或从运行记录重新打开，地址格式为 `http://127.0.0.1:8765/run-replay/RUN_ID`，其中 `RUN_ID` 为运行编号。
 
+### 导出运行分享报告
+
+工作流运行详情页提供 Markdown 和 HTML 报告下载入口。报告包含本次运行的输入、最终结果，以及按步骤排列的状态、耗时和输出。每个步骤的输入与输出可折叠查看，失败步骤会显示失败说明。HTML 报告适合直接在浏览器打开或作为文件分享，Markdown 报告适合放入代码仓库、知识库或归档目录。
+
+也可从 CLI 导出报告。将 `RUN_ID` 替换为运行详情中的运行编号，下面的命令分别导出 Markdown 和 HTML 格式。
+
+```sh
+omniagent run-report RUN_ID --format markdown --output RUN_ID.md
+omniagent run-report RUN_ID --format html --output RUN_ID.html
+```
+
+命令默认从当前目录的 `omniagent-runs` 和 `omniagent-artifacts` 读取运行记录与产物。自定义工作区目录时，可通过 `--runs` 和 `--artifacts` 指定：
+
+```sh
+omniagent run-report RUN_ID --format html --output RUN_ID.html \
+  --runs ./data/runs --artifacts ./data/artifacts
+```
+
 ## 配置工作流启动表单
 
 仓库提供无需模型密钥的本地文件摘要工作流。先将示例导入当前工作区，再启动界面：

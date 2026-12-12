@@ -21,6 +21,7 @@ from ..result_compare.core import ComparisonStore
 from ..result_compare.report import render_html
 from ..run_comparison import RunComparisonStore
 from ..run_output_gallery import ArtifactViewer
+from ..run_reports import render_run_report
 from ..run_rerun import relate_run_history, resolve_source_run
 from ..run_to_workflow import RunWorkflowDefinition, create_recipe_from_run
 from ..run_to_workflow.service import RunWorkflowService
@@ -66,6 +67,22 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def _error(self, message: str, status: int) -> None:
         self._json({"error": message}, status)
+
+    def _send_run_report(self, run: dict[str, object], report_format: str) -> None:
+        content = render_run_report(run, report_format)
+        body = content.encode("utf-8")
+        extension = "md" if report_format == "markdown" else "html"
+        media_type = "text/markdown" if report_format == "markdown" else "text/html"
+        filename = f"workflow-run-{run['run_id']}.{extension}"
+        self.send_response(200)
+        self.send_header("Content-Type", f"{media_type}; charset=utf-8")
+        self.send_header(
+            "Content-Disposition",
+            f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
+        )
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def _body(self) -> object:
         try:
@@ -628,6 +645,21 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 return
             self._json({"run": run})
             return
+        report_match = re.fullmatch(
+            r"/api/run-replay/([a-f0-9]{32})/report\.(md|html)", path
+        )
+        if report_match:
+            run_id, extension = report_match.groups()
+            try:
+                run = self._run_workflow_service().detail(run_id)
+            except KeyError:
+                self._error("未找到此工作流运行。", 404)
+                return
+            except ValueError as error:
+                self._error(str(error), 409)
+                return
+            self._send_run_report(run, "markdown" if extension == "md" else "html")
+            return
         replay_match = re.fullmatch(r"/api/run-replay/([a-f0-9]{32})", path)
         if replay_match:
             try:
@@ -888,6 +920,18 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             self._json({"questions": self.manager.list_clarifications("pending")})
             return
         if path.startswith("/api/runs/"):
+            report_match = re.fullmatch(
+                r"/api/runs/([a-f0-9]+)/report\.(md|html)", path
+            )
+            if report_match:
+                run_id, extension = report_match.groups()
+                try:
+                    run = self._run_detail(run_id)
+                except KeyError:
+                    self._error("未找到此运行。", 404)
+                    return
+                self._send_run_report(run, "markdown" if extension == "md" else "html")
+                return
             control_match = re.fullmatch(r"/api/runs/([a-f0-9]+)/control", path)
             if control_match:
                 try:

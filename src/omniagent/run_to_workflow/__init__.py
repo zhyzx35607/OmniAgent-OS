@@ -259,6 +259,7 @@ def create_run_from_workflow(
     values: Mapping[str, Any] | None = None,
     run_id: str | None = None,
     on_step: Callable[[dict[str, Any]], None] | None = None,
+    output_directory: str | Path | None = None,
 ) -> dict[str, Any]:
     """Execute a saved definition as a new run, applying declared input values."""
     if not isinstance(definition, RunWorkflowDefinition):
@@ -282,7 +283,11 @@ def create_run_from_workflow(
     elif not isinstance(run_id, str) or not re.fullmatch(r"[0-9a-f]{32}", run_id):
         raise ValueError("run id must be a 32-character lowercase hexadecimal id")
     outcomes, _, executed_steps = _execute_workflow(
-        graph, definition.max_concurrency, on_step=on_step
+        graph,
+        definition.max_concurrency,
+        on_step=on_step,
+        run_id=run_id,
+        output_directory=output_directory,
     )
     saved_steps = _save_step_artifacts(
         FileArtifactStore(artifacts), graph, run_id, outcomes,

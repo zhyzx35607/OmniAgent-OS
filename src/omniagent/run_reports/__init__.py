@@ -1,0 +1,300 @@
+"""Render workflow run details as shareable Markdown or HTML reports."""
+
+from __future__ import annotations
+
+import html
+import json
+import re
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+_STATUS_LABELS = {
+    "succeeded": "成功",
+    "failed": "失败",
+    "running": "运行中",
+    "pending": "等待中",
+    "awaiting_approval": "等待审批",
+    "awaiting_input": "等待输入",
+    "cancelled": "已取消",
+    "skipped": "已跳过",
+    "missing": "缺失",
+}
+
+
+def render_run_report(run: Mapping[str, Any], format: str = "markdown") -> str:
+    """Render a run detail or progress snapshot as Markdown or standalone HTML."""
+    if not isinstance(run, Mapping):
+        raise ValueError("运行详情必须是对象。")
+    if format == "markdown":
+        return _render_markdown(run)
+    if format == "html":
+        return _render_html(run)
+    raise ValueError("报告格式必须是 markdown 或 html。")
+
+
+def _render_markdown(run: Mapping[str, Any]) -> str:
+    workflow = _mapping(run.get("workflow"))
+    steps = _steps(run.get("steps"))
+    title = _workflow_name(workflow)
+    lines = [f"# 工作流运行报告：{_single_line(title)}", ""]
+    lines.extend(_markdown_metadata(run, workflow))
+    lines.extend(["", "## 目录", "", "- [运行输入](#运行输入)", "- [步骤](#步骤)"])
+    for index, step in enumerate(steps, 1):
+        lines.append(f"  - [第 {index} 步：{_single_line(_step_id(step, index))}](#step-{index})")
+    lines.append("- [最终结果](#最终结果)")
+    lines.extend(["", "## 运行输入", ""])
+    inputs = _run_inputs(run, workflow, steps)
+    lines.append(_code_block(_json_text(inputs)))
+    lines.extend(["", "## 步骤", ""])
+    if not steps:
+        lines.append("此运行尚无步骤记录。")
+    for index, step in enumerate(steps, 1):
+        step_id = _step_id(step, index)
+        status = _status(step.get("status"))
+        duration = _duration(step.get("duration_ms"))
+        lines.extend([
+            f'<a id="step-{index}"></a>',
+            f"### 第 {index} 步：{_single_line(step_id)}",
+            "",
+            f"- 状态：{status}",
+            f"- 耗时：{duration}",
+        ])
+        error = step.get("error")
+        if error not in (None, ""):
+            lines.extend(["- 失败说明：", "", _code_block(_value_text(error))])
+        lines.extend([
+            "",
+            f"<details><summary>输入</summary>\n\n{_code_block(_json_text(step.get('input')))}\n\n</details>",
+            "",
+            f"<details><summary>输出</summary>\n\n{_code_block(_json_text(step.get('output')))}\n\n</details>",
+            "",
+        ])
+    lines.extend(["## 最终结果", ""])
+    final_result, explanation = _final_result(run, steps)
+    if explanation:
+        lines.append(explanation)
+        lines.append("")
+    lines.append(_code_block(_json_text(final_result)))
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _render_html(run: Mapping[str, Any]) -> str:
+    workflow = _mapping(run.get("workflow"))
+    steps = _steps(run.get("steps"))
+    title = _workflow_name(workflow)
+    step_links = "".join(
+        f'<li><a href="#step-{index}">第 {index} 步：'
+        f'{html.escape(_step_id(step, index))}</a></li>'
+        for index, step in enumerate(steps, 1)
+    )
+    step_sections = []
+    for index, step in enumerate(steps, 1):
+        step_id = html.escape(_step_id(step, index))
+        status = html.escape(_status(step.get("status")))
+        duration = html.escape(_duration(step.get("duration_ms")))
+        error = step.get("error")
+        failure = (
+            '<p class="failure"><strong>失败说明</strong></p>'
+            f'<pre>{html.escape(_value_text(error))}</pre>'
+            if error not in (None, "")
+            else ""
+        )
+        step_sections.append(
+            f'<section class="step" id="step-{index}">'
+            f'<h3>第 {index} 步：{step_id}</h3>'
+            f'<p>状态：{status}　耗时：{duration}</p>{failure}'
+            f'<details><summary>输入</summary><pre>{html.escape(_json_text(step.get("input")))}</pre></details>'
+            f'<details><summary>输出</summary><pre>{html.escape(_json_text(step.get("output")))}</pre></details>'
+            "</section>"
+        )
+    final_result, explanation = _final_result(run, steps)
+    run_error = run.get("error")
+    final_note = explanation or (
+        f"运行说明：{_value_text(run_error)}" if run_error not in (None, "") else ""
+    )
+    metadata = _html_metadata(run, workflow)
+    final_html_note = (
+        f'<p class="failure">{html.escape(final_note)}</p>' if final_note else ""
+    )
+    return (
+        "<!doctype html>\n"
+        '<html lang="zh-CN"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>{html.escape(title)} - 运行报告</title>"
+        "<style>"
+        "body{max-width:900px;margin:2rem auto;padding:0 1rem;"
+        "font:16px/1.65 system-ui,sans-serif;color:#202124}"
+        "h1,h2,h3{line-height:1.3}li{margin:.25rem 0}"
+        ".metadata{display:grid;grid-template-columns:max-content 1fr;gap:.35rem 1rem}"
+        "details{margin:.7rem 0;border:1px solid #d8dce2;border-radius:6px;padding:.65rem .85rem}"
+        "summary{cursor:pointer;font-weight:600}pre{overflow:auto;white-space:pre-wrap;"
+        "overflow-wrap:anywhere;background:#f5f6f8;padding:.8rem;border-radius:4px}"
+        ".step{border-top:1px solid #d8dce2;padding:.5rem 0 1rem}"
+        ".failure{color:#a21b1b;font-weight:600}"
+        "</style></head><body>"
+        f"<h1>工作流运行报告：{html.escape(title)}</h1>"
+        f'<dl class="metadata">{metadata}</dl>'
+        "<h2>目录</h2><nav><ul><li><a href="#inputs">运行输入</a></li>"
+        f'<li><a href="#steps">步骤</a><ul>{step_links}</ul></li>'
+        "<li><a href="#final-result">最终结果</a></li></ul></nav>"
+        f'<h2 id="inputs">运行输入</h2><pre>'
+        f'{html.escape(_json_text(_run_inputs(run, workflow, steps)))}</pre>'
+        f'<h2 id="steps">步骤</h2>{"".join(step_sections) or "<p>此运行尚无步骤记录。</p>"}'
+        f'<h2 id="final-result">最终结果</h2>'
+        f"{final_html_note}"
+        f"<pre>{html.escape(_json_text(final_result))}</pre>"
+        "</body></html>\n"
+    )
+
+
+def _markdown_metadata(run: Mapping[str, Any], workflow: Mapping[str, Any]) -> list[str]:
+    rows = [
+        f"- 工作流：{_single_line(_workflow_name(workflow))}",
+        f"- 运行 ID：{_single_line(_text(run.get('run_id'), '未知'))}",
+        f"- 状态：{_status(run.get('status'))}",
+    ]
+    for key, label in (("kind", "运行类型"), ("source_run_id", "来源运行 ID")):
+        if run.get(key) not in (None, ""):
+            rows.append(f"- {label}：{_single_line(str(run[key]))}")
+    return rows
+
+
+def _html_metadata(run: Mapping[str, Any], workflow: Mapping[str, Any]) -> str:
+    rows = [
+        ("工作流", _workflow_name(workflow)),
+        ("运行 ID", _text(run.get("run_id"), "未知")),
+        ("状态", _status(run.get("status"))),
+    ]
+    for key, label in (("kind", "运行类型"), ("source_run_id", "来源运行 ID")):
+        if run.get(key) not in (None, ""):
+            rows.append((label, str(run[key])))
+    return "".join(
+        f"<dt>{html.escape(label)}</dt><dd>{html.escape(value)}</dd>"
+        for label, value in rows
+    )
+
+
+def _run_inputs(
+    run: Mapping[str, Any], workflow: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]
+) -> Any:
+    for key in ("inputs", "input_overrides"):
+        if isinstance(run.get(key), (Mapping, list)):
+            return run[key]
+
+    step_inputs = {
+        _step_id(step, index): _payload_input(step.get("input"))
+        for index, step in enumerate(steps, 1)
+        if _has_payload_input(step.get("input"))
+    }
+    if step_inputs:
+        return step_inputs
+
+    tasks = workflow.get("tasks")
+    if isinstance(tasks, list):
+        configured = {
+            _text(task.get("id", task.get("task_id")), f"step-{index}"): task["payload"]["input"]
+            for index, task in enumerate(tasks, 1)
+            if isinstance(task, Mapping)
+            and isinstance(task.get("payload"), Mapping)
+            and "input" in task["payload"]
+            and not task.get("depends_on")
+        }
+        if configured:
+            return configured
+    return {}
+
+
+def _final_result(
+    run: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]
+) -> tuple[Any, str]:
+    if "final_result" in run:
+        return run["final_result"], ""
+    if "result" in run:
+        return run["result"], ""
+
+    status = run.get("status")
+    if status == "failed":
+        error = run.get("error")
+        explanation = "运行失败，未生成最终结果。"
+        if error not in (None, ""):
+            explanation += f" 运行说明：{_value_text(error)}"
+        return None, explanation
+
+    completed = [step for step in steps if step.get("status") == "succeeded"]
+    if completed:
+        return completed[-1].get("output"), ""
+    return None, "尚无步骤生成最终结果。" if not steps else "尚无成功步骤生成结果。"
+
+
+def _steps(value: Any) -> list[Mapping[str, Any]]:
+    if isinstance(value, Mapping):
+        return [
+            {"step_id": key, **item}
+            for key, item in value.items()
+            if isinstance(item, Mapping)
+        ]
+    if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
+        return [item for item in value if isinstance(item, Mapping)]
+    return []
+
+
+def _mapping(value: Any) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def _workflow_name(workflow: Mapping[str, Any]) -> str:
+    return _text(workflow.get("name"), _text(workflow.get("id"), "未命名工作流"))
+
+
+def _step_id(step: Mapping[str, Any], index: int) -> str:
+    return _text(step.get("step_id", step.get("task_id", step.get("id"))), f"步骤 {index}")
+
+
+def _status(value: Any) -> str:
+    text = _text(value, "未知")
+    return _STATUS_LABELS.get(text, text)
+
+
+def _duration(value: Any) -> str:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return "未记录"
+    return f"{value:g} 毫秒"
+
+
+def _json_text(value: Any) -> str:
+    try:
+        return json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False)
+    except (TypeError, ValueError):
+        return _value_text(value)
+
+
+def _value_text(value: Any) -> str:
+    return value if isinstance(value, str) else _json_text(value)
+
+
+def _code_block(value: str) -> str:
+    longest = max((len(match.group()) for match in re.finditer(r"`+", value)), default=0)
+    fence = "`" * max(3, longest + 1)
+    return f"{fence}text\n{value}\n{fence}"
+
+
+def _payload_input(value: Any) -> Any:
+    payload = value.get("payload") if isinstance(value, Mapping) else None
+    return payload.get("input") if isinstance(payload, Mapping) else None
+
+
+def _has_payload_input(value: Any) -> bool:
+    payload = value.get("payload") if isinstance(value, Mapping) else None
+    return isinstance(payload, Mapping) and "input" in payload
+
+
+def _text(value: Any, fallback: str) -> str:
+    return value if isinstance(value, str) and value else fallback
+
+
+def _single_line(value: str) -> str:
+    return " ".join(value.splitlines())
+
+
+__all__ = ["render_run_report"]

@@ -266,6 +266,30 @@ def _delivery_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_report_command(args: argparse.Namespace) -> None:
+    from .run_replay.runner import show_run
+    from .run_reports import render_run_report
+
+    try:
+        detail = show_run(args.run_id, runs=args.runs, artifacts=args.artifacts)
+        content = render_run_report(detail, args.format)
+        extension = "md" if args.format == "markdown" else "html"
+        output = args.output or Path(f"omniagent-run-{args.run_id}.{extension}")
+        output = output.expanduser()
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(content, encoding="utf-8")
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        raise SystemExit(f"无法导出运行报告：{error}") from error
+
+    print(
+        json.dumps(
+            {"运行编号": args.run_id, "格式": args.format, "报告文件": str(output)},
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+
+
 def main() -> None:
     from .cli_help import ChineseArgumentParser
 
@@ -286,6 +310,31 @@ def main() -> None:
     add_run_replay_parser(sub)
     next(action for action in sub._choices_actions if action.dest == "run-replay").help = (
         "从指定步骤重新运行已保存的工作流"
+    )
+    report = sub.add_parser(
+        "run-report",
+        help="导出已保存工作流运行的 Markdown 或 HTML 报告",
+        description="将一次已保存的工作流运行导出为可分享的 Markdown 或 HTML 报告。",
+    )
+    report._positionals.title = "位置参数"
+    report._optionals.title = "选项"
+    report.add_argument("run_id", metavar="运行编号", help="已保存运行的 ID")
+    report.add_argument(
+        "--format",
+        choices=("markdown", "html"),
+        default="markdown",
+        help="报告格式，默认为 Markdown",
+    )
+    report.add_argument("--output", type=Path, metavar="文件路径", help="报告保存路径")
+    report.add_argument(
+        "--runs", type=Path, default=Path("omniagent-runs"), metavar="目录", help="运行记录目录"
+    )
+    report.add_argument(
+        "--artifacts",
+        type=Path,
+        default=Path("omniagent-artifacts"),
+        metavar="目录",
+        help="产物目录",
     )
     run = sub.add_parser("run")
     run.add_argument("prompt")
@@ -683,6 +732,8 @@ def main() -> None:
         raise SystemExit(args.func(args))
     elif args.command == "delivery":
         raise SystemExit(_delivery_command(args))
+    elif args.command == "run-report":
+        _run_report_command(args)
     elif args.command == "batch":
         from .batch_jobs.cli import main as batch_jobs_main
 
