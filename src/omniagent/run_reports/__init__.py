@@ -266,7 +266,10 @@ def _json_text(value: Any) -> str:
     try:
         return json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False)
     except (TypeError, ValueError):
-        return _value_text(value)
+        try:
+            return repr(value)
+        except Exception:
+            return f"<{type(value).__name__} 无法序列化>"
 
 
 def _value_text(value: Any) -> str:

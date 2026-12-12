@@ -8,9 +8,10 @@ OmniAgent-OS 是一个轻量级 Python 智能体工作流框架。它提供可�
 - 在工作流中加入人工确认或人工输入步骤，暂停运行，等待用户审核或补充内容后继续。
 - 保存、导入和导出工作流模板；将 CSV 行或目录中的文件提交给工作流批量处理。
 - 查看、预览、下载和打包运行成果；比较运行、查询事件记录，并从检查点恢复。
+- 从运行详情页或 CLI 导出包含输入、步骤输出、状态、耗时和最终结果的 Markdown、HTML 报告。
 - 使用能力授权、JSON Schema 校验和超时控制约束工具调用；可连接支持的模型服务，也可使用无需模型的本地工作流操作。
 
-## 环境要求与安装
+## 环境与安装
 
 需要 Python 3.12 或更高版本。在仓库根目录安装命令行工具：
 
@@ -70,10 +71,17 @@ python3 scripts/smoke_batch_workflow_runs.py
 
 脚本使用临时工作区，并显式清除常见模型服务密钥；它提交成功与必填输入为空的记录，检查逐行详情链接、实际输出及导出 CSV 中的失败说明。
 
+## 导出运行报告
+
+工作流运行详情页提供 Markdown 和 HTML 报告下载入口。命令行也支持从 `run-replay` 保存的运行记录导出报告；完整步骤、目录参数和可运行示例见[报告导出指南](docs/run-report-export.md)。
+
+示例报告：[Markdown](examples/run-reports/launch-brief.md) · [HTML](examples/run-reports/launch-brief.html)
+
 ## 文档与开发
 
 - [完整使用指南](docs/user-guide.md)：工作区、工作流、文件处理、CLI 与 Python 示例。
-- [架构边界与冷启动审计](docs/architecture-audit.md)：架构/API/CLI 边界、冷启动记录、风险与验证。
+- [报告导出指南](docs/run-report-export.md)：网页下载、CLI 导出和报告内容说明。
+- [架构边界与冷启动审计](docs/architecture-audit.md)：架构/API/CLI 边界、风险与验证。
 
 运行基础开发检查：
 

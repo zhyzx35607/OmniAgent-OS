@@ -63,23 +63,11 @@ omniagent folder-tasks web --data-dir .folder_tasks
 
 ### 导出运行分享报告
 
-工作流运行详情页提供 Markdown 和 HTML 报告下载入口。报告包含本次运行的输入、最终结果，以及按步骤排列的状态、耗时和输出。每个步骤的输入与输出可折叠查看，失败步骤会显示失败说明。HTML 报告适合直接在浏览器打开或作为文件分享，Markdown 报告适合放入代码仓库、知识库或归档目录。
+工作流运行详情页提供 Markdown 和 HTML 报告下载入口。报告包含本次运行的输入、最终结果，以及按步骤排列的状态、耗时和输入输出；失败时也会显示可用的失败说明。HTML 报告适合直接在浏览器打开，Markdown 报告适合放入代码仓库、知识库或归档目录。
 
-也可从 CLI 导出报告。将 `RUN_ID` 替换为运行详情中的运行编号，下面的命令分别导出 Markdown 和 HTML 格式。
-
-```sh
-omniagent run-report RUN_ID --format markdown --output RUN_ID.md
-omniagent run-report RUN_ID --format html --output RUN_ID.html
-```
+命令行 `omniagent run-report` 可导出 `omniagent run-replay` 保存的运行记录。网页工作区中的运行可直接从详情页下载；两类运行记录使用不同的数据目录。完整 CLI 示例和参数说明见[运行报告导出指南](run-report-export.md)。
 
 示例报告：[Markdown](../examples/run-reports/launch-brief.md) · [HTML](../examples/run-reports/launch-brief.html)
-
-命令默认从当前目录的 `omniagent-runs` 和 `omniagent-artifacts` 读取运行记录与产物。自定义工作区目录时，可通过 `--runs` 和 `--artifacts` 指定：
-
-```sh
-omniagent run-report RUN_ID --format html --output RUN_ID.html \
-  --runs ./data/runs --artifacts ./data/artifacts
-```
 
 ## 配置工作流启动表单
 

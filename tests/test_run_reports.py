@@ -29,6 +29,9 @@ def test_reports_match_a_completed_workflow_run(tmp_path):
 
     assert detail["status"] == "succeeded"
     assert "[运行输入](#运行输入)" in markdown
+    assert "[步骤](#步骤)" in markdown
+    assert "[第 1 步：" in markdown and "(#step-1)" in markdown
+    assert "[最终结果](#最终结果)" in markdown
     assert "<details><summary>输入</summary>" in markdown
     assert "<details><summary>输出</summary>" in markdown
     assert "18 June" in markdown
@@ -66,6 +69,9 @@ def test_failed_report_explains_the_step_and_escapes_html():
     assert "失败说明" in markdown
     assert "运行失败，未生成最终结果" in markdown
     assert "<script>step failed</script>" in markdown
+    assert "失败说明" in html_report
+    assert "<details><summary>输入</summary>" in html_report
+    assert "<details><summary>输出</summary>" in html_report
     assert "&lt;script&gt;step failed&lt;/script&gt;" in html_report
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html_report
     assert "<script>" not in html_report

@@ -33,6 +33,16 @@ runArtifactsLink.className = "text-button primary";
 runArtifactsLink.textContent = "查看运行成果";
 runArtifactsLink.hidden = true;
 document.querySelector(".run-overview-actions").append(runArtifactsLink);
+const runReportMarkdownLink = document.createElement("a");
+runReportMarkdownLink.className = "text-button";
+runReportMarkdownLink.textContent = "下载 Markdown 报告";
+runReportMarkdownLink.download = "";
+document.querySelector(".run-overview-actions").append(runReportMarkdownLink);
+const runReportHtmlLink = document.createElement("a");
+runReportHtmlLink.className = "text-button";
+runReportHtmlLink.textContent = "下载 HTML 报告";
+runReportHtmlLink.download = "";
+document.querySelector(".run-overview-actions").append(runReportHtmlLink);
 const runAgainLink = document.createElement("a");
 runAgainLink.className = "text-button primary";
 runAgainLink.textContent = "再次运行";
@@ -404,6 +414,9 @@ function renderRun() {
   runArtifactsLink.hidden = availableArtifacts.length === 0;
   runArtifactsLink.href = `/run-artifacts?run_id=${encodeURIComponent(state.run.run_id)}`;
   runArtifactsLink.textContent = `查看运行成果（${availableArtifacts.length}）`;
+  const encodedRunId = encodeURIComponent(state.run.run_id);
+  runReportMarkdownLink.href = `/api/runs/${encodedRunId}/report.md`;
+  runReportHtmlLink.href = `/api/runs/${encodedRunId}/report.html`;
   const hasWorkflowInputs = state.run.inputs
     && typeof state.run.inputs === "object"
     && !Array.isArray(state.run.inputs);
