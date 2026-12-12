@@ -56,6 +56,8 @@ omniagent run-report RUN_ID --format markdown --output RUN_ID.md
 omniagent run-report RUN_ID --format html --output RUN_ID.html
 ```
 
+示例报告：[Markdown](examples/run-reports/launch-brief.md) · [HTML](examples/run-reports/launch-brief.html)
+
 命令默认从当前目录的 `omniagent-runs` 和 `omniagent-artifacts` 读取运行记录与产物。自定义工作区目录时，可通过 `--runs` 和 `--artifacts` 指定：
 
 ```sh

@@ -8,6 +8,7 @@ __pycache__/
 .test-tmp/
 .tmp/
 .factory-acceptance/
+.factory-verification/
 pytest-results.xml
 .agent-clones/
 .worktrees/

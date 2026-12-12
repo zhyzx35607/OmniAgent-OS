@@ -1,7 +1,7 @@
 # 工作流运行报告：launch-brief
 
 - 工作流：launch-brief
-- 运行 ID：421ac0d86ecf47a798f196eca1f14b5a
+- 运行 ID：59283d810667425baaeba9f67993f992
 - 状态：成功
 - 运行类型：original
 
@@ -28,7 +28,7 @@
 ### 第 1 步：research
 
 - 状态：成功
-- 耗时：0.005566 毫秒
+- 耗时：0.004716 毫秒
 
 <details><summary>输入</summary>
 
@@ -56,7 +56,7 @@
 ### 第 2 步：draft
 
 - 状态：成功
-- 耗时：0.039648 毫秒
+- 耗时：0.009695 毫秒
 
 <details><summary>输入</summary>
 
@@ -86,7 +86,7 @@
 ### 第 3 步：publish
 
 - 状态：成功
-- 耗时：0.039309 毫秒
+- 耗时：0.005542 毫秒
 
 <details><summary>输入</summary>
 

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>launch-brief - 运行报告</title><style>body{max-width:900px;margin:2rem auto;padding:0 1rem;font:16px/1.65 system-ui,sans-serif;color:#202124}h1,h2,h3{line-height:1.3}li{margin:.25rem 0}.metadata{display:grid;grid-template-columns:max-content 1fr;gap:.35rem 1rem}details{margin:.7rem 0;border:1px solid #d8dce2;border-radius:6px;padding:.65rem .85rem}summary{cursor:pointer;font-weight:600}pre{overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f6f8;padding:.8rem;border-radius:4px}.step{border-top:1px solid #d8dce2;padding:.5rem 0 1rem}.failure{color:#a21b1b;font-weight:600}</style></head><body><h1>工作流运行报告：launch-brief</h1><dl class="metadata"><dt>工作流</dt><dd>launch-brief</dd><dt>运行 ID</dt><dd>59283d810667425baaeba9f67993f992</dd><dt>状态</dt><dd>成功</dd><dt>运行类型</dt><dd>original</dd></dl><h2>目录</h2><nav><ul><li><a href="#inputs">运行输入</a></li><li><a href="#steps">步骤</a><ul><li><a href="#step-1">第 1 步：research</a></li><li><a href="#step-2">第 2 步：draft</a></li><li><a href="#step-3">第 3 步：publish</a></li></ul></li><li><a href="#final-result">最终结果</a></li></ul></nav><h2 id="inputs">运行输入</h2><pre>{
+  &quot;research&quot;: &quot;The launch is scheduled for 18 June.&quot;
+}</pre><h2 id="steps">步骤</h2><section class="step" id="step-1"><h3>第 1 步：research</h3><p>状态：成功　耗时：0.004716 毫秒</p><details><summary>输入</summary><pre>{
+  &quot;dependencies&quot;: {},
+  &quot;payload&quot;: {
+    &quot;input&quot;: &quot;The launch is scheduled for 18 June.&quot;,
+    &quot;operation&quot;: &quot;copy&quot;
+  }
+}</pre></details><details><summary>输出</summary><pre>&quot;The launch is scheduled for 18 June.&quot;</pre></details></section><section class="step" id="step-2"><h3>第 2 步：draft</h3><p>状态：成功　耗时：0.009695 毫秒</p><details><summary>输入</summary><pre>{
+  &quot;dependencies&quot;: {
+    &quot;research&quot;: &quot;The launch is scheduled for 18 June.&quot;
+  },
+  &quot;payload&quot;: {
+    &quot;operation&quot;: &quot;prefix&quot;,
+    &quot;prefix&quot;: &quot;Launch update: &quot;
+  }
+}</pre></details><details><summary>输出</summary><pre>&quot;Launch update: The launch is scheduled for 18 June.&quot;</pre></details></section><section class="step" id="step-3"><h3>第 3 步：publish</h3><p>状态：成功　耗时：0.005542 毫秒</p><details><summary>输入</summary><pre>{
+  &quot;dependencies&quot;: {
+    &quot;draft&quot;: &quot;Launch update: The launch is scheduled for 18 June.&quot;
+  },
+  &quot;payload&quot;: {
+    &quot;operation&quot;: &quot;append&quot;,
+    &quot;suffix&quot;: &quot; [ready]&quot;
+  }
+}</pre></details><details><summary>输出</summary><pre>&quot;Launch update: The launch is scheduled for 18 June. [ready]&quot;</pre></details></section><h2 id="final-result">最终结果</h2><pre>&quot;Launch update: The launch is scheduled for 18 June. [ready]&quot;</pre></body></html>

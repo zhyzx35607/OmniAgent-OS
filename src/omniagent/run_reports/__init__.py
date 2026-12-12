@@ -135,9 +135,9 @@ def _render_html(run: Mapping[str, Any]) -> str:
         "</style></head><body>"
         f"<h1>工作流运行报告：{html.escape(title)}</h1>"
         f'<dl class="metadata">{metadata}</dl>'
-        "<h2>目录</h2><nav><ul><li><a href="#inputs">运行输入</a></li>"
+        '<h2>目录</h2><nav><ul><li><a href="#inputs">运行输入</a></li>'
         f'<li><a href="#steps">步骤</a><ul>{step_links}</ul></li>'
-        "<li><a href="#final-result">最终结果</a></li></ul></nav>"
+        '<li><a href="#final-result">最终结果</a></li></ul></nav>'
         f'<h2 id="inputs">运行输入</h2><pre>'
         f'{html.escape(_json_text(_run_inputs(run, workflow, steps)))}</pre>'
         f'<h2 id="steps">步骤</h2>{"".join(step_sections) or "<p>此运行尚无步骤记录。</p>"}'
