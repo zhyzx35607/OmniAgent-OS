@@ -17,6 +17,7 @@ from . import (
     RunWorkflowDefinition,
     RunWorkflowStore,
     create_run_from_workflow,
+    resume_human_input,
 )
 
 logger = logging.getLogger(__name__)
@@ -143,8 +144,6 @@ class RunWorkflowService:
 
     def submit_human_input(self, run_id: str, text: str) -> dict[str, Any]:
         """Save a user's text and continue the paused workflow from that step."""
-        from . import resume_human_input
-
         with self._human_input_lock:
             if not isinstance(text, str):
                 raise ValueError("人工输入内容必须是文本。")

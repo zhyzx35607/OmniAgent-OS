@@ -431,6 +431,8 @@ def _run_conditional_graph(
                         return next(iter(dependencies.values()))
                     return dependencies
                 if payload.get("type") == "human_input":
+                    if "input" in payload:
+                        return payload["input"]
                     if payload.get("default_from_previous") and dependencies:
                         return _dependency_text(dependencies)
                     return ""
@@ -1021,7 +1023,9 @@ def show_run(
             "launch": f"omniagent run-replay replay {run_id} [--input TASK=JSON]",
         },
         "approval": approval,
+        "human_input": _current_human_input(record, graph, details),
         "approvals": record.get("approvals", []),
+        "human_inputs": record.get("human_inputs", []),
         "condition_results": record.get("outcomes", {}).get("condition_results", []),
         "selected_branch_task_ids": record.get("outcomes", {}).get(
             "selected_branch_task_ids", []
@@ -1068,6 +1072,158 @@ def _current_approval(
         "status": status,
         "comments": [item for item in approvals if item.get("step_id") == selected],
     }
+
+
+def _current_human_input(
+    record: dict[str, Any], graph: TaskGraph, details: list[dict[str, Any]]
+) -> dict[str, Any] | None:
+    detail_by_id = {item["step_id"]: item for item in details}
+    tasks = {task.task_id: task for task in graph.tasks}
+    selected = next(
+        (step_id for step_id in graph.topological_order()
+         if detail_by_id.get(step_id, {}).get("status") == "awaiting_input"),
+        None,
+    )
+    if selected is not None:
+        default_text = detail_by_id[selected].get("output")
+        if not isinstance(default_text, str):
+            default_text = _display_value(default_text) if default_text is not None else ""
+        return {
+            "step_id": selected,
+            "prompt": tasks[selected].payload.get("prompt", ""),
+            "status": "pending",
+            "default_text": default_text,
+            "default_value": default_text,
+        }
+
+    human_inputs = record.get("human_inputs", [])
+    if not isinstance(human_inputs, list):
+        return None
+    submitted = next(
+        (item for item in reversed(human_inputs)
+         if isinstance(item, dict) and item.get("step_id") in tasks
+         and tasks[item["step_id"]].payload.get("type") == "human_input"),
+        None,
+    )
+    if submitted is None:
+        return None
+    value = submitted.get("text", "")
+    return {
+        "step_id": submitted["step_id"],
+        "prompt": tasks[submitted["step_id"]].payload.get("prompt", ""),
+        "status": "submitted",
+        "value": value,
+        "text": value,
+    }
+
+
+def resume_human_input(
+    run_id: str,
+    text: str,
+    *,
+    runs: str | Path,
+    artifacts: str | Path,
+    output_directory: str | Path | None = None,
+) -> dict[str, Any]:
+    """Persist submitted text and continue a run from its pending human-input step."""
+    if not isinstance(text, str):
+        raise ValueError("human input must be text")
+    with _RUN_LOCKS_GUARD:
+        lock = _RUN_LOCKS.setdefault(run_id, threading.RLock())
+    with lock:
+        record = _read_record(runs, run_id)
+        if record.get("status") != "awaiting_input":
+            raise ValueError("run is not awaiting human input")
+        graph = _graph_from_record(record)
+        step_id = next(
+            (task_id for task_id in graph.topological_order()
+             if record.get("steps", {}).get(task_id, {}).get("status") == "awaiting_input"
+             and next(task for task in graph.tasks if task.task_id == task_id)
+             .payload.get("type") == "human_input"),
+            None,
+        )
+        if step_id is None:
+            raise ValueError("run has no pending human-input step")
+
+        _, graph, concurrency = _read_workflow_document(record["workflow"])
+        artifact_store = FileArtifactStore(artifacts)
+        scopes = record.get("artifact_scopes", [])
+        cached = {}
+        reused_steps = {}
+        for task in graph.tasks:
+            step = record.get("steps", {}).get(task.task_id, {})
+            if step.get("status") != "succeeded":
+                continue
+            if not step.get("output_ref"):
+                raise ValueError(f"completed step {task.task_id!r} has no saved output")
+            cached[task.task_id] = _read_json_artifact(
+                artifact_store, step["output_ref"], scopes
+            )
+            reused_steps[task.task_id] = dict(step)
+        cached[step_id] = text
+
+        outcomes, _, executed = _execute_workflow(
+            graph,
+            concurrency,
+            cached=cached,
+            run_id=run_id,
+            output_directory=output_directory,
+        )
+        previous_outcomes = record.get("outcomes", {})
+        previous_by_id = {
+            row["task_id"]: row for row in previous_outcomes.get("outcomes", [])
+        }
+        for row in outcomes["outcomes"]:
+            if row["task_id"] in cached and row["task_id"] in previous_by_id:
+                row["attempts"] = previous_by_id[row["task_id"]].get("attempts", 0)
+                row["error"] = previous_by_id[row["task_id"]].get("error")
+        outcomes["events"] = [
+            *previous_outcomes.get("events", []), *outcomes.get("events", [])
+        ]
+        previous_condition_results = previous_outcomes.get("condition_results", [])
+        condition_results_by_id = {
+            row["step_id"]: row
+            for row in previous_condition_results
+            if isinstance(row, dict) and isinstance(row.get("step_id"), str)
+        }
+        condition_results_by_id.update({
+            row["step_id"]: row
+            for row in outcomes.get("condition_results", [])
+            if isinstance(row, dict) and isinstance(row.get("step_id"), str)
+        })
+        outcomes["condition_results"] = [
+            condition_results_by_id[task_id]
+            for task_id in graph.topological_order()
+            if task_id in condition_results_by_id
+        ]
+        selected_branch_task_ids = set(previous_outcomes.get("selected_branch_task_ids", []))
+        selected_branch_task_ids.update(outcomes.get("selected_branch_task_ids", []))
+        outcomes["selected_branch_task_ids"] = [
+            task_id for task_id in graph.topological_order()
+            if task_id in selected_branch_task_ids
+        ]
+        record["steps"] = _save_step_artifacts(
+            artifact_store,
+            graph,
+            run_id,
+            outcomes,
+            source_run_id=record.get("source_run_id"),
+            boundary_step=record.get("boundary_step"),
+            reused_steps=reused_steps,
+        )
+        record.setdefault("human_inputs", []).append({
+            "step_id": step_id,
+            "text": text,
+            "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        })
+        record["status"] = outcomes["status"]
+        record["outcomes"] = _record_outcomes(outcomes)
+        completed = set(record.get("executed_steps", [])) | set(executed)
+        record["executed_steps"] = [
+            task_id for task_id in graph.topological_order() if task_id in completed
+        ]
+        _write_record(_runs_dir(runs) / f"{run_id}.json", record)
+        return show_run(run_id, runs=runs, artifacts=artifacts)
 
 
 def decide_approval(

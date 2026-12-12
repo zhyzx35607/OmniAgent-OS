@@ -1,26 +1,71 @@
 # OmniAgent-OS
 
-轻量级 Python 智能体运行框架，提供可重复工作流执行、受能力约束的工具调用、本地运行记录与浏览器工作区。
+OmniAgent-OS 是一个轻量级 Python 智能体工作流框架。它提供可重复执行的工作流、受能力约束的工具调用、本地运行记录和浏览器工作区，帮助开发者在本机创建、运行、检查和恢复任务。浏览器工作区默认只监听本机地址；模型服务凭据由使用者自行配置。
+
+## 功能概览
+
+- 通过浏览器创建和运行工作流，实时查看步骤进度、运行记录及生成的文件。
+- 在工作流中加入人工确认或人工输入步骤，暂停运行，等待用户审核或补充内容后继续。
+- 保存、导入和导出工作流模板；将 CSV 行或目录中的文件提交给工作流批量处理。
+- 查看、预览、下载和打包运行成果；比较运行、查询事件记录，并从检查点恢复。
+- 使用能力授权、JSON Schema 校验和超时控制约束工具调用；可连接支持的模型服务，也可使用无需模型的本地工作流操作。
+
+## 环境要求与安装
+
+需要 Python 3.12 或更高版本。在仓库根目录安装命令行工具：
+
+```sh
+python3 -m pip install -e .
+```
+
+如需运行测试和代码检查，再安装开发依赖：
+
+```sh
+python3 -m pip install -e '.[dev]'
+```
 
 ## 快速开始
 
-需要 Python 3.12 或更高版本。在仓库根目录运行离线模拟，不需安装项目、模型密钥或网络服务：
+先运行离线模拟，验证 Python 环境和源码入口。该命令不需要安装项目、模型密钥或网络服务：
 
 ```sh
 PYTHONPATH=src python3 -B -m omniagent.cli run '本地冷启动验证' --offline
 ```
 
-成功时返回 `status: completed`、`provider: mock`。该命令会在当前目录创建 `omniagent.sqlite`、`scheduler.jsonl` 和 `omniagent-artifacts/`；请在临时目录运行，或使用 `--trace`、`--scheduler`、`--artifacts` 指定位置。
+成功时输出包含 `status: completed` 和 `provider: mock`。命令会在当前目录创建运行数据和产物目录；建议在临时目录运行，或用 `--trace`、`--scheduler`、`--artifacts` 指定文件位置。
 
-## 文档
+## 启动本地工作区
 
-- [使用指南](docs/user-guide.md)：安装、工作区、工作流、文件处理、CLI 与 Python 示例。
-- [架构边界与冷启动审计](docs/architecture-audit.md)：架构/API/CLI 边界、实际冷启动记录、风险与验证。
-
-## 开发检查
+安装项目后，在仓库根目录启动浏览器工作区：
 
 ```sh
-python3 -m pip install -e '.[dev]'
+omniagent folder-tasks web --host 127.0.0.1 --port 8765 --data-dir .folder_tasks
+```
+
+然后打开 <http://127.0.0.1:8765/>。在“工作流”页面创建和启动工作流，在“运行记录”查看进度与结果。运行数据会保存在 `.folder_tasks/`。也可不安装项目，直接从源码启动：
+
+```sh
+PYTHONPATH=src python3 -m omniagent.cli folder-tasks web \
+  --host 127.0.0.1 --port 8765 --data-dir .folder_tasks
+```
+
+默认仅监听本机回环地址，不会开放匿名公网执行入口。需要模型的任务应先配置相应服务商的凭据；下方人工输入示例只使用本地步骤，无需模型服务或密钥。
+
+## 本地人工输入示例
+
+仓库包含一个三步工作流：先生成初稿，再暂停等待用户修改并提交，最后将提交内容写入 `最终稿.md`。无需模型服务即可在本地运行。启动工作区后，在浏览器打开 <http://127.0.0.1:8765/workflow-templates>，导入模板并创建工作流副本，然后运行并提交正文。
+
+- [人工输入示例操作说明](examples/human_input/README.zh-CN.md)
+- [工作流模板 JSON](examples/human_input/local-human-input-template.json)
+
+## 文档与开发
+
+- [完整使用指南](docs/user-guide.md)：工作区、工作流、文件处理、CLI 与 Python 示例。
+- [架构边界与冷启动审计](docs/architecture-audit.md)：架构/API/CLI 边界、冷启动记录、风险与验证。
+
+运行基础开发检查：
+
+```sh
 ruff check .
 pytest -q
 ```
