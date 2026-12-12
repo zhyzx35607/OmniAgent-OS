@@ -262,7 +262,7 @@ class BatchWorkflowRunService:
         input_columns = list(batch.get("columns") or _input_columns(batch["rows"]))
         used_columns: set[str] = set()
         input_headers = [_export_column(column, used_columns, "输入：") for column in input_columns]
-        metadata_columns = ["原始行标识", "运行编号", "运行链接", "运行状态"]
+        metadata_columns = ["原始行标识", "运行编号", "运行链接", "运行状态", "失败说明"]
         metadata_headers = [
             _export_column(column, used_columns, "运行：") for column in metadata_columns
         ]
@@ -285,6 +285,7 @@ class BatchWorkflowRunService:
                     row.get("run_id") or "",
                     row.get("result_url") or row.get("task_url") or "",
                     row.get("status", ""),
+                    _export_error(row.get("error")),
                 ), strict=True)),
                 **{
                     header: row.get("outputs", {}).get(field, "")
@@ -594,6 +595,15 @@ def _export_column(name: str, used: set[str], collision_prefix: str) -> str:
         suffix += 1
     used.add(candidate)
     return candidate
+
+
+def _export_error(error: Any) -> str:
+    if error is None:
+        return ""
+    if isinstance(error, dict):
+        message = error.get("message")
+        return str(message if message is not None else error.get("type", ""))
+    return str(error)
 
 
 def _union_output_fields(rows: list[dict[str, Any]]) -> list[str]:

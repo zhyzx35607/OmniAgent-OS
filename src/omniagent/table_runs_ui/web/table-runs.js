@@ -13,6 +13,13 @@ const batchList = document.querySelector("#batch-list");
 let csvText = "";
 let currentPreview = null;
 let currentBatchId = null;
+let previewVersion = 0;
+let trialCompleted = false;
+let trialInProgress = false;
+let trialVersion = 0;
+let batchStartInProgress = false;
+let batchSubmitted = false;
+let batchVersion = 0;
 
 async function api(path, payload) {
   const response = await fetch(path, {
@@ -40,10 +47,13 @@ function selectedMapping() {
 }
 
 async function selectedCsv() {
-  if (!csvInput.files?.[0]) throw new Error("请选择 CSV 文件。");
+  const file = csvInput.files?.[0];
+  if (!file) throw new Error("请选择 CSV 文件。");
   if (!workflowSelect.value) throw new Error("请选择工作流。");
-  if (!csvText) csvText = (await csvInput.files[0].text()).replace(/^\uFEFF/, "");
-  return csvText;
+  if (csvText) return csvText;
+  const contents = (await file.text()).replace(/^\uFEFF/, "");
+  if (csvInput.files?.[0] === file) csvText = contents;
+  return contents;
 }
 
 async function loadWorkflows() {
@@ -58,7 +68,7 @@ async function loadWorkflows() {
     previewButton.disabled = !csvInput.files?.[0];
   }
   if (workflows.length === 0) {
-    message("请先导入一个已有工作流，再返回这里。可运行 `omniagent recipe import 工作流文件 --store .folder_tasks/task-recipes`。");
+    message("请先创建或保存一个工作流，再返回这里。");
   }
 }
 
@@ -75,9 +85,10 @@ function renderPreview(data) {
     for (const column of data.columns) select.add(new Option(column, column));
     select.value = data.mapping[field.name] || "";
     select.addEventListener("change", () => {
-      currentBatchId = null;
+      previewVersion += 1;
+      clearCurrentBatch();
       currentPreview.mapping = selectedMapping();
-      updateRunButtons();
+      invalidateTrial();
     });
     label.append(select);
     mappingList.append(label);
@@ -103,8 +114,9 @@ function renderPreview(data) {
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.dataset.rowNumber = row.row_number;
-    checkbox.checked = body.children.length === 0;
+    checkbox.checked = body.children.length < 3;
     checkbox.setAttribute("aria-label", `试跑第 ${row.row_number} 行`);
+    checkbox.addEventListener("change", invalidateTrial);
     selection.append(checkbox);
     tr.append(selection);
     for (const column of data.columns) {
@@ -116,31 +128,69 @@ function renderPreview(data) {
   }
   document.querySelector("#preview-summary").textContent = `共 ${data.row_count} 行，显示前 ${data.rows.length} 行`;
   previewSection.hidden = false;
+  invalidateTrial();
   updateRunButtons();
 }
 
 function updateRunButtons() {
-  const requiredMapped = currentPreview?.fields
+  const requiredMapped = Boolean(currentPreview) && currentPreview.fields
     .filter((field) => field.required)
     .every((field) => selectedMapping()[field.name]);
-  trialButton.disabled = !requiredMapped;
-  startButton.disabled = !requiredMapped;
+  trialButton.disabled = !requiredMapped || trialInProgress;
+  startButton.disabled = !requiredMapped || !trialCompleted || trialInProgress || batchStartInProgress || batchSubmitted;
+  const requirement = document.querySelector("#run-requirement");
+  if (!currentPreview) {
+    requirement.textContent = "请先选择工作流和 CSV 并预览。完成一次真实试跑后，才能提交整批任务。";
+  } else if (!requiredMapped) {
+    requirement.textContent = "请先完成所有必填字段映射，再进行真实试跑。";
+  } else if (trialInProgress) {
+    requirement.textContent = "真实试跑进行中；完成前无法提交整批任务。";
+  } else if (batchStartInProgress) {
+    requirement.textContent = "整批任务正在提交，请稍候。";
+  } else if (batchSubmitted) {
+    requirement.textContent = "整批任务已提交；为避免重复提交，请重新预览新的 CSV 或工作流。";
+  } else if (!trialCompleted) {
+    requirement.textContent = "请先完成一次真实试跑，才能提交整批任务。工作流、CSV、字段映射、行标识、执行服务商或试跑行变更后，需要重新试跑。";
+  } else {
+    requirement.textContent = "真实试跑已完成，可以提交整批任务；更改工作流、CSV、字段映射、行标识、执行服务商或试跑行后，需要重新试跑。";
+  }
+}
+
+function invalidateTrial() {
+  trialVersion += 1;
+  trialCompleted = false;
+  document.querySelector("#trial-results").hidden = true;
+  updateRunButtons();
+}
+
+function clearCurrentBatch() {
+  batchVersion += 1;
+  currentBatchId = null;
+  batchSubmitted = false;
 }
 
 async function preview() {
+  const version = ++previewVersion;
+  const workflowId = workflowSelect.value;
+  const mapping = selectedMapping();
+  const idColumn = idColumnSelect.value || null;
+  invalidateTrial();
+  const csv = await selectedCsv();
+  if (version !== previewVersion) return;
   const data = await api("/api/table-runs/preview", {
-    workflow_id: workflowSelect.value,
-    csv_text: await selectedCsv(),
-    mapping: selectedMapping(),
-    id_column: idColumnSelect.value || null,
+    workflow_id: workflowId,
+    csv_text: csv,
+    mapping,
+    id_column: idColumn,
   });
-  currentBatchId = null;
+  if (version !== previewVersion) return;
+  clearCurrentBatch();
   renderPreview(data);
-  document.querySelector("#trial-results").hidden = true;
   message(`已读取 ${data.row_count} 行。确认输入列后，可先试跑所选记录。`, true);
 }
 
-async function ensureBatch() {
+async function ensureBatch(version) {
+  if (version !== batchVersion) throw new Error("导入内容已变更，请重新预览后再提交。");
   if (currentBatchId) return currentBatchId;
   if (!currentPreview) throw new Error("请先预览 CSV 并确认字段映射。");
   const file = csvInput.files[0];
@@ -151,11 +201,12 @@ async function ensureBatch() {
     mapping: selectedMapping(),
     id_column: idColumnSelect.value || null,
   });
+  if (version !== batchVersion) throw new Error("导入内容已变更，请重新预览后再提交。");
   currentBatchId = batch.id;
   return currentBatchId;
 }
 
-async function trialSelected() {
+async function trialSelected(version) {
   const rowNumbers = [...document.querySelectorAll("#preview-body input[type=checkbox]:checked")]
     .map((checkbox) => Number(checkbox.dataset.rowNumber));
   if (!rowNumbers.length) throw new Error("请至少勾选一行进行试跑。");
@@ -167,15 +218,21 @@ async function trialSelected() {
     row_numbers: rowNumbers,
     provider: providerSelect.value || null,
   });
+  if (version !== trialVersion) return;
   renderTrials(result.rows || []);
+  trialCompleted = true;
   message(`已试跑 ${rowNumbers.length} 行。每条试跑都是真实运行，可打开详情查看。`, true);
+  updateRunButtons();
 }
 
 async function startRemaining() {
-  const batchId = await ensureBatch();
+  const version = batchVersion;
+  const batchId = await ensureBatch(version);
   await api(`/api/table-runs/batches/${batchId}/start`, {
     provider: providerSelect.value || null,
   });
+  if (version === batchVersion && currentBatchId === batchId) batchSubmitted = true;
+  updateRunButtons();
   message("已提交待运行记录，页面会持续更新逐行状态。", true);
   await refreshBatches(batchId);
 }
@@ -439,35 +496,52 @@ async function refreshBatches(preferredId) {
 }
 
 function resetImport() {
+  previewVersion += 1;
   csvText = "";
   currentPreview = null;
-  currentBatchId = null;
+  clearCurrentBatch();
   previewSection.hidden = true;
-  document.querySelector("#trial-results").hidden = true;
   mappingFields.hidden = true;
   mappingList.replaceChildren();
   idColumnSelect.replaceChildren(new Option("使用 CSV 行号", ""));
   previewButton.disabled = !workflowSelect.value || !csvInput.files?.[0];
-  trialButton.disabled = true;
-  startButton.disabled = true;
+  invalidateTrial();
 }
 workflowSelect.addEventListener("change", resetImport);
 csvInput.addEventListener("change", resetImport);
 idColumnSelect.addEventListener("change", () => {
-  currentBatchId = null;
-  document.querySelector("#trial-results").hidden = true;
+  previewVersion += 1;
+  clearCurrentBatch();
+  invalidateTrial();
 });
+providerSelect.addEventListener("change", invalidateTrial);
 previewButton.addEventListener("click", async () => {
-  try { await preview(); } catch (error) { message(error.message); }
+  const request = preview();
+  const version = previewVersion;
+  try { await request; } catch (error) {
+    if (version === previewVersion) message(error.message);
+  }
 });
 trialButton.addEventListener("click", async () => {
-  trialButton.disabled = true;
-  try { await trialSelected(); } catch (error) { message(error.message); }
-  finally { trialButton.disabled = false; }
+  trialInProgress = true;
+  trialCompleted = false;
+  document.querySelector("#trial-results").hidden = true;
+  const version = ++trialVersion;
+  updateRunButtons();
+  try { await trialSelected(version); } catch (error) { message(error.message); }
+  finally {
+    trialInProgress = false;
+    updateRunButtons();
+  }
 });
 startButton.addEventListener("click", async () => {
-  startButton.disabled = true;
+  batchStartInProgress = true;
+  updateRunButtons();
   try { await startRemaining(); } catch (error) { message(error.message); }
+  finally {
+    batchStartInProgress = false;
+    updateRunButtons();
+  }
 });
 document.querySelector("#refresh-button").addEventListener("click", () => refreshBatches());
 loadWorkflows().then(() => refreshBatches()).catch((error) => message(error.message));
