@@ -6,18 +6,44 @@
 .wt-import-form { display: flex; align-items: end; gap: 12px; }
 .wt-import-form .field-label { flex: 1; margin: 0; }
 .wt-file { display: block; width: 100%; margin-top: 6px; color: #52647b; font: inherit; font-size: 12px; }
+.wt-filters { margin-bottom: 14px; padding: 15px 18px; display: grid; grid-template-columns: minmax(220px, 1fr) minmax(180px, .55fr) auto; align-items: end; gap: 12px; }
+.wt-filters .field-label { margin: 0; }
+.wt-search, .wt-select { display: block; width: 100%; min-height: 36px; margin-top: 6px; padding: 0 10px; border: 1px solid #dfe5ee; border-radius: 6px; color: #354860; background: #fff; font: inherit; font-size: 12px; }
+.wt-search:focus, .wt-select:focus { outline: 2px solid rgb(49 95 232 / 18%); border-color: #7391ec; }
+.wt-count { grid-column: 1 / -1; margin: -3px 0 0; color: #8491a2; font-size: 11px; }
 .wt-list { display: grid; gap: 12px; }
 .wt-card { padding: 19px 21px; display: grid; gap: 12px; }
 .wt-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
 .wt-card h2 { margin: 0 0 5px; color: #21344d; font-size: 17px; }
+.wt-card-title { min-width: 0; }
 .wt-description { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; white-space: pre-wrap; }
 .wt-actions { justify-content: flex-end; }
 .wt-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; color: #7a8798; font-size: 11px; }
+.wt-step-count { padding-right: 3px; color: #63748b; font-weight: 650; }
+.wt-purpose-tag, .wt-tag { border-radius: 999px; padding: 3px 9px; }
+.wt-purpose-tag { background: #edf7f2; color: #40785d; }
 .wt-tag { border-radius: 999px; padding: 3px 9px; background: #edf2fb; color: #47608a; }
-.wt-defaults { min-width: 0; border-top: 1px solid #edf0f5; padding-top: 10px; }
-.wt-defaults h3 { margin: 0 0 6px; color: #52647b; font-size: 11px; }
-.wt-defaults pre { max-height: 180px; overflow: auto; margin: 0; border-radius: 7px; padding: 10px 12px; background: #f7f9fc; color: #43546a; font: 11px/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wt-details-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(280px, .9fr); gap: 18px; border-top: 1px solid #edf0f5; padding-top: 13px; }
+.wt-config-column { display: grid; align-content: start; gap: 14px; min-width: 0; }
+.wt-section { min-width: 0; }
+.wt-step-section { padding: 0 12px; border: 1px solid #edf0f5; border-radius: 8px; background: #fbfcfe; }
+.wt-section-title { margin: 0 0 8px; color: #52647b; font-size: 12px; font-weight: 700; }
+.wt-step-section > summary { padding: 10px 0; cursor: pointer; list-style-position: inside; }
+.wt-step-list, .wt-input-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.wt-step-list { padding: 0 0 11px; }
+.wt-step, .wt-input-item { min-width: 0; padding: 9px 10px; border: 1px solid #edf0f5; border-radius: 7px; background: #fff; }
+.wt-step-heading, .wt-input-heading { display: flex; align-items: center; gap: 8px; min-width: 0; color: #354860; font-size: 11px; }
+.wt-step-heading strong, .wt-input-heading strong { overflow-wrap: anywhere; }
+.wt-step-id { margin-left: auto; color: #8491a2; font: 10px ui-monospace, monospace; }
+.wt-step-detail, .wt-input-description, .wt-muted { margin: 5px 0 0; color: #8491a2; font-size: 10px; line-height: 1.55; overflow-wrap: anywhere; }
+.wt-input-heading { justify-content: flex-start; }
+.wt-required, .wt-optional { flex: 0 0 auto; padding: 2px 6px; border-radius: 999px; font-size: 9px; }
+.wt-required { color: #a34543; background: #fff0ee; }
+.wt-optional { color: #68778b; background: #f0f3f7; }
+.wt-examples { border-top: 1px solid #edf0f5; padding-top: 12px; }
+.wt-examples pre { max-height: 180px; overflow: auto; margin: 8px 0 0; border-radius: 7px; padding: 10px 12px; background: #f7f9fc; color: #43546a; font: 11px/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .wt-empty { padding: 22px; color: var(--muted); font-size: 13px; }
+.wt-empty p { margin: 0 0 12px; }
 .wt-message { margin: 0 0 13px; }
 @media (max-width: 700px) {
   .wt-import { grid-template-columns: 1fr; }
@@ -25,4 +51,7 @@
   .wt-card-heading { flex-direction: column; }
   .wt-actions { justify-content: flex-start; width: 100%; }
   .wt-actions .primary-button { width: 100%; }
+  .wt-filters { grid-template-columns: 1fr; }
+  .wt-count { grid-column: auto; }
+  .wt-details-grid { grid-template-columns: 1fr; }
 }

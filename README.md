@@ -6,7 +6,7 @@ OmniAgent-OS 是一个轻量级 Python 智能体工作流框架。它提供可�
 
 - 通过浏览器创建和运行工作流，实时查看步骤进度、运行记录及生成的文件。
 - 在工作流中加入人工确认或人工输入步骤，暂停运行，等待用户审核或补充内容后继续。
-- 保存、导入和导出工作流模板；将 CSV 行或目录中的文件提交给工作流批量处理。
+- 在模板库保存、浏览、导入和导出工作流模板，并从模板创建可编辑副本；也可将 CSV 行或目录中的文件提交给工作流批量处理。
 - 查看、预览、下载和打包运行成果；比较运行、查询事件记录，并从检查点恢复。
 - 从运行详情页或 CLI 导出包含输入、步骤输出、状态、耗时和最终结果的 Markdown、HTML 报告。
 - 使用能力授权、JSON Schema 校验和超时控制约束工具调用；可连接支持的模型服务，也可使用无需模型的本地工作流操作。
@@ -43,7 +43,7 @@ PYTHONPATH=src python3 -B -m omniagent.cli run '本地冷启动验证' --offline
 omniagent folder-tasks web --host 127.0.0.1 --port 8765 --data-dir .folder_tasks
 ```
 
-然后打开 <http://127.0.0.1:8765/>。在“工作流”页面创建和启动工作流，在“运行记录”查看进度与结果。运行数据会保存在 `.folder_tasks/`。也可不安装项目，直接从源码启动：
+然后打开 <http://127.0.0.1:8765/>。在“工作流”页面创建、编辑和启动工作流，在“运行记录”查看进度与结果；也可直接打开 <http://127.0.0.1:8765/workflow-templates> 浏览、导入或导出模板，并创建可编辑的工作流副本。运行数据会保存在 `.folder_tasks/`。也可不安装项目，直接从源码启动：
 
 ```sh
 PYTHONPATH=src python3 -m omniagent.cli folder-tasks web \
@@ -54,22 +54,20 @@ PYTHONPATH=src python3 -m omniagent.cli folder-tasks web \
 
 ## 本地人工输入示例
 
-仓库包含一个三步工作流：先生成初稿，再暂停等待用户修改并提交，最后将提交内容写入 `最终稿.md`。无需模型服务即可在本地运行。启动工作区后，在浏览器打开 <http://127.0.0.1:8765/workflow-templates>，导入模板并创建工作流副本，然后运行并提交正文。
+仓库包含一个三步工作流：先生成初稿，再暂停等待用户修改并提交，最后将提交内容写入 `最终稿.md`。无需模型服务即可在本地运行。启动工作区后，在浏览器打开 <http://127.0.0.1:8765/workflow-templates>，选择模板库中的“本地人工修改初稿”模板并创建工作流副本，然后运行并提交正文。若模板库中尚未显示该示例，也可导入下方 JSON 文件后再创建副本。
 
 - [人工输入示例操作说明](examples/human_input/README.zh-CN.md)
 - [工作流模板 JSON](examples/human_input/local-human-input-template.json)
 
 ## CSV 批量运行示例
 
-仓库提供无需模型服务或密钥的确定性本地工作流，可将 CSV 每行文本整理为带中文前缀的结果，并下载包含运行详情链接、输出和失败说明的逐行结果表。完整导入步骤、中文任务定义和本地冒烟命令见[批量运行示例说明](examples/batch_workflow_runs/README.zh-CN.md)。
+仓库提供无需模型服务或密钥的确定性本地工作流，可将 CSV 每行文本整理为带中文前缀的结果，并下载包含运行详情链接、输出和失败说明的逐行结果表。完整操作步骤、中文任务定义和验收测试命令见[批量运行示例说明](examples/batch_workflow_runs/README.zh-CN.md)。
 
-在仓库根目录运行真实工作区入口的端到端冒烟验证：
+在仓库根目录运行覆盖真实工作区 HTTP 流程的 API 验收测试：
 
 ```sh
-python3 scripts/smoke_batch_workflow_runs.py
+python3 -m pytest tests/test_table_runs_acceptance.py -q
 ```
-
-脚本使用临时工作区，并显式清除常见模型服务密钥；它提交成功与必填输入为空的记录，检查逐行详情链接、实际输出及导出 CSV 中的失败说明。
 
 ## 导出运行报告
 

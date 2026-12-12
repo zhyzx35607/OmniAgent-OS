@@ -6,7 +6,7 @@
   "tags": ["CSV", "本地运行"],
   "step_count": 2,
   "default_inputs": {
-    "prepare": "在这里填写待整理文本"
+    "prepare": "海滨图书馆周六开放阅读区。"
   },
   "workflow": {
     "schema_version": 1,
@@ -20,7 +20,7 @@
         "id": "prepare",
         "payload": {
           "operation": "copy",
-          "input": "在这里填写待整理文本"
+          "input": "海滨图书馆周六开放阅读区。"
         }
       },
       {
@@ -40,7 +40,7 @@
         "description": "将 CSV 中选定列的内容送入工作流。",
         "kind": "text",
         "required": true,
-        "default": "示例文本",
+        "default": "海滨图书馆周六开放阅读区。",
         "options": []
       }
     ]

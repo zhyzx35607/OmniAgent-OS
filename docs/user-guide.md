@@ -221,15 +221,13 @@ CSV 批量运行直接调用已保存工作流的运行服务，按行顺序执�
 omniagent folder-tasks web --data-dir .folder_tasks
 ```
 
-在浏览器打开 <http://127.0.0.1:8765/workflow-templates>，选择 [`examples/batch_workflow_runs/local-text-template.json`](../examples/batch_workflow_runs/local-text-template.json) 并点击“导入模板”，再点击模板卡片上的“创建工作流副本”。这个示例由本地工作流操作组成，无需模型密钥或外部账号。新工作流会在启动页打开；点击“从 CSV 批量运行”进入批量运行页面，上传 [`examples/batch_workflow_runs/records.csv`](../examples/batch_workflow_runs/records.csv)，把 CSV 列 `text` 映射到工作流参数“待整理文本”，并选择 `id` 作为行标识。确认 CSV 预览后启动批次。
+在浏览器打开 <http://127.0.0.1:8765/workflow-templates>，选择模板库中自动提供的“CSV 本地文本整理”模板并点击“创建工作流副本”。如果模板未显示，也可通过“导入模板”导入 [`examples/batch_workflow_runs/local-text-template.json`](../examples/batch_workflow_runs/local-text-template.json)。这个示例由本地工作流操作组成，无需模型密钥或外部账号。新工作流会在启动页打开；点击“从 CSV 批量运行”进入批量运行页面，上传 [`examples/batch_workflow_runs/records.csv`](../examples/batch_workflow_runs/records.csv)，把 CSV 列 `text` 映射到工作流参数“待整理文本”，并选择 `id` 作为行标识。确认 CSV 预览后启动批次。
 
-批次详情会显示每一行的待运行、运行中、完成或失败状态。点击行内运行链接可查看该行的实际工作流运行详情。所有行处理完成后，点击“下载结果 CSV”即可取得包含输入、运行状态、运行详情链接、失败说明和工作流输出的逐行汇总表。真实应用入口冒烟脚本会启动工作区、运行成功及失败记录，并检查详情链接、输出和失败说明均可导出：
+批次详情会显示每一行的待运行、运行中、完成或失败状态。点击行内运行链接可查看该行的实际工作流运行详情。所有行处理完成后，点击“下载结果 CSV”即可取得包含输入、运行状态、运行详情链接、失败说明和工作流输出的逐行汇总表。API 验收测试会在临时工作区启动真实应用，通过 HTTP 提交成功和失败记录，并检查运行详情链接及导出的输出和失败说明：
 
 ```sh
-python3 scripts/smoke_batch_workflow_runs.py
+python3 -m pytest tests/test_table_runs_acceptance.py -q
 ```
-
-相同的 API 验收测试可运行 `python3 -m pytest tests/test_table_runs_acceptance.py -q`。
 
 ## 产物查看、筛选与下载
 

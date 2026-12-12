@@ -70,6 +70,10 @@ omniagent-workflow-schedules = "omniagent.workflow_schedules.cli:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/omniagent", "omniagent/selective_reexecution/selective_reexecution"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"examples/human_input/local-human-input-template.json" = "omniagent/workflow_template_library/templates/local-human-input-template.json"
+"examples/batch_workflow_runs/local-text-template.json" = "omniagent/workflow_template_library/templates/local-text-template.json"
+
 [tool.pytest.ini_options]
 pythonpath = ["src", "omniagent/selective_reexecution"]
 testpaths = ["tests"]

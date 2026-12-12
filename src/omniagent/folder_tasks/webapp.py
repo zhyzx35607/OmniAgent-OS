@@ -5,9 +5,12 @@ from __future__ import annotations
 import json
 import mimetypes
 import re
+import uuid
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
 from pathlib import Path, PurePosixPath
+from threading import RLock
 from urllib.parse import quote, urlsplit
 
 from ..artifact_store import ArtifactStoreError
@@ -33,11 +36,13 @@ from ..trace import EventLedger
 from ..workflow_forms import WorkflowForm, WorkflowFormStore, map_form_values
 from ..workflow_forms_ui import WEB_ROOT as WORKFLOW_FORMS_WEB_ROOT
 from ..workflow_input_presets import WorkflowInputPresetStore
+from ..workflow_template_library import WorkflowTemplate, WorkflowTemplateStore
 from ..workflow_webhook_trigger import WorkflowWebhookRunner
 from .manager import FolderTaskManager
 
 WEB_ROOT = Path(__file__).with_name("web")
 MAX_REQUEST_BYTES = 36 * 1024 * 1024
+_WORKFLOW_TEMPLATE_STORE_LOCK = RLock()
 
 
 def _run_timestamp(value: object) -> float:
@@ -104,6 +109,37 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def _workflow_input_preset_store(self) -> WorkflowInputPresetStore:
         return WorkflowInputPresetStore(self.manager.root / "workflow-input-presets")
+
+    def _workflow_template_store(self) -> WorkflowTemplateStore:
+        with _WORKFLOW_TEMPLATE_STORE_LOCK:
+            store = WorkflowTemplateStore(self.manager.root / "workflow-templates")
+            examples_root = Path(__file__).resolve().parents[3] / "examples"
+            packaged_templates = resources.files(
+                "omniagent.workflow_template_library"
+            ).joinpath("templates")
+            for filename, relative_path, template_id in (
+                (
+                    "local-human-input-template.json",
+                    "human_input/local-human-input-template.json",
+                    "local-human-input",
+                ),
+                (
+                    "local-text-template.json",
+                    "batch_workflow_runs/local-text-template.json",
+                    "batch-local-text",
+                ),
+            ):
+                if not (store.templates / f"{template_id}.json").exists():
+                    packaged_template = packaged_templates.joinpath(filename)
+                    example = examples_root / relative_path
+                    if packaged_template.is_file():
+                        template_data = packaged_template.read_text(encoding="utf-8")
+                    elif example.is_file():
+                        template_data = example.read_text(encoding="utf-8")
+                    else:
+                        continue
+                    store.save(WorkflowTemplate.from_dict(json.loads(template_data)))
+            return store
 
     def _workflow_schedule_store(self):
         from ..workflow_schedules import WorkflowScheduleStore
@@ -503,6 +539,10 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _static(self, path: str) -> None:
+        if path == "/favicon.ico":
+            self.send_response(204)
+            self.end_headers()
+            return
         if path in {"/", "/home"}:
             file_path = WEB_ROOT / "home.html"
         elif re.fullmatch(r"/workflow-forms/[A-Za-z0-9_-]+", path):
@@ -520,6 +560,14 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         elif path.startswith("/workflow-schedules/assets/"):
             name = path.removeprefix("/workflow-schedules/assets/")
             if name not in {"workflow-schedules.js", "workflow-schedules.css"}:
+                self._error("未找到请求的界面资源。", 404)
+                return
+            file_path = WEB_ROOT / name
+        elif path in {"/workflow-templates", "/workflow-templates/"}:
+            file_path = WEB_ROOT / "workflow-templates.html"
+        elif path.startswith("/workflow-templates/assets/"):
+            name = path.removeprefix("/workflow-templates/assets/")
+            if name not in {"workflow-templates.js", "workflow-templates.css"}:
                 self._error("未找到请求的界面资源。", 404)
                 return
             file_path = WEB_ROOT / name
@@ -610,6 +658,44 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/workflow-templates":
+            try:
+                templates = [
+                    template.to_dict()
+                    for template in self._workflow_template_store().list()
+                ]
+            except (OSError, ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 409)
+                return
+            self._json({"templates": templates})
+            return
+        template_export_match = re.fullmatch(
+            r"/api/workflow-templates/([A-Za-z0-9_-]+)/export", path
+        )
+        if template_export_match:
+            template_id = template_export_match.group(1)
+            try:
+                template = self._workflow_template_store().get(template_id)
+            except KeyError:
+                self._error("未找到此工作流模板。", 404)
+                return
+            except (OSError, ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 409)
+                return
+            body = json.dumps(
+                template.to_dict(), ensure_ascii=False, indent=2
+            ).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header(
+                "Content-Disposition",
+                "attachment; filename*=UTF-8''"
+                + quote(f"workflow-template-{template_id}.json", safe=""),
+            )
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path == "/api/run-workflows":
             workflows = [
                 definition.to_dict()
@@ -1091,6 +1177,95 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/workflow-templates/import":
+            try:
+                request = self._body()
+                if not isinstance(request, dict) or set(request) != {"template"}:
+                    raise ValueError("导入模板请求必须包含 template 对象。")
+                template = WorkflowTemplate.from_dict(request["template"])
+                with _WORKFLOW_TEMPLATE_STORE_LOCK:
+                    store = self._workflow_template_store()
+                    try:
+                        store.get(template.id)
+                    except KeyError:
+                        pass
+                    else:
+                        template = WorkflowTemplate(
+                            id=uuid.uuid4().hex,
+                            name=template.name,
+                            description=template.description,
+                            tags=template.tags,
+                            workflow=template.workflow,
+                            default_inputs=template.default_inputs,
+                        )
+                    saved = store.save(template)
+            except (ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            except OSError as error:
+                self._error(str(error), 409)
+                return
+            self._json({"template": saved.to_dict()}, 201)
+            return
+        template_workflow_match = re.fullmatch(
+            r"/api/workflow-templates/([A-Za-z0-9_-]+)/workflows", path
+        )
+        if template_workflow_match:
+            template_id = template_workflow_match.group(1)
+            try:
+                request = self._body()
+                if not isinstance(request, dict) or set(request) - {"name"}:
+                    raise ValueError("创建工作流副本的请求只能包含可选名称。")
+                name = request.get("name")
+                if name is not None and not isinstance(name, str):
+                    raise ValueError("工作流名称必须是文本。")
+                store = self._workflow_template_store()
+                workflow = store.create_workflow(
+                    template_id,
+                    self._run_workflow_service().definitions,
+                    name=name,
+                )
+            except KeyError:
+                self._error("未找到此工作流模板。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            except OSError as error:
+                self._error(str(error), 409)
+                return
+            self._json({"workflow": workflow.to_dict()}, 201)
+            return
+        if path == "/api/workflow-templates":
+            try:
+                request = self._body()
+                if not isinstance(request, dict) or set(request) - {
+                    "workflow_id", "name", "description", "tags"
+                } or not {"workflow_id", "name"}.issubset(request):
+                    raise ValueError("保存模板必须包含工作流 ID 和模板名称。")
+                workflow_id = request["workflow_id"]
+                if not isinstance(workflow_id, str):
+                    raise ValueError("工作流 ID 必须是文本。")
+                workflow = self._run_workflow_service().definitions.get(workflow_id)
+                template = WorkflowTemplate.create(
+                    workflow,
+                    name=request["name"],
+                    description=request.get("description", ""),
+                    tags=request.get("tags", []),
+                )
+                with _WORKFLOW_TEMPLATE_STORE_LOCK:
+                    saved = self._workflow_template_store().save(template)
+            except KeyError:
+                self._error("未找到此工作流。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            except OSError as error:
+                self._error(str(error), 409)
+                return
+            self._json({"template": saved.to_dict()}, 201)
+            return
         if path == "/api/run-workflows":
             try:
                 request = self._body()
