@@ -316,6 +316,26 @@ def create_run_from_workflow(
     return _summary(record)
 
 
+def resume_human_input(
+    run_id: str,
+    text: str,
+    *,
+    runs: str | Path,
+    artifacts: str | Path,
+    output_directory: str | Path | None = None,
+) -> dict[str, Any]:
+    """Resume a paused run after receiving its human-input value."""
+    from ..run_replay.runner import resume_human_input as resume_run
+
+    return resume_run(
+        run_id,
+        text,
+        runs=runs,
+        artifacts=artifacts,
+        output_directory=output_directory,
+    )
+
+
 def create_recipe_from_run(
     manager: FolderTaskManager,
     store: TaskRecipeStore,
@@ -372,4 +392,4 @@ def create_recipe_from_run(
 
 
 __all__ = ["RunWorkflowDefinition", "RunWorkflowStore", "WorkflowInputField",
-           "create_recipe_from_run", "create_run_from_workflow"]
+           "create_recipe_from_run", "create_run_from_workflow", "resume_human_input"]
