@@ -21,6 +21,20 @@ OmniAgent-OS 是一个轻量级 Python 智能体运行框架。它通过可重�
 - 使用 SQLite 保存事件记录，支持追踪查询、运行比较、回放、审批和检查点恢复。
 - 通过能力授权、JSON Schema 校验和超时控制限制工具调用；通过 `LLMRouter` 接入 OpenAI、Anthropic 和 Gemini，也可显式使用本地执行器处理无需模型的任务。
 
+## 快速开始
+
+在 Python 3.12 或更高版本环境中，从项目根目录运行以下命令。它通过 `src` 加载源码并使用离线模拟服务，无需先安装项目或配置模型凭据：
+
+```sh
+PYTHONPATH=src python3 -B -m omniagent.cli run '本地冷启动验证' --offline
+```
+
+运行成功时，JSON 输出包含 `status` 值 `completed` 和 `provider` 值 `mock`。本地模拟响应为：
+
+```json
+{"response": "本地冷启动验证", "seed": 0}
+```
+
 ## 安装
 
 需要 Python 3.12 或更高版本。安装项目及开发工具：
