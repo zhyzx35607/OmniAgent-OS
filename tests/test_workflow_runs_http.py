@@ -10,6 +10,8 @@ from urllib.request import Request, urlopen
 
 from omniagent.folder_tasks.manager import FolderTaskManager
 from omniagent.folder_tasks.webapp import FolderTaskHandler
+from omniagent.run_to_workflow import RunWorkflowDefinition, create_run_from_workflow
+from omniagent.run_to_workflow.service import RunWorkflowService
 
 
 class StubRunWorkflowService:
@@ -39,7 +41,7 @@ class StubRunWorkflowService:
 
 
 @contextmanager
-def _serve(tmp_path, service: StubRunWorkflowService) -> Iterator[str]:
+def _serve(tmp_path, service: StubRunWorkflowService | RunWorkflowService) -> Iterator[str]:
     manager = FolderTaskManager(tmp_path / "workspace")
     handler = type(
         "WorkflowRunsHandler",
@@ -87,6 +89,119 @@ def _http_error_code(url: str, method: str = "GET", body: object | bytes | None 
     except HTTPError as error:
         return error.code
     raise AssertionError("request should have returned an HTTP error")
+
+
+def _run_file_workflow(service: RunWorkflowService, workflow_id: str) -> str:
+    definition = RunWorkflowDefinition.from_dict({
+        "schema_version": 1,
+        "id": workflow_id,
+        "name": workflow_id,
+        "source_run_id": "source",
+        "input_fields": [
+            {
+                "task_id": "prepare",
+                "name": "source",
+                "label": "Source",
+                "kind": "text",
+                "required": True,
+            }
+        ],
+        "tasks": [
+            {"id": "prepare", "payload": {"operation": "copy"}},
+            {
+                "id": "write",
+                "depends_on": ["prepare"],
+                "payload": {"operation": "write_file", "filename": "note.txt"},
+            },
+            {
+                "id": "finish",
+                "depends_on": ["write"],
+                "payload": {"operation": "append", "suffix": "!"},
+            },
+        ],
+    })
+    run = create_run_from_workflow(
+        definition,
+        runs=service.runs,
+        artifacts=service.artifacts,
+        values={"prepare": "original"},
+        output_directory=service.output_directory,
+    )
+    return run["run_id"]
+
+
+def test_resume_only_failed_step_and_persist_downstream_results(tmp_path):
+    service = RunWorkflowService(tmp_path / "workspace")
+    service.output_directory.touch()
+    failed_id = _run_file_workflow(service, "notes")
+    service.output_directory.unlink()
+
+    with _serve(tmp_path, service) as base_url:
+        detail_url = f"{base_url}/api/run-replay/{failed_id}"
+        _, failed = _json_request(detail_url)
+        assert failed["status"] == "failed"
+        assert [step["status"] for step in failed["steps"]] == [
+            "succeeded", "failed", "skipped"
+        ]
+        assert failed["steps"][1]["error"]
+        for step_id in ("prepare", "finish"):
+            assert _http_error_code(
+                f"{detail_url}/resume", "POST", {"step_id": step_id}
+            ) == 409
+
+        status, response = _json_request(
+            f"{detail_url}/resume",
+            "POST",
+            {"step_id": "write", "input_override": "corrected"},
+        )
+
+    assert status == 200
+    resumed = response["run"]
+    resumed_id = resumed["run_id"]
+    assert resumed_id != failed_id
+    assert resumed["source_run_id"] == failed_id
+    assert resumed["status"] == "succeeded"
+    assert resumed["reused_steps"] == ["prepare"]
+    assert resumed["executed_steps"] == ["write", "finish"]
+    assert failed["steps"][0]["output_artifact"]
+    assert resumed["steps"][0]["output_artifact"] == failed["steps"][0]["output_artifact"]
+    saved_service = RunWorkflowService(service.root)
+    saved_failed = saved_service.detail(failed_id)
+    assert saved_failed["status"] == "failed"
+    assert saved_failed["steps"] == failed["steps"]
+    saved_resumed = saved_service.detail(resumed_id)
+    assert saved_resumed["status"] == "succeeded"
+    assert saved_resumed["steps"] == resumed["steps"]
+    assert saved_resumed["steps"][1]["error"] is None
+    assert (
+        saved_resumed["steps"][2]["input"]["dependencies"]["write"]["content"]
+        == "corrected"
+    )
+    note = service.output_directory / resumed_id / "note.txt"
+    assert note.read_text(encoding="utf-8") == "corrected"
+
+
+def test_run_history_filters_saved_runs_by_workflow_and_status(tmp_path):
+    service = RunWorkflowService(tmp_path / "workspace")
+    service.output_directory.touch()
+    failed_id = _run_file_workflow(service, "alpha")
+    _run_file_workflow(service, "beta")
+    service.output_directory.unlink()
+    succeeded_id = _run_file_workflow(service, "alpha")
+
+    with _serve(tmp_path, service) as base_url:
+        endpoint = f"{base_url}/api/run-workflows/runs?workflow_id=alpha"
+        _, history = _json_request(endpoint)
+        assert {run["run_id"] for run in history["runs"]} == {failed_id, succeeded_id}
+        assert {run["workflow_id"] for run in history["runs"]} == {"alpha"}
+        succeeded = next(run for run in history["runs"] if run["run_id"] == succeeded_id)
+        assert isinstance(succeeded["started_at"], str) and succeeded["started_at"]
+        assert isinstance(succeeded["input_summary"], str)
+        assert "original" in succeeded["input_summary"]
+        assert isinstance(succeeded["output_summary"], str)
+        assert "original" in succeeded["output_summary"]
+        _, filtered = _json_request(f"{endpoint}&status=failed")
+        assert [run["run_id"] for run in filtered["runs"]] == [failed_id]
 
 
 def test_run_history_filters_by_status_and_rejects_invalid_queries(tmp_path):

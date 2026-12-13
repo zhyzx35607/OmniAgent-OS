@@ -54,7 +54,17 @@ PYTHONPATH=src python3 -m omniagent.cli folder-tasks web \
 
 ## 查看与重放运行记录
 
-运行记录页面会展示通过 CLI 创建的工作流执行。请在仓库根目录使用与工作区相同的数据目录创建示例运行：
+### 在网页查看记录并从失败步骤续跑
+
+1. 在[模板库](http://127.0.0.1:8765/workflow-templates)点击“创建工作流副本”。副本独立于原模板，可编辑后点击“保存修改”。填写运行参数，点击“运行工作流”。
+2. 回到[工作流](http://127.0.0.1:8765/run-workflows)，在该副本的卡片上打开“运行记录”。根据开始时间、输入摘要和输出摘要找到目标运行，或在“按状态筛选”中选择“失败”。
+3. 点击“查看运行详情”，在失败步骤下查看“失败原因”，展开“实际使用的参数”和“本次步骤输入与输出”核对出错的值。
+4. 在“续跑工作流”中选择失败步骤，在“输入覆盖”中填写修正后的 JSON 值（例如文本 `"修正后的正文"`），点击“重新执行此步骤”。这只会覆盖所选失败步骤的输入，不会修改工作流定义。留空沿用原输入，`null` 表示传入空值。
+5. 续跑会创建新记录，原失败记录仍保留。切回“所有状态”即可查看两次运行，点击详情中的关联编号可在新旧记录间切换。重新打开页面或用相同的 `--data-dir` 重启工作区后，仍可查看两条记录。
+
+### 用 CLI 重放已成功的运行
+
+以下示例从一次成功运行的指定步骤开始重放。请在仓库根目录执行，使用工作区数据目录下的记录和产物目录：
 
 ```sh
 RUNS=.folder_tasks/run-replay
@@ -66,7 +76,7 @@ SOURCE_RUN_ID=$(printf '%s' "$SOURCE_JSON" | python3 -c 'import json, sys; print
 printf '原运行：%s\n' "$SOURCE_RUN_ID"
 ```
 
-在浏览器打开 <http://127.0.0.1:8765/run-replay>，从运行记录列表进入这次执行；详情页按步骤显示实际输入和输出，步骤失败时也可查看失败状态及原因。详情页地址格式为 `http://127.0.0.1:8765/run-replay/RUN_ID`。示例工作流包含 `research`、`draft` 和 `publish` 三个步骤。以下命令先预览从 `draft` 开始、使用修改后正文的重放计划，再执行重放：
+在[运行记录](http://127.0.0.1:8765/run-replay)中找到上面打印的运行编号，查看 `research`、`draft` 和 `publish` 三个步骤。以下命令先预览从 `draft` 开始、使用修改后正文的重放计划，再执行重放：
 
 ```sh
 omniagent run-replay plan "$SOURCE_RUN_ID" \
@@ -80,7 +90,7 @@ REPLAY_RUN_ID=$(printf '%s' "$REPLAY_JSON" | python3 -c 'import json, sys; print
 printf '重放运行：%s\n' "$REPLAY_RUN_ID"
 ```
 
-重放会创建一条关联原运行的新记录。打开 <http://127.0.0.1:8765/run-replay/RUN_ID>，将 `RUN_ID` 替换为新运行编号，即可查看修改后的输入及后续步骤输出。点击“刷新详情”，或返回运行记录列表后重新打开记录，可确认运行仍保存在 `.folder_tasks/run-replay` 中。网页工作区与 CLI 必须使用相同的 `--data-dir`、`--runs` 和 `--artifacts` 路径，才能查看同一批记录和产物。完整 CLI 示例见[运行重放示例](examples/run-replay/README.md)。
+重放也会创建一条关联原运行的新记录。将 `http://127.0.0.1:8765/run-replay/RUN_ID` 中的 `RUN_ID` 替换为新运行编号，即可查看修改后的输入及后续步骤输出。若工作区使用其他 `--data-dir`，请相应调整 `RUNS` 和 `ARTIFACTS`。完整 CLI 示例见[运行重放示例](examples/run-replay/README.md)。
 
 ## 本地人工输入示例
 

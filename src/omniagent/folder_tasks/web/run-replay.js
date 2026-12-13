@@ -4,10 +4,14 @@ const runsList = document.querySelector("#runs-list");
 const runsEmpty = document.querySelector("#runs-empty");
 const runsMessage = document.querySelector("#runs-message");
 const runsStatusFilter = document.querySelector("#runs-status-filter");
+const runsWorkflowFilter = document.querySelector("#runs-workflow-filter");
+const runsWorkflowId = document.querySelector("#runs-workflow-id");
+const runsClearWorkflow = document.querySelector("#runs-clear-workflow");
 const runTitle = document.querySelector("#run-title");
 const runSubtitle = document.querySelector("#run-subtitle");
 const runLineage = document.querySelector("#run-lineage");
 const runStatus = document.querySelector("#run-status");
+const runSummary = document.querySelector("#run-summary");
 const runProgressSummary = document.querySelector("#run-progress-summary");
 const runConditionPanel = document.querySelector("#run-condition-panel");
 const runConditionResults = document.querySelector("#run-condition-results");
@@ -70,6 +74,7 @@ let progressTimer = null;
 let progressLoading = false;
 let humanInputSubmitting = false;
 let resumeSubmitting = false;
+let historyWorkflowId = "";
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -98,6 +103,46 @@ function statusName(status) {
   return statusNames[String(status || "").toLowerCase()] || status || "状态未知";
 }
 
+function historyQuery(includeWorkflow = true) {
+  const params = new URLSearchParams();
+  if (includeWorkflow && historyWorkflowId) params.set("workflow_id", historyWorkflowId);
+  if (runsStatusFilter.value) params.set("status", runsStatusFilter.value);
+  return params.toString();
+}
+
+function historyHref(path = "/run-replay", includeWorkflow = true) {
+  const query = historyQuery(includeWorkflow);
+  return query ? `${path}?${query}` : path;
+}
+
+function runDetailHref(runId) {
+  return historyHref(`/run-replay/${encodeURIComponent(runId)}`);
+}
+
+function updateHistoryLinks() {
+  document.querySelectorAll("[data-runs-link]").forEach((link) => {
+    link.href = historyHref();
+  });
+  if (runsClearWorkflow) runsClearWorkflow.href = historyHref("/run-replay", false);
+}
+
+function formatRunDate(value) {
+  if (typeof value !== "string" && typeof value !== "number") return "";
+  const timestamp = typeof value === "number" && value < 1e12 ? value * 1000 : value;
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
+}
+
+function summaryText(value, limit = 240) {
+  if (value === undefined || value === null || value === "") return "暂无摘要";
+  const text = typeof value === "string" ? value : formatJson(value);
+  return text.length > limit ? `${text.slice(0, limit)}…` : text;
+}
+
+function workflowIdForRun(run) {
+  return run.workflow_id || run.workflow?.id || "";
+}
+
 function relationshipRunId(value) {
   if (typeof value === "string") return value;
   if (value && typeof value === "object") return value.run_id || value.id || "";
@@ -122,7 +167,7 @@ function renderRunLineage(container, run) {
     const source = el("span");
     source.append(document.createTextNode("来源运行："));
     const link = el("a", "", sourceRunId);
-    link.href = `/run-replay/${encodeURIComponent(sourceRunId)}`;
+    link.href = runDetailHref(sourceRunId);
     source.append(link);
     container.append(source);
   }
@@ -132,7 +177,7 @@ function renderRunLineage(container, run) {
     replayRunIds.forEach((runId, index) => {
       if (index) replays.append(document.createTextNode("、"));
       const link = el("a", "", runId);
-      link.href = `/run-replay/${encodeURIComponent(runId)}`;
+      link.href = runDetailHref(runId);
       replays.append(link);
     });
     container.append(replays);
@@ -181,7 +226,7 @@ function renderRuns(items) {
     copy.append(runId);
     heading.append(copy);
     const link = el("a", "primary-button", run.status === "awaiting_input" ? "填写并继续" : "查看运行详情");
-    link.href = `/run-replay/${encodeURIComponent(run.run_id)}`;
+    link.href = runDetailHref(run.run_id);
     heading.append(link);
     card.append(heading);
     const meta = el("div", "rt-meta");
@@ -189,6 +234,9 @@ function renderRuns(items) {
     meta.append(el("span", "", `类型：${run.kind === "original" ? "原始运行" : "重放运行"}`));
     if (Array.isArray(run.executed_steps)) meta.append(el("span", "", `执行步骤：${run.executed_steps.length}`));
     card.append(meta);
+    card.append(el("p", "rt-copy", `开始时间：${formatRunDate(run.started_at) || "未知"}`));
+    card.append(el("p", "rt-copy", `输入摘要：${summaryText(run.input_summary)}`));
+    card.append(el("p", "rt-copy", `输出摘要：${summaryText(run.output_summary)}`));
     const lineage = el("div", "rt-lineage");
     renderRunLineage(lineage, run);
     card.append(lineage);
@@ -200,10 +248,12 @@ async function loadRuns() {
   message(runsMessage, "正在加载运行记录…");
   try {
     const status = runsStatusFilter.value;
-    const query = status ? `?status=${encodeURIComponent(status)}` : "";
-    const data = await request(`/api/run-workflows/runs${query}`);
+    const query = historyQuery();
+    const data = await request(`/api/run-workflows/runs${query ? `?${query}` : ""}`);
     renderRuns(Array.isArray(data.runs) ? data.runs : []);
-    runsEmpty.textContent = status ? "没有符合此状态的运行记录。" : "还没有运行记录。通过 `omniagent run-replay create` 创建的流程运行会显示在这里。";
+    runsEmpty.textContent = historyWorkflowId
+      ? `工作流 ${historyWorkflowId} 没有符合条件的运行记录。`
+      : status ? "没有符合此状态的运行记录。" : "还没有运行记录。通过 `omniagent run-replay create` 创建的流程运行会显示在这里。";
     message(runsMessage, "");
   } catch (error) {
     message(runsMessage, error.message, "error");
@@ -211,16 +261,23 @@ async function loadRuns() {
 }
 
 function initializeRunsStatusFilter() {
-  const requestedStatus = new URLSearchParams(window.location.search).get("status");
+  const params = new URLSearchParams(window.location.search);
+  const requestedStatus = params.get("status");
   const hasOption = [...runsStatusFilter.options].some((option) => option.value === requestedStatus);
   runsStatusFilter.value = hasOption ? requestedStatus : "";
+  const requestedWorkflowId = params.get("workflow_id") || "";
+  historyWorkflowId = /^[A-Za-z0-9_-]{1,128}$/.test(requestedWorkflowId) ? requestedWorkflowId : "";
+  if (runsWorkflowId) runsWorkflowId.textContent = historyWorkflowId;
+  if (runsWorkflowFilter) runsWorkflowFilter.hidden = !historyWorkflowId;
+  updateHistoryLinks();
 }
 
 function updateRunsStatusUrl() {
   const url = new URL(window.location.href);
-  if (runsStatusFilter.value) url.searchParams.set("status", runsStatusFilter.value);
-  else url.searchParams.delete("status");
+  const query = historyQuery();
+  url.search = query;
   window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  updateHistoryLinks();
 }
 
 function taskStepId(task) {
@@ -238,19 +295,26 @@ function taskIds(values) {
 
 function terminalExecutedTaskIds(run, details) {
   if (!isTerminal(String(run.status || "").toLowerCase())) return null;
-  if (Array.isArray(run.executed_steps)) return new Set(taskIds(run.executed_steps));
-  if (Array.isArray(run.steps)) {
-    return new Set(run.steps
+  let executedIds;
+  if (Array.isArray(run.executed_steps)) {
+    executedIds = new Set(taskIds(run.executed_steps));
+  } else if (Array.isArray(run.steps)) {
+    executedIds = new Set(run.steps
       .filter((step) => step && String(step.status || "").toLowerCase() !== "missing")
       .map((step) => step.step_id || step.task_id)
       .filter(Boolean));
-  }
-  if (run.steps && typeof run.steps === "object") {
-    return new Set(Object.entries(run.steps)
+  } else if (run.steps && typeof run.steps === "object") {
+    executedIds = new Set(Object.entries(run.steps)
       .filter(([, step]) => step && String(step.status || "").toLowerCase() !== "missing")
       .map(([stepId]) => stepId));
+  } else {
+    executedIds = details.size ? new Set(details.keys()) : null;
   }
-  return details.size ? new Set(details.keys()) : null;
+  if (!executedIds) return null;
+  for (const [stepId, step] of details) {
+    if (String(step?.status || "").toLowerCase() === "failed") executedIds.add(stepId);
+  }
+  return executedIds;
 }
 
 function renderConditionResults(run, tasks) {
@@ -299,6 +363,8 @@ function renderSteps(run) {
   const executedIds = terminalExecutedTaskIds(run, details);
   const tasks = allTasks.filter((task) => {
     const id = taskStepId(task);
+    const failed = String(details.get(id)?.status || "").toLowerCase() === "failed";
+    if (failed) return true;
     const condition = task.payload?.condition;
     const conditionResult = resultsByStep.get(id);
     if (condition && selectedBranchesKnown && !selectedBranchIds.has(id)) return false;
@@ -427,16 +493,9 @@ async function submitResume(event) {
       method: "POST",
       body: JSON.stringify(body),
     });
-    currentRun = data.run || data;
-    resumeSubmitting = false;
-    resumeInputOverride.value = "";
-    updateRunHeader(currentRun, currentRunId);
-    renderSteps(currentRun);
-    renderResume(currentRun);
-    renderApproval(currentRun);
-    renderHumanInput(currentRun);
-    message(resumeMessage, "续跑已提交，正在更新运行状态。");
-    void refreshProgress(currentRunId);
+    const resumedRun = data.run || data;
+    if (!resumedRun.run_id) throw new Error("服务端没有返回新运行编号。");
+    window.location.assign(runDetailHref(resumedRun.run_id));
   } catch (error) {
     resumeSubmitting = false;
     renderResume(currentRun);
@@ -591,13 +650,18 @@ function updateRunHeader(run, runId) {
   renderRunLineage(runLineage, run);
   runStatus.textContent = statusName(run.status);
   runStatus.dataset.status = run.status || "";
+  runSummary.replaceChildren(
+    el("p", "rt-copy", `开始时间：${formatRunDate(run.started_at) || "未知"}`),
+    el("p", "rt-copy", `输入摘要：${summaryText(run.input_summary)}`),
+    el("p", "rt-copy", `输出摘要：${summaryText(run.output_summary)}`),
+  );
   const encodedRunId = encodeURIComponent(run.run_id || runId);
   runReportMarkdownLink.href = `/api/run-replay/${encodedRunId}/report.md`;
   runReportHtmlLink.href = `/api/run-replay/${encodedRunId}/report.html`;
 }
 
 function updateResultLink(runId) {
-  runResultLink.href = `/run-replay/${encodeURIComponent(runId)}#steps-title`;
+  runResultLink.href = `${runDetailHref(runId)}#steps-title`;
   runResultLink.hidden = false;
 }
 

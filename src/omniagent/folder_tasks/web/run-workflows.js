@@ -5,6 +5,7 @@ const workflowsEmpty = document.querySelector("#workflows-empty");
 const workflowsMessage = document.querySelector("#workflows-message");
 const editorTitle = document.querySelector("#editor-title");
 const editorSubtitle = document.querySelector("#editor-subtitle");
+const workflowRunHistory = document.querySelector("#workflow-run-history");
 const editorSource = document.querySelector("#editor-source");
 const editorForm = document.querySelector("#editor-form");
 const editorName = document.querySelector("#editor-name");
@@ -766,6 +767,8 @@ function showEditor(workflow) {
   executeSubmit.disabled = currentWorkflowIsNew || !workflowTasks(workflow).length;
   editorTitle.textContent = workflow.name || "工作流编辑器";
   editorSubtitle.textContent = `工作流编号：${workflow.id}`;
+  workflowRunHistory.href = `/run-replay?workflow_id=${encodeURIComponent(workflow.id)}`;
+  workflowRunHistory.hidden = currentWorkflowIsNew;
   executeBatch.href = `/table-runs?workflow_id=${encodeURIComponent(workflow.id)}`;
   editorSource.textContent = workflow.source_run_id === workflow.id
     ? "手动创建工作流"

@@ -25,7 +25,11 @@
     <main class="page-shell wt-shell">
       <div class="page-heading">
         <div><p class="eyebrow">可复用工作流</p><h1>模板库</h1><p class="heading-copy">从模板创建独立工作流，也可以导入或导出单文件模板。</p></div>
-        <div class="wt-heading-actions"><a class="text-button" href="/run-workflows">工作流列表</a><button id="templates-refresh" class="text-button" type="button">刷新</button></div>
+        <div class="wt-heading-actions">
+          <a class="text-button" href="/run-workflows">工作流列表</a>
+          <a id="templates-run-history" class="text-button" href="/run-replay">查看全部运行记录</a>
+          <button id="templates-refresh" class="text-button" type="button">刷新</button>
+        </div>
       </div>
 
       <section class="card wt-import" aria-labelledby="import-title">

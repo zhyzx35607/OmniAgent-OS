@@ -36,7 +36,10 @@
       <section id="editor-view" hidden>
         <div class="page-heading">
           <div><p class="eyebrow">工作流编辑器</p><h1 id="editor-title">正在加载…</h1><p id="editor-subtitle" class="heading-copy"></p></div>
-          <a class="text-button" href="/run-workflows">返回工作流</a>
+          <div class="rt-heading-actions">
+            <a id="workflow-run-history" class="text-button" href="/run-replay" hidden>查看此工作流的运行记录</a>
+            <a class="text-button" href="/run-workflows">返回工作流</a>
+          </div>
         </div>
         <p id="editor-message" class="message" role="status" aria-live="polite" hidden></p>
         <form id="editor-form" class="card rt-panel rt-form">
