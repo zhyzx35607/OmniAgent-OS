@@ -157,7 +157,24 @@ def main() -> int:
                     f"模板工作流输出不符：{final_step.get('output')!r}，预期 {expected!r}"
                 )
 
-            print("模板已导入并创建独立副本；副本运行成功且输出与输入一致。")
+            detail = json_request(base, started["result_url"])
+            saved_step = next(
+                step for step in detail["steps"] if step["step_id"] == "result"
+            )
+            if detail.get("status") != "succeeded" or saved_step.get("output") != expected:
+                raise RuntimeError("已完成工作流的运行详情没有保存预期结果")
+            detail_page, content_type = request(
+                base, f"/run-replay/{started['run_id']}"
+            )
+            if "text/html" not in content_type or 'id="run-steps"' not in detail_page.decode(
+                "utf-8"
+            ):
+                raise RuntimeError("工作流运行详情页面没有正确加载")
+
+            print(
+                "模板已导入并创建独立副本；工作流运行成功，"
+                "进度 API、运行详情 API 与详情页均可查看预期输出。"
+            )
             return 0
         finally:
             process.terminate()
