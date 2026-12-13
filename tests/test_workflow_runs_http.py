@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from contextlib import contextmanager
 from http.server import ThreadingHTTPServer
 from threading import Thread
-from typing import Iterator
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
