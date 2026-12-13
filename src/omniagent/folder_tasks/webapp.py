@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from pathlib import Path, PurePosixPath
 from threading import RLock
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from ..artifact_store import ArtifactStoreError
 from ..batch_jobs import BatchJobService
@@ -704,7 +704,24 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             self._json({"workflows": workflows})
             return
         if path == "/api/run-workflows/runs":
-            self._json({"runs": self._run_workflow_service().list_runs()})
+            try:
+                query = parse_qs(
+                    urlsplit(self.path).query,
+                    keep_blank_values=True,
+                    strict_parsing=True,
+                )
+                if set(query) - {"status"} or any(len(values) != 1 for values in query.values()):
+                    raise ValueError("运行列表只接受单个 status 筛选条件。")
+                status = query.get("status", [None])[0]
+                if status is not None and not status.strip():
+                    raise ValueError("status 筛选条件不能为空。")
+            except ValueError as error:
+                self._error(str(error), 400)
+                return
+            runs = self._run_workflow_service().list_runs()
+            if status is not None:
+                runs = [run for run in runs if run.get("status") == status]
+            self._json({"runs": runs})
             return
         workflow_match = re.fullmatch(r"/api/run-workflows/([A-Za-z0-9_-]+)", path)
         if workflow_match:
@@ -874,8 +891,6 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             r"/api/table-runs/batches/([a-f0-9]{32})/export\.csv", path
         )
         if table_export_match:
-            from urllib.parse import parse_qs
-
             query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
             fields = query.get("fields")
             if fields is not None:
@@ -1376,6 +1391,46 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 self._error(str(error), 400)
                 return
             self._json(started, 202)
+            return
+        resume_match = re.fullmatch(
+            r"/api/run-replay/([a-f0-9]{32})/resume", path
+        )
+        if resume_match:
+            try:
+                request = self._body()
+                if (
+                    not isinstance(request, dict)
+                    or set(request) - {"step_id", "input_override"}
+                    or not isinstance(request.get("step_id"), str)
+                    or not request["step_id"].strip()
+                ):
+                    raise ValueError(
+                        "续跑请求必须包含步骤 ID step_id 和可选输入 input_override。"
+                    )
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            run_id = resume_match.group(1)
+            try:
+                run = self._run_workflow_service().resume_step(
+                    run_id,
+                    request["step_id"],
+                    input_override=request.get("input_override"),
+                )
+            except KeyError:
+                self._error("未找到此工作流运行。", 404)
+                return
+            except ValueError as error:
+                try:
+                    self._run_workflow_service().detail(run_id)
+                except KeyError:
+                    self._error("未找到此工作流运行。", 404)
+                    return
+                except ValueError:
+                    pass
+                self._error(str(error), 409)
+                return
+            self._json({"run": run})
             return
         trigger_match = re.fullmatch(r"/webhooks/workflows/([A-Za-z0-9_-]+)", path)
         if trigger_match:

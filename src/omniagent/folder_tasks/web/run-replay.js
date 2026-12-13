@@ -3,8 +3,10 @@ const runView = document.querySelector("#run-view");
 const runsList = document.querySelector("#runs-list");
 const runsEmpty = document.querySelector("#runs-empty");
 const runsMessage = document.querySelector("#runs-message");
+const runsStatusFilter = document.querySelector("#runs-status-filter");
 const runTitle = document.querySelector("#run-title");
 const runSubtitle = document.querySelector("#run-subtitle");
+const runLineage = document.querySelector("#run-lineage");
 const runStatus = document.querySelector("#run-status");
 const runProgressSummary = document.querySelector("#run-progress-summary");
 const runConditionPanel = document.querySelector("#run-condition-panel");
@@ -22,6 +24,12 @@ const humanInputForm = document.querySelector("#human-input-form");
 const humanInputText = document.querySelector("#human-input-text");
 const humanInputMessage = document.querySelector("#human-input-message");
 const humanInputSubmit = document.querySelector("#human-input-submit");
+const resumePanel = document.querySelector("#resume-panel");
+const resumeForm = document.querySelector("#resume-form");
+const resumeStep = document.querySelector("#resume-step");
+const resumeInputOverride = document.querySelector("#resume-input-override");
+const resumeMessage = document.querySelector("#resume-message");
+const resumeSubmit = document.querySelector("#resume-submit");
 const approvalPanel = document.querySelector("#approval-panel");
 const approvalStatus = document.querySelector("#approval-status");
 const approvalPrompt = document.querySelector("#approval-prompt");
@@ -61,6 +69,7 @@ let currentRunId = null;
 let progressTimer = null;
 let progressLoading = false;
 let humanInputSubmitting = false;
+let resumeSubmitting = false;
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -87,6 +96,47 @@ function message(node, text, kind = "info") {
 
 function statusName(status) {
   return statusNames[String(status || "").toLowerCase()] || status || "状态未知";
+}
+
+function relationshipRunId(value) {
+  if (typeof value === "string") return value;
+  if (value && typeof value === "object") return value.run_id || value.id || "";
+  return "";
+}
+
+function runRelationships(run) {
+  const linked = run.linked_runs && typeof run.linked_runs === "object" ? run.linked_runs : {};
+  const sourceRunId = relationshipRunId(run.source_run_id || linked.source_run_id);
+  const replayValues = Array.isArray(run.replay_run_ids)
+    ? run.replay_run_ids
+    : Array.isArray(linked.replay_run_ids) ? linked.replay_run_ids : [];
+  const replayRunIds = [...new Set(replayValues.map(relationshipRunId).filter(Boolean))]
+    .filter((runId) => runId !== run.run_id);
+  return { sourceRunId, replayRunIds };
+}
+
+function renderRunLineage(container, run) {
+  container.replaceChildren();
+  const { sourceRunId, replayRunIds } = runRelationships(run);
+  if (sourceRunId && sourceRunId !== run.run_id) {
+    const source = el("span");
+    source.append(document.createTextNode("来源运行："));
+    const link = el("a", "", sourceRunId);
+    link.href = `/run-replay/${encodeURIComponent(sourceRunId)}`;
+    source.append(link);
+    container.append(source);
+  }
+  if (replayRunIds.length) {
+    const replays = el("span");
+    replays.append(document.createTextNode("重放运行："));
+    replayRunIds.forEach((runId, index) => {
+      if (index) replays.append(document.createTextNode("、"));
+      const link = el("a", "", runId);
+      link.href = `/run-replay/${encodeURIComponent(runId)}`;
+      replays.append(link);
+    });
+    container.append(replays);
+  }
 }
 
 function workflowTasks(run) {
@@ -139,6 +189,9 @@ function renderRuns(items) {
     meta.append(el("span", "", `类型：${run.kind === "original" ? "原始运行" : "重放运行"}`));
     if (Array.isArray(run.executed_steps)) meta.append(el("span", "", `执行步骤：${run.executed_steps.length}`));
     card.append(meta);
+    const lineage = el("div", "rt-lineage");
+    renderRunLineage(lineage, run);
+    card.append(lineage);
     runsList.append(card);
   }
 }
@@ -146,12 +199,28 @@ function renderRuns(items) {
 async function loadRuns() {
   message(runsMessage, "正在加载运行记录…");
   try {
-    const data = await request("/api/run-workflows/runs");
+    const status = runsStatusFilter.value;
+    const query = status ? `?status=${encodeURIComponent(status)}` : "";
+    const data = await request(`/api/run-workflows/runs${query}`);
     renderRuns(Array.isArray(data.runs) ? data.runs : []);
+    runsEmpty.textContent = status ? "没有符合此状态的运行记录。" : "还没有运行记录。通过 `omniagent run-replay create` 创建的流程运行会显示在这里。";
     message(runsMessage, "");
   } catch (error) {
     message(runsMessage, error.message, "error");
   }
+}
+
+function initializeRunsStatusFilter() {
+  const requestedStatus = new URLSearchParams(window.location.search).get("status");
+  const hasOption = [...runsStatusFilter.options].some((option) => option.value === requestedStatus);
+  runsStatusFilter.value = hasOption ? requestedStatus : "";
+}
+
+function updateRunsStatusUrl() {
+  const url = new URL(window.location.href);
+  if (runsStatusFilter.value) url.searchParams.set("status", runsStatusFilter.value);
+  else url.searchParams.delete("status");
+  window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
 function taskStepId(task) {
@@ -301,6 +370,80 @@ function renderSteps(run) {
   }
 }
 
+function renderResume(run) {
+  const details = stepMap(run);
+  const tasks = new Map(workflowTasks(run).map((task) => [taskStepId(task), task]));
+  const failedIds = [...details.entries()]
+    .filter(([, step]) => String(step?.status || "").toLowerCase() === "failed")
+    .map(([stepId]) => stepId);
+  const failedSteps = failedIds.map((stepId) => ({ stepId, task: tasks.get(stepId) }));
+  const visible = String(run.status || "").toLowerCase() === "failed" && failedSteps.length > 0;
+  resumePanel.hidden = !visible;
+  if (!visible) {
+    resumeSubmitting = false;
+    return;
+  }
+
+  const selectedStep = resumeStep.value;
+  resumeStep.replaceChildren();
+  for (const { stepId, task } of failedSteps) {
+    const label = task?.name ? `${task.name}（${stepId}）` : stepId;
+    const option = el("option", "", label);
+    option.value = stepId;
+    resumeStep.append(option);
+  }
+  if (failedIds.includes(selectedStep)) resumeStep.value = selectedStep;
+  resumeStep.disabled = resumeSubmitting;
+  resumeInputOverride.disabled = resumeSubmitting;
+  resumeSubmit.disabled = resumeSubmitting;
+}
+
+async function submitResume(event) {
+  event.preventDefault();
+  if (!currentRunId || String(currentRun?.status || "").toLowerCase() !== "failed" || resumeSubmitting) return;
+
+  const body = { step_id: resumeStep.value };
+  const inputText = resumeInputOverride.value.trim();
+  if (!body.step_id) {
+    message(resumeMessage, "请选择要重新执行的失败步骤。", "error");
+    resumeStep.focus();
+    return;
+  }
+  if (inputText) {
+    try {
+      body.input_override = JSON.parse(inputText);
+    } catch {
+      message(resumeMessage, "输入覆盖不是合法 JSON，请检查后重试。", "error");
+      resumeInputOverride.focus();
+      return;
+    }
+  }
+
+  resumeSubmitting = true;
+  renderResume(currentRun);
+  message(resumeMessage, "正在重新执行所选步骤…");
+  try {
+    const data = await request(`/api/run-replay/${encodeURIComponent(currentRunId)}/resume`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    currentRun = data.run || data;
+    resumeSubmitting = false;
+    resumeInputOverride.value = "";
+    updateRunHeader(currentRun, currentRunId);
+    renderSteps(currentRun);
+    renderResume(currentRun);
+    renderApproval(currentRun);
+    renderHumanInput(currentRun);
+    message(resumeMessage, "续跑已提交，正在更新运行状态。");
+    void refreshProgress(currentRunId);
+  } catch (error) {
+    resumeSubmitting = false;
+    renderResume(currentRun);
+    message(resumeMessage, error.message, "error");
+  }
+}
+
 function renderApproval(run) {
   const approval = run.approval;
   approvalPanel.hidden = !approval;
@@ -445,6 +588,7 @@ function renderVariableChoices(run) {
 function updateRunHeader(run, runId) {
   runTitle.textContent = run.workflow?.name || `运行 ${runId.slice(0, 8)}`;
   runSubtitle.textContent = `运行编号：${run.run_id || runId}`;
+  renderRunLineage(runLineage, run);
   runStatus.textContent = statusName(run.status);
   runStatus.dataset.status = run.status || "";
   const encodedRunId = encodeURIComponent(run.run_id || runId);
@@ -463,6 +607,7 @@ async function loadFinalRun(runId) {
     currentRun = data.run || data;
     updateRunHeader(currentRun, runId);
     renderSteps(currentRun);
+    renderResume(currentRun);
     renderApproval(currentRun);
     renderHumanInput(currentRun);
     message(approvalMessage, "");
@@ -495,6 +640,7 @@ async function refreshProgress(runId) {
     const status = String(currentRun.status || "").toLowerCase();
     updateRunHeader(currentRun, runId);
     renderSteps(currentRun);
+    renderResume(currentRun);
     if (isTerminal(status)) {
       updateResultLink(runId);
       finished = await loadFinalRun(runId);
@@ -506,6 +652,7 @@ async function refreshProgress(runId) {
       currentRun = result.run || result;
       updateRunHeader(currentRun, runId);
       renderSteps(currentRun);
+      renderResume(currentRun);
     }
     renderApproval(currentRun);
     renderHumanInput(currentRun);
@@ -534,6 +681,10 @@ function loadRun(runId) {
   runView.hidden = false;
   savePanel.hidden = true;
   runResultLink.hidden = true;
+  resumeSubmitting = false;
+  resumeInputOverride.value = "";
+  message(resumeMessage, "");
+  resumePanel.hidden = true;
   message(runMessage, "正在读取运行进度…");
   return refreshProgress(runId);
 }
@@ -542,6 +693,12 @@ document.querySelector("#approval-record").addEventListener("click", () => submi
 document.querySelector("#approval-approve").addEventListener("click", () => submitApproval("approve"));
 document.querySelector("#approval-reject").addEventListener("click", () => submitApproval("reject"));
 humanInputForm.addEventListener("submit", submitHumanInput);
+resumeForm.addEventListener("submit", submitResume);
+initializeRunsStatusFilter();
+runsStatusFilter.addEventListener("change", () => {
+  updateRunsStatusUrl();
+  loadRuns();
+});
 document.querySelector("#run-refresh")?.addEventListener("click", () => {
   if (currentRunId) refreshProgress(currentRunId);
 });

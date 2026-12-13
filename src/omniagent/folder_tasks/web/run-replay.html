@@ -29,13 +29,31 @@
           <button id="runs-refresh" class="text-button" type="button">刷新</button>
         </div>
         <p id="runs-message" class="message" role="status" aria-live="polite" hidden></p>
+        <div class="rt-filter-bar">
+          <label class="field-label" for="runs-status-filter">按状态筛选
+            <select id="runs-status-filter" class="rt-input">
+              <option value="">所有状态</option>
+              <option value="succeeded">已完成</option>
+              <option value="failed">失败</option>
+              <option value="running">运行中</option>
+              <option value="timed_out">已超时</option>
+              <option value="pending">等待执行</option>
+              <option value="queued">等待执行</option>
+              <option value="skipped">已跳过</option>
+              <option value="cancelled">已取消</option>
+              <option value="awaiting_approval">等待人工确认</option>
+              <option value="awaiting_input">等待填写</option>
+              <option value="rejected">已拒绝</option>
+            </select>
+          </label>
+        </div>
         <div id="runs-list" class="rt-list" aria-live="polite"></div>
         <p id="runs-empty" class="rt-empty card" hidden>还没有运行记录。通过 `omniagent run-replay create` 创建的流程运行会显示在这里。</p>
       </section>
 
       <section id="run-view" hidden>
         <div class="page-heading">
-          <div><p class="eyebrow">运行详情</p><h1 id="run-title">正在加载…</h1><p id="run-subtitle" class="heading-copy"></p></div>
+          <div><p class="eyebrow">运行详情</p><h1 id="run-title">正在加载…</h1><p id="run-subtitle" class="heading-copy"></p><div id="run-lineage" class="rt-lineage"></div></div>
           <div class="rt-actions"><a id="run-result-link" class="text-button" href="#" hidden>查看完整运行结果</a><a id="run-report-markdown" class="text-button" href="#" download>下载 Markdown 报告</a><a id="run-report-html" class="text-button" href="#" download>下载 HTML 报告</a><button id="run-refresh" class="text-button" type="button">刷新详情</button><a class="text-button" href="/run-replay">返回运行记录</a></div>
         </div>
         <p id="run-message" class="message" role="status" aria-live="polite" hidden></p>
@@ -47,6 +65,16 @@
           </section>
           <p id="run-progress-summary" class="rt-progress-summary" role="status" aria-live="polite"></p>
           <div id="run-steps" class="rt-steps"></div>
+        </section>
+        <section id="resume-panel" class="card rt-panel rt-resume-panel" aria-labelledby="resume-title" hidden>
+          <div class="panel-heading"><div><p class="eyebrow">从失败步骤继续</p><h2 id="resume-title">续跑工作流</h2></div><span class="rt-status" data-status="failed">运行失败</span></div>
+          <p class="rt-copy">选择一个失败步骤重新执行。输入覆盖必须是合法 JSON；留空则沿用该步骤原有输入，填写 <code>null</code> 则会显式覆盖为空值。</p>
+          <form id="resume-form" class="rt-form" novalidate>
+            <label class="field-label" for="resume-step">失败步骤<select id="resume-step" class="rt-input" required></select></label>
+            <label class="field-label" for="resume-input-override">输入覆盖（JSON，可选）<textarea id="resume-input-override" class="rt-code-input" rows="6" spellcheck="false" placeholder='例如：{"input":"修正后的内容"}'></textarea></label>
+            <p id="resume-message" class="message" role="status" aria-live="polite" hidden></p>
+            <div class="rt-actions"><button id="resume-submit" class="primary-button" type="submit">重新执行此步骤</button></div>
+          </form>
         </section>
         <section id="human-input-panel" class="card rt-panel rt-human-input-panel" aria-labelledby="human-input-title" hidden>
           <div class="panel-heading"><div><p class="eyebrow">补充内容</p><h2 id="human-input-title">等待填写</h2></div><span id="human-input-status" class="rt-status">等待填写</span></div>

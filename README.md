@@ -52,6 +52,36 @@ PYTHONPATH=src python3 -m omniagent.cli folder-tasks web \
 
 默认仅监听本机回环地址，不会开放匿名公网执行入口。需要模型的任务应先配置相应服务商的凭据；下方人工输入示例只使用本地步骤，无需模型服务或密钥。
 
+## 查看与重放运行记录
+
+运行记录页面会展示通过 CLI 创建的工作流执行。请在仓库根目录使用与工作区相同的数据目录创建示例运行：
+
+```sh
+RUNS=.folder_tasks/run-replay
+ARTIFACTS=.folder_tasks/run-replay-artifacts
+SOURCE_JSON=$(omniagent run-replay create \
+  --workflow examples/run-replay/workflow.json \
+  --runs "$RUNS" --artifacts "$ARTIFACTS")
+SOURCE_RUN_ID=$(printf '%s' "$SOURCE_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
+printf '原运行：%s\n' "$SOURCE_RUN_ID"
+```
+
+在浏览器打开 <http://127.0.0.1:8765/run-replay>，从运行记录列表进入这次执行；详情页按步骤显示实际输入和输出，步骤失败时也可查看失败状态及原因。详情页地址格式为 `http://127.0.0.1:8765/run-replay/RUN_ID`。示例工作流包含 `research`、`draft` 和 `publish` 三个步骤。以下命令先预览从 `draft` 开始、使用修改后正文的重放计划，再执行重放：
+
+```sh
+omniagent run-replay plan "$SOURCE_RUN_ID" \
+  --step draft --input '"修订后的正文"' \
+  --runs "$RUNS" --artifacts "$ARTIFACTS"
+
+REPLAY_JSON=$(omniagent run-replay replay "$SOURCE_RUN_ID" \
+  --step draft --input '"修订后的正文"' \
+  --runs "$RUNS" --artifacts "$ARTIFACTS")
+REPLAY_RUN_ID=$(printf '%s' "$REPLAY_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
+printf '重放运行：%s\n' "$REPLAY_RUN_ID"
+```
+
+重放会创建一条关联原运行的新记录。打开 <http://127.0.0.1:8765/run-replay/RUN_ID>，将 `RUN_ID` 替换为新运行编号，即可查看修改后的输入及后续步骤输出。点击“刷新详情”，或返回运行记录列表后重新打开记录，可确认运行仍保存在 `.folder_tasks/run-replay` 中。网页工作区与 CLI 必须使用相同的 `--data-dir`、`--runs` 和 `--artifacts` 路径，才能查看同一批记录和产物。完整 CLI 示例见[运行重放示例](examples/run-replay/README.md)。
+
 ## 本地人工输入示例
 
 仓库包含一个三步工作流：先生成初稿，再暂停等待用户修改并提交，最后将提交内容写入 `最终稿.md`。无需模型服务即可在本地运行。启动工作区后，在浏览器打开 <http://127.0.0.1:8765/workflow-templates>，选择模板库中的“本地人工修改初稿”模板并创建工作流副本，然后运行并提交正文。若模板库中尚未显示该示例，也可导入下方 JSON 文件后再创建副本。
