@@ -1631,13 +1631,24 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
                 store = self._task_recipe_store()
                 recipe = store.get(workflow_id)
+                source_inputs = {}
                 if source_run_id is not None:
                     try:
-                        resolve_source_run(store, recipe.id, source_run_id)
+                        _, source_inputs = resolve_source_run(
+                            store, recipe.id, source_run_id
+                        )
                     except KeyError:
                         self._error("来源运行不属于此工作流或已不可用。", 404)
                         return
                 form = self._workflow_form_store().get(workflow_id)
+                if source_run_id is not None:
+                    configured_fields = {field.variable for field in form.fields}
+                    inherited_values = {
+                        name: value
+                        for name, value in source_inputs.items()
+                        if name in configured_fields
+                    }
+                    values = {**inherited_values, **values}
                 mapped = map_form_values(form, recipe.fields, values)
                 recipe.render(mapped)
                 result = submit_recipe(

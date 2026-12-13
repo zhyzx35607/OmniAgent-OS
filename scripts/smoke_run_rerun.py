@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -65,13 +66,29 @@ def start_server(data_dir: Path, environment: dict[str, str]) -> tuple[subproces
     return process, f"http://127.0.0.1:{match.group(1)}"
 
 
+def stop_server(process: subprocess.Popen) -> None:
+    if process.poll() is not None:
+        return
+    process.send_signal(signal.SIGINT)
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.terminate()
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
 def main() -> int:
     try:
         from playwright.sync_api import expect, sync_playwright
     except ImportError as error:
         raise SystemExit(
-            "真实浏览器冒烟需要 Playwright 与 Chromium：安装 `.[browser]`，"
-            "再运行 `python -m playwright install chromium`。"
+            "真实浏览器冒烟需要预先准备 Playwright 与 Chromium；"
+            "此脚本不会自动安装或下载浏览器。已有 Chromium 可通过 "
+            "PLAYWRIGHT_CHROMIUM_EXECUTABLE 指定路径。"
         ) from error
 
     temporary_root = Path(os.environ.get("TMPDIR", tempfile.gettempdir()))
@@ -162,7 +179,23 @@ def main() -> int:
                 try:
                     page = browser.new_page()
                     page_errors: list[str] = []
+                    console_errors: list[str] = []
+                    server_errors: list[str] = []
                     page.on("pageerror", lambda error: page_errors.append(str(error)))
+                    page.on(
+                        "console",
+                        lambda message: console_errors.append(message.text)
+                        if message.type == "error"
+                        else None,
+                    )
+                    page.on(
+                        "response",
+                        lambda response: server_errors.append(
+                            f"HTTP {response.status} {response.url}"
+                        )
+                        if response.status >= 500
+                        else None,
+                    )
                     page.set_default_timeout(10000)
                     page.goto(base + "/workflow-forms/file-summary")
                     for name, value in original_inputs.items():
@@ -177,7 +210,7 @@ def main() -> int:
 
                     # The saved run detail is the user's entry point for copying inputs.
                     page.goto(f"{base}/folder-tasks?run_id={original_id}")
-                    rerun_link = page.get_by_role("link", name="再次运行")
+                    rerun_link = page.get_by_role("link", name="使用原参数重跑")
                     expect(rerun_link).to_be_visible()
                     rerun_link.click()
                     page.wait_for_url(f"**/workflow-forms/file-summary?source_run_id={original_id}")
@@ -228,6 +261,8 @@ def main() -> int:
                     result_text = result_preview.inner_text()
                     assert revised_inputs["document"] in result_text, result_text
                     assert not page_errors, f"页面脚本报错：{page_errors}"
+                    assert not console_errors, f"浏览器控制台报错：{console_errors}"
+                    assert not server_errors, f"HTTP 5xx 响应：{server_errors}"
                     print("通过：复制历史参数、修改输入、再次运行并查看新结果。")
                     print(
                         json.dumps(
@@ -248,12 +283,7 @@ def main() -> int:
                 finally:
                     browser.close()
         finally:
-            server.terminate()
-            try:
-                server.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                server.kill()
-                server.wait()
+            stop_server(server)
     return 0
 
 
