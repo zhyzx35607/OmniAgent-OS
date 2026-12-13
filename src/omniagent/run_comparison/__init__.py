@@ -71,9 +71,39 @@ class RunComparisonStore:
                 "right": right_step,
             })
 
+        left_parameters = self._parameters(left_record)
+        right_parameters = self._parameters(right_record)
+        parameter_differences = self._parameter_differences(
+            left_order, right_order, left_parameters, right_parameters
+        )
+        failures = self._failures(left_record, left_steps) + self._failures(
+            right_record, right_steps
+        )
+        summary = {
+            "status": (
+                "changed"
+                if parameter_differences
+                or any(step["change"] != "unchanged" for step in steps)
+                else "unchanged"
+            ),
+            "step_count": len(steps),
+            "changed_steps": sum(step["change"] == "changed" for step in steps),
+            "added_steps": sum(step["change"] == "added" for step in steps),
+            "removed_steps": sum(step["change"] == "removed" for step in steps),
+            "parameter_differences": len(parameter_differences),
+            "failures": len(failures),
+        }
+
         return {
             "left": self._run_summary(left_record, left_steps),
             "right": self._run_summary(right_record, right_steps),
+            "summary": summary,
+            "parameters": {
+                "left": left_parameters,
+                "right": right_parameters,
+                "differences": parameter_differences,
+            },
+            "failures": failures,
             "steps": steps,
         }
 
@@ -85,12 +115,20 @@ class RunComparisonStore:
         artifact_store = FileArtifactStore(self.artifacts_dir)
         allowed_scopes = record.get("artifact_scopes", [])
         saved_steps = record.get("steps", {})
+        outcomes = record.get("outcomes", {})
+        outcome_rows = outcomes.get("outcomes", []) if isinstance(outcomes, dict) else []
+        errors = {
+            row["task_id"]: row.get("error")
+            for row in outcome_rows
+            if isinstance(row, dict) and isinstance(row.get("task_id"), str)
+        }
         steps = {}
         for step_id in graph.topological_order():
             saved = saved_steps.get(step_id, {})
             steps[step_id] = {
                 "step_id": step_id,
                 "status": saved.get("status", "missing"),
+                "error": errors.get(step_id),
                 "input": (
                     _read_json_artifact(artifact_store, saved["input_ref"], allowed_scopes)
                     if saved.get("input_ref") else None
@@ -101,8 +139,81 @@ class RunComparisonStore:
                 ),
                 "duration": self._duration_seconds(saved),
                 "detail_url": self._detail_url(run_id),
+                "step_url": self._step_url(run_id, step_id),
             }
         return record, list(graph.topological_order()), steps
+
+    @staticmethod
+    def _parameters(record: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        workflow = record.get("workflow", {})
+        tasks = workflow.get("tasks", []) if isinstance(workflow, dict) else []
+        parameters = {}
+        if isinstance(tasks, list):
+            for task in tasks:
+                if not isinstance(task, dict) or not isinstance(task.get("id"), str):
+                    continue
+                payload = task.get("payload", {})
+                parameters[task["id"]] = dict(payload) if isinstance(payload, dict) else {}
+        overrides = record.get("input_overrides", {})
+        if isinstance(overrides, dict):
+            for step_id, value in overrides.items():
+                if isinstance(step_id, str) and step_id in parameters:
+                    parameters[step_id]["input"] = value
+        return parameters
+
+    @staticmethod
+    def _parameter_differences(
+        left_order: list[str],
+        right_order: list[str],
+        left: dict[str, dict[str, Any]],
+        right: dict[str, dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        differences = []
+        step_ids = left_order + [step_id for step_id in right_order if step_id not in left]
+        for step_id in step_ids:
+            left_payload = left.get(step_id)
+            right_payload = right.get(step_id)
+            fields = list(left_payload or {}) + [
+                field for field in (right_payload or {}) if field not in (left_payload or {})
+            ]
+            for field in fields:
+                has_left = left_payload is not None and field in left_payload
+                has_right = right_payload is not None and field in right_payload
+                left_value = left_payload.get(field) if has_left else None
+                right_value = right_payload.get(field) if has_right else None
+                if has_left and has_right and left_value == right_value:
+                    continue
+                change = (
+                    "added" if not has_left else "removed" if not has_right else "changed"
+                )
+                differences.append({
+                    "step_id": step_id,
+                    "field": field,
+                    "name": f"{step_id} · {field}",
+                    "change": change,
+                    "left": left_value,
+                    "right": right_value,
+                })
+        return differences
+
+    @staticmethod
+    def _failures(
+        record: dict[str, Any], steps: dict[str, dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        failures = []
+        for step_id, step in steps.items():
+            if step["status"] not in {"failed", "timed_out"}:
+                continue
+            run_id = record["run_id"]
+            failures.append({
+                "run_id": run_id,
+                "step_id": step_id,
+                "status": step["status"],
+                "error": step["error"],
+                "detail_url": step["detail_url"],
+                "step_url": step["step_url"],
+            })
+        return failures
 
     @staticmethod
     def _duration_seconds(step: dict[str, Any]) -> float | int | None:
@@ -130,6 +241,10 @@ class RunComparisonStore:
     @staticmethod
     def _detail_url(run_id: str) -> str:
         return f"/run-replay/{quote(run_id, safe='')}"
+
+    @staticmethod
+    def _step_url(run_id: str, step_id: str) -> str:
+        return f"{RunComparisonStore._detail_url(run_id)}#run-step-{quote(step_id, safe='')}"
 
 
 __all__ = ["RunComparisonStore"]

@@ -11,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from pathlib import Path, PurePosixPath
 from threading import RLock
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from ..artifact_store import ArtifactStoreError
 from ..batch_jobs import BatchJobService
@@ -657,7 +657,8 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self) -> None:
-        path = urlsplit(self.path).path
+        parsed_url = urlsplit(self.path)
+        path = parsed_url.path
         if path == "/api/workflow-templates":
             try:
                 templates = [
@@ -745,6 +746,34 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 self._error(str(error), 409)
                 return
             self._send_run_report(run, "markdown" if extension == "md" else "html")
+            return
+        if path == "/api/run-replay/compare":
+            query = parse_qs(parsed_url.query, keep_blank_values=True)
+            left_values = query.get("left", [])
+            right_values = query.get("right", [])
+            if len(left_values) != 1 or len(right_values) != 1:
+                self._error("请提供唯一的 left 和 right 运行 ID。", 400)
+                return
+            left_run_id, right_run_id = left_values[0], right_values[0]
+            if not re.fullmatch(r"[a-f0-9]{32}", left_run_id) or not re.fullmatch(
+                r"[a-f0-9]{32}", right_run_id
+            ):
+                self._error("运行 ID 格式无效。", 400)
+                return
+            try:
+                comparison = self._run_workflow_store().compare(
+                    left_run_id, right_run_id
+                )
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此工作流运行。", 404)
+                return
+            except ValueError as error:
+                if "was not found" in str(error):
+                    self._error("未找到此工作流运行。", 404)
+                else:
+                    self._error(str(error), 409)
+                return
+            self._json({"comparison": comparison})
             return
         replay_match = re.fullmatch(r"/api/run-replay/([a-f0-9]{32})", path)
         if replay_match:
@@ -874,8 +903,6 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             r"/api/table-runs/batches/([a-f0-9]{32})/export\.csv", path
         )
         if table_export_match:
-            from urllib.parse import parse_qs
-
             query = parse_qs(urlsplit(self.path).query, keep_blank_values=True)
             fields = query.get("fields")
             if fields is not None:
