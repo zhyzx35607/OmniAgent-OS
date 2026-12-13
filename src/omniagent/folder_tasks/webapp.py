@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from pathlib import Path, PurePosixPath
 from threading import RLock
+from typing import Any
 from urllib.parse import parse_qs, quote, urlsplit
 
 from ..artifact_store import ArtifactStoreError
@@ -23,6 +24,7 @@ from ..policy import Policy
 from ..result_compare.core import ComparisonStore
 from ..result_compare.report import render_html
 from ..run_comparison import RunComparisonStore
+from ..run_comparison.report import render_run_comparison_report
 from ..run_output_gallery import ArtifactViewer
 from ..run_reports import render_run_report
 from ..run_rerun import relate_run_history, resolve_source_run
@@ -88,6 +90,46 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def _send_run_comparison_report(self, comparison: dict[str, Any]) -> None:
+        content = render_run_comparison_report(comparison)
+        body = content.encode("utf-8")
+        left_id = comparison["left"]["run_id"]
+        right_id = comparison["right"]["run_id"]
+        filename = f"workflow-run-comparison-{left_id}-{right_id}.md"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/markdown; charset=utf-8")
+        self.send_header(
+            "Content-Disposition",
+            f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
+        )
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _comparison_from_query(self, query_string: str) -> dict[str, Any] | None:
+        query = parse_qs(query_string, keep_blank_values=True)
+        left_values = query.get("left", [])
+        right_values = query.get("right", [])
+        if len(left_values) != 1 or len(right_values) != 1:
+            self._error("请提供唯一的 left 和 right 运行 ID。", 400)
+            return None
+        left_run_id, right_run_id = left_values[0], right_values[0]
+        if not re.fullmatch(r"[a-f0-9]{32}", left_run_id) or not re.fullmatch(
+            r"[a-f0-9]{32}", right_run_id
+        ):
+            self._error("运行 ID 格式无效。", 400)
+            return None
+        try:
+            return self._run_workflow_store().compare(left_run_id, right_run_id)
+        except (FileNotFoundError, KeyError):
+            self._error("未找到此工作流运行。", 404)
+        except ValueError as error:
+            if "was not found" in str(error):
+                self._error("未找到此工作流运行。", 404)
+            else:
+                self._error(str(error), 409)
+        return None
 
     def _body(self) -> object:
         try:
@@ -747,31 +789,15 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 return
             self._send_run_report(run, "markdown" if extension == "md" else "html")
             return
+        if path == "/api/run-replay/compare/report.md":
+            comparison = self._comparison_from_query(parsed_url.query)
+            if comparison is None:
+                return
+            self._send_run_comparison_report(comparison)
+            return
         if path == "/api/run-replay/compare":
-            query = parse_qs(parsed_url.query, keep_blank_values=True)
-            left_values = query.get("left", [])
-            right_values = query.get("right", [])
-            if len(left_values) != 1 or len(right_values) != 1:
-                self._error("请提供唯一的 left 和 right 运行 ID。", 400)
-                return
-            left_run_id, right_run_id = left_values[0], right_values[0]
-            if not re.fullmatch(r"[a-f0-9]{32}", left_run_id) or not re.fullmatch(
-                r"[a-f0-9]{32}", right_run_id
-            ):
-                self._error("运行 ID 格式无效。", 400)
-                return
-            try:
-                comparison = self._run_workflow_store().compare(
-                    left_run_id, right_run_id
-                )
-            except (FileNotFoundError, KeyError):
-                self._error("未找到此工作流运行。", 404)
-                return
-            except ValueError as error:
-                if "was not found" in str(error):
-                    self._error("未找到此工作流运行。", 404)
-                else:
-                    self._error(str(error), 409)
+            comparison = self._comparison_from_query(parsed_url.query)
+            if comparison is None:
                 return
             self._json({"comparison": comparison})
             return

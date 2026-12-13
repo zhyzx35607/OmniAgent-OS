@@ -52,6 +52,14 @@
           <p id="compare-message" class="message" role="status" aria-live="polite" hidden></p>
           <div id="compare-results" class="rt-compare-results" hidden>
             <p id="compare-summary" class="rt-compare-summary"></p>
+            <div id="compare-report-links" class="rt-actions" hidden>
+              <button id="compare-report-preview-button" class="text-button" type="button" aria-expanded="false" aria-controls="compare-report-preview">预览比较 Markdown</button>
+              <a id="compare-report-markdown" class="text-button" href="#" download>下载比较 Markdown 报告</a>
+            </div>
+            <section id="compare-report-preview" class="rt-compare-report-preview" aria-label="比较 Markdown 报告预览" hidden>
+              <p id="compare-report-preview-message" class="message" role="status" aria-live="polite" hidden></p>
+              <pre id="compare-report-preview-content" tabindex="0"></pre>
+            </section>
             <section id="compare-failures-panel" class="rt-compare-failures" aria-labelledby="compare-failures-title" hidden>
               <h3 id="compare-failures-title">失败步骤定位</h3>
               <div id="compare-failures" class="rt-compare-failure-list"></div>
