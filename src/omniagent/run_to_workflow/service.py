@@ -108,6 +108,7 @@ class RunWorkflowService:
                         "workflow": workflow,
                         "kind": record.get("kind", "original"),
                         "status": record.get("status", "unknown"),
+                        "comparable": (self.runs / f"{run_id}.json").is_file(),
                         "executed_steps": record.get("executed_steps", [
                             step.get("step_id")
                             for step in record.get("steps", [])

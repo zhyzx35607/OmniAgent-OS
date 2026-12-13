@@ -39,6 +39,33 @@
           <div class="rt-actions"><a id="run-result-link" class="text-button" href="#" hidden>查看完整运行结果</a><a id="run-report-markdown" class="text-button" href="#" download>下载 Markdown 报告</a><a id="run-report-html" class="text-button" href="#" download>下载 HTML 报告</a><button id="run-refresh" class="text-button" type="button">刷新详情</button><a class="text-button" href="/run-replay">返回运行记录</a></div>
         </div>
         <p id="run-message" class="message" role="status" aria-live="polite" hidden></p>
+        <section id="run-compare-panel" class="card rt-panel rt-comparison" aria-labelledby="run-compare-title" hidden>
+          <div class="panel-heading"><div><p class="eyebrow">运行对比</p><h2 id="run-compare-title">比较其他运行</h2></div></div>
+          <div class="rt-compare-controls">
+            <label class="field-label" for="compare-run-select">选择要比较的运行
+              <select id="compare-run-select" class="rt-input">
+                <option value="">正在加载运行记录…</option>
+              </select>
+            </label>
+            <button id="compare-run-button" class="text-button" type="button" disabled>比较运行</button>
+          </div>
+          <p id="compare-message" class="message" role="status" aria-live="polite" hidden></p>
+          <div id="compare-results" class="rt-compare-results" hidden>
+            <p id="compare-summary" class="rt-compare-summary"></p>
+            <section id="compare-failures-panel" class="rt-compare-failures" aria-labelledby="compare-failures-title" hidden>
+              <h3 id="compare-failures-title">失败步骤定位</h3>
+              <div id="compare-failures" class="rt-compare-failure-list"></div>
+            </section>
+            <section class="rt-compare-section" aria-labelledby="compare-parameters-title">
+              <h3 id="compare-parameters-title">参数差异</h3>
+              <div id="compare-parameters" class="rt-compare-parameter-list"></div>
+            </section>
+            <section class="rt-compare-section" aria-labelledby="compare-steps-title">
+              <h3 id="compare-steps-title">步骤状态、输入与输出</h3>
+              <div id="compare-steps" class="rt-compare-step-list"></div>
+            </section>
+          </div>
+        </section>
         <section class="card rt-panel" aria-labelledby="steps-title">
           <div class="panel-heading"><div><p class="eyebrow">实际执行</p><h2 id="steps-title">步骤与输出</h2></div><span id="run-status" class="rt-status"></span></div>
           <section id="run-condition-panel" class="rt-condition-results" aria-labelledby="run-condition-title" hidden>

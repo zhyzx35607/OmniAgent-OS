@@ -15,6 +15,16 @@ const runReportMarkdownLink = document.querySelector("#run-report-markdown");
 const runReportHtmlLink = document.querySelector("#run-report-html");
 const runSteps = document.querySelector("#run-steps");
 const runMessage = document.querySelector("#run-message");
+const runComparePanel = document.querySelector("#run-compare-panel");
+const compareRunSelect = document.querySelector("#compare-run-select");
+const compareRunButton = document.querySelector("#compare-run-button");
+const compareMessage = document.querySelector("#compare-message");
+const compareResults = document.querySelector("#compare-results");
+const compareSummary = document.querySelector("#compare-summary");
+const compareFailuresPanel = document.querySelector("#compare-failures-panel");
+const compareFailures = document.querySelector("#compare-failures");
+const compareParameters = document.querySelector("#compare-parameters");
+const compareSteps = document.querySelector("#compare-steps");
 const humanInputPanel = document.querySelector("#human-input-panel");
 const humanInputStatus = document.querySelector("#human-input-status");
 const humanInputPrompt = document.querySelector("#human-input-prompt");
@@ -61,6 +71,7 @@ let currentRunId = null;
 let progressTimer = null;
 let progressLoading = false;
 let humanInputSubmitting = false;
+let lastScrolledStepHash = "";
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -117,6 +128,246 @@ function formatOutput(value) {
 
 function isTerminal(status) {
   return ["succeeded", "failed", "timed_out", "rejected", "cancelled"].includes(status);
+}
+
+function runDetailUrl(runId) {
+  return `/run-replay/${encodeURIComponent(runId)}`;
+}
+
+function runStepUrl(detailUrl, stepUrl, runId, stepId) {
+  if (stepUrl) return stepUrl;
+  const baseUrl = (detailUrl || runDetailUrl(runId)).split("#", 1)[0];
+  return `${baseUrl}#run-step-${encodeURIComponent(stepId)}`;
+}
+
+function scrollToRunStepFromHash() {
+  const hash = window.location.hash.slice(1);
+  if (!hash.startsWith("run-step-") || hash === lastScrolledStepHash) return;
+  const candidateIds = [hash];
+  try {
+    const stepId = hash.slice("run-step-".length);
+    candidateIds.push(`run-step-${encodeURIComponent(decodeURIComponent(stepId))}`);
+  } catch {}
+  const target = candidateIds.map((id) => document.getElementById(id)).find(Boolean);
+  if (!target) return;
+  target.scrollIntoView?.({ block: "start" });
+  lastScrolledStepHash = hash;
+}
+
+function runLabel(runId) {
+  return runId === currentRunId
+    ? currentRun?.workflow?.name || runId
+    : compareRunSelect.selectedOptions[0]?.textContent || runId;
+}
+
+function valueAtPath(value, path) {
+  return String(path || "").split(".").reduce((current, key) => current?.[key], value);
+}
+
+function differenceValue(difference, side, snapshot) {
+  if (Object.prototype.hasOwnProperty.call(difference, side)) return difference[side];
+  return valueAtPath(snapshot, difference.name || difference.field || difference.path);
+}
+
+function renderCompareRuns(items) {
+  compareRunSelect.replaceChildren();
+  const placeholder = el("option", "", "选择一个运行记录");
+  placeholder.value = "";
+  compareRunSelect.append(placeholder);
+  for (const run of items) {
+    if (!run.run_id || run.run_id === currentRunId || run.comparable === false) continue;
+    const workflowName = typeof run.workflow === "string" ? run.workflow : run.workflow?.name;
+    const option = el("option", "", `${workflowName || run.run_id} · ${statusName(run.status)} · ${run.run_id}`);
+    option.value = run.run_id;
+    compareRunSelect.append(option);
+  }
+  const hasOtherRuns = compareRunSelect.options.length > 1;
+  compareRunSelect.disabled = !hasOtherRuns;
+  compareRunButton.disabled = true;
+  if (!hasOtherRuns) placeholder.textContent = "没有其他运行记录可比较";
+}
+
+async function loadCompareRuns() {
+  compareRunSelect.disabled = true;
+  compareRunButton.disabled = true;
+  compareRunSelect.replaceChildren(el("option", "", "正在加载运行记录…"));
+  try {
+    const data = await request("/api/run-workflows/runs");
+    if (currentRunId) renderCompareRuns(Array.isArray(data.runs) ? data.runs : []);
+  } catch (error) {
+    const option = el("option", "", "运行记录加载失败");
+    option.value = "";
+    compareRunSelect.replaceChildren(option);
+    compareRunSelect.disabled = true;
+    compareRunButton.disabled = true;
+    message(compareMessage, error.message, "error");
+  }
+}
+
+function appendCompareSide(parent, label, run, runId, stepId) {
+  const side = el("div", "rt-compare-side");
+  const heading = el("div", "rt-compare-side-heading");
+  heading.append(el("strong", "", label));
+  const status = run?.status;
+  if (status) {
+    const state = el("span", "rt-step-state", statusName(status));
+    state.dataset.status = String(status).toLowerCase();
+    heading.append(state);
+  }
+  side.append(heading);
+  if (!run) {
+    side.append(el("p", "rt-compare-missing", "此运行中没有对应步骤。"));
+    return side;
+  }
+  const link = el("a", "rt-compare-step-link", "打开此运行中的步骤");
+  link.href = runStepUrl(run.detail_url, run.step_url, runId, stepId);
+  side.append(link);
+  for (const [key, title, value] of [
+    ["status", "步骤状态", statusName(run.status)],
+    ["error", "错误信息", run.error],
+    ["input", "输入", run.input],
+    ["output", "输出", run.output],
+    ["duration", "耗时", run.duration],
+  ]) {
+    if (key === "error" && !value) continue;
+    const field = el("div", `rt-compare-value rt-compare-${key}`);
+    field.append(el("strong", "", title));
+    const content = key === "status" ? String(value) : key === "duration"
+      ? (value === undefined ? "未提供" : String(value))
+      : formatJson(value);
+    field.append(el("pre", "", content));
+    side.append(field);
+  }
+  return side;
+}
+
+function renderCompareParameters(comparison) {
+  compareParameters.replaceChildren();
+  const parameters = comparison.parameters || {};
+  const differences = Array.isArray(parameters.differences)
+    ? parameters.differences
+    : (Array.isArray(comparison.steps) ? comparison.steps : [])
+      .filter((step) => (step.differences || []).some((difference) =>
+        difference === "input" || difference?.name === "input" || difference?.field === "input" || difference?.path === "input"))
+      .map((step) => ({
+        name: `${step.step_id || "未知步骤"} · 步骤输入`,
+        change: step.change,
+        left: step.left?.input,
+        right: step.right?.input,
+      }));
+  if (!differences.length) {
+    compareParameters.append(el("p", "rt-copy", "两个运行的参数没有差异。"));
+    return;
+  }
+  for (const difference of differences) {
+    const row = el("article", "rt-compare-parameter");
+    const heading = el("div", "rt-compare-diff-heading");
+    heading.append(el("strong", "", difference.name || difference.field || difference.path || "参数"));
+    if (difference.change) heading.append(el("span", "rt-compare-change", String(difference.change)));
+    row.append(heading);
+    const sides = el("div", "rt-compare-columns");
+    for (const [key, label] of [["left", "当前运行"], ["right", "所选运行"]]) {
+      const side = el("div", "rt-compare-side");
+      side.append(el("strong", "", label));
+      side.append(el("pre", "", formatJson(differenceValue(difference, key, parameters[key]))));
+      sides.append(side);
+    }
+    row.append(sides);
+    compareParameters.append(row);
+  }
+}
+
+function renderCompareFailures(failures) {
+  compareFailures.replaceChildren();
+  compareFailuresPanel.hidden = !failures.length;
+  for (const failure of failures) {
+    const row = el("article", "rt-compare-failure");
+    row.dataset.status = String(failure.status || "failed").toLowerCase();
+    const runId = failure.run_id || "";
+    const stepId = failure.step_id || "";
+    const link = el("a", "rt-compare-failure-link", `${runLabel(runId)} · 步骤 ${stepId || "未知"}`);
+    link.href = runStepUrl(failure.detail_url, failure.step_url, runId, stepId);
+    row.append(link, el("span", "rt-step-state", statusName(failure.status || "failed")));
+    if (failure.error) row.append(el("span", "rt-compare-failure-error", String(failure.error)));
+    compareFailures.append(row);
+  }
+}
+
+function renderCompareSteps(comparison) {
+  compareSteps.replaceChildren();
+  const steps = Array.isArray(comparison.steps) ? comparison.steps : [];
+  if (!steps.length) {
+    compareSteps.append(el("p", "rt-copy", "没有可比较的步骤。"));
+    return;
+  }
+  const leftRunId = comparison.left?.run_id || currentRunId;
+  const rightRunId = comparison.right?.run_id || compareRunSelect.value;
+  for (const step of steps) {
+    const card = el("article", "rt-compare-step");
+    const hasFailure = [step.left?.status, step.right?.status].some((status) => ["failed", "timed_out"].includes(String(status || "").toLowerCase()));
+    if (hasFailure) card.dataset.status = "failed";
+    const heading = el("div", "rt-compare-diff-heading");
+    heading.append(el("h4", "", step.step_id || "未知步骤"));
+    if (step.change) heading.append(el("span", "rt-compare-change", String(step.change)));
+    card.append(heading);
+    const differences = Array.isArray(step.differences) ? step.differences : [];
+    if (differences.length) {
+      const labels = differences.map((difference) => typeof difference === "string"
+        ? difference
+        : difference.name || difference.field || difference.path || "差异");
+      card.append(el("p", "rt-compare-difference-labels", `差异字段：${labels.join("、")}`));
+    }
+    const columns = el("div", "rt-compare-columns");
+    columns.append(appendCompareSide(card, `当前运行 · ${runLabel(leftRunId)}`, step.left, leftRunId, step.step_id));
+    columns.append(appendCompareSide(card, `所选运行 · ${runLabel(rightRunId)}`, step.right, rightRunId, step.step_id));
+    card.append(columns);
+    compareSteps.append(card);
+  }
+}
+
+function renderComparison(comparison) {
+  compareResults.hidden = false;
+  const left = comparison.left || {};
+  const right = comparison.right || {};
+  compareSummary.textContent = `${runLabel(left.run_id || currentRunId)}（${statusName(left.status)}） ↔ ${runLabel(right.run_id || compareRunSelect.value)}（${statusName(right.status)}）`;
+  const failures = Array.isArray(comparison.failures)
+    ? comparison.failures
+    : (Array.isArray(comparison.steps) ? comparison.steps : []).flatMap((step) =>
+      [
+        ["left", comparison.left],
+        ["right", comparison.right],
+      ].flatMap(([side, run]) => {
+        const detail = step[side];
+        const status = String(detail?.status || "").toLowerCase();
+        if (!detail || !["failed", "timed_out"].includes(status)) return [];
+        return [{
+          ...detail,
+          run_id: run?.run_id,
+          detail_url: detail.detail_url || run?.detail_url,
+          step_id: step.step_id,
+        }];
+      }));
+  renderCompareFailures(failures);
+  renderCompareParameters(comparison);
+  renderCompareSteps(comparison);
+}
+
+async function compareSelectedRun() {
+  if (!currentRunId || !compareRunSelect.value) return;
+  const params = new URLSearchParams({ left: currentRunId, right: compareRunSelect.value });
+  compareRunButton.disabled = true;
+  compareResults.hidden = true;
+  message(compareMessage, "正在比较运行…");
+  try {
+    const data = await request(`/api/run-replay/compare?${params}`);
+    const comparison = data.comparison || data;
+    renderComparison(comparison);
+    message(compareMessage, "");
+  } catch (error) {
+    message(compareMessage, error.message, "error");
+  } finally {
+    compareRunButton.disabled = !compareRunSelect.value;
+  }
 }
 
 function renderRuns(items) {
@@ -256,6 +507,7 @@ function renderSteps(run) {
     const step = details.get(id) || {};
     const status = String(step.status || "pending").toLowerCase();
     const card = el("article", "rt-step");
+    card.id = `run-step-${encodeURIComponent(id)}`;
     card.dataset.status = status;
     const heading = el("div", "rt-step-heading");
     heading.append(el("strong", "", id));
@@ -299,6 +551,7 @@ function renderSteps(run) {
     runProgressSummary.textContent = "该运行没有可显示的工作流步骤。";
     runSteps.append(el("p", "rt-copy", "该运行没有可显示的工作流步骤。"));
   }
+  scrollToRunStepFromHash();
 }
 
 function renderApproval(run) {
@@ -528,12 +781,17 @@ function loadRun(runId) {
   if (progressTimer) clearTimeout(progressTimer);
   progressTimer = null;
   currentRunId = runId;
+  lastScrolledStepHash = "";
   currentRun = null;
   progressLoading = false;
   runsView.hidden = true;
   runView.hidden = false;
   savePanel.hidden = true;
   runResultLink.hidden = true;
+  runComparePanel.hidden = false;
+  compareResults.hidden = true;
+  message(compareMessage, "");
+  loadCompareRuns();
   message(runMessage, "正在读取运行进度…");
   return refreshProgress(runId);
 }
@@ -545,6 +803,10 @@ humanInputForm.addEventListener("submit", submitHumanInput);
 document.querySelector("#run-refresh")?.addEventListener("click", () => {
   if (currentRunId) refreshProgress(currentRunId);
 });
+compareRunSelect.addEventListener("change", () => {
+  compareRunButton.disabled = compareRunSelect.disabled || !compareRunSelect.value;
+});
+compareRunButton.addEventListener("click", compareSelectedRun);
 
 saveForm.addEventListener("submit", async (event) => {
   event.preventDefault();
