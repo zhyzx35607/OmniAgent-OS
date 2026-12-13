@@ -55,6 +55,9 @@ def test_workflow_form_rerun_copies_source_and_saves_modified_inputs(tmp_path, m
             {"values": {"topic": "季度报告", "tone": "正式"}, "approved": True},
         )
         assert original["status"] == "completed"
+        _, source_detail = _request(base_url, f"/api/runs/{original['run_id']}")
+        assert source_detail["workflow_id"] == recipe.id
+        assert source_detail["inputs"] == {"topic": "季度报告", "tone": "正式"}
 
         try:
             _request(
@@ -71,7 +74,7 @@ def test_workflow_form_rerun_copies_source_and_saves_modified_inputs(tmp_path, m
             base_url,
             path,
             {
-                "values": {"topic": "季度报告", "tone": "轻松"},
+                "values": {"tone": "轻松"},
                 "source_run_id": original["run_id"],
                 "approved": True,
             },

@@ -58,6 +58,30 @@ PYTHONPATH=src python3 -m omniagent.cli folder-tasks web \
 
 若要将 CSV 的多行内容批量提交给工作流，请参阅[CSV 批量运行示例](examples/batch_workflow_runs/README.zh-CN.md)。
 
+## 从失败运行再次执行
+
+在工作区的“运行记录”中打开失败的工作流详情，先检查失败步骤及错误信息，再点击“使用原参数重跑”。表单会填入该次运行实际使用的输入；按需修正字段并提交，即可启动新的运行。重跑会创建独立记录，不会覆盖原运行或其输入；运行历史会关联新旧记录，并显示参数差异，方便分别检查两次结果。
+
+可用仓库中的“本地文件摘要”工作流尝试这一流程。以下命令导入示例并启动无需模型密钥的本地工作区：
+
+```sh
+PYTHONPATH=src python3 -m omniagent.cli recipe import examples/workflow_forms/file-summary.json \
+  --store .folder_tasks/task-recipes
+PYTHONPATH=src OMNIAGENT_PROVIDER=local-text python3 -m omniagent.cli folder-tasks web \
+  --host 127.0.0.1 --port 8765 --data-dir .folder_tasks
+```
+
+打开 <http://127.0.0.1:8765/>，在“工作流”中选择“本地文件摘要”并点击“配置填写表单”，为 `document`、`style`、`count`、`title` 设置表单字段并保存。然后打开 <http://127.0.0.1:8765/workflow-forms/file-summary>，输入一段文件内容并提交；运行完成后从详情点击“使用原参数重跑”，修改任意字段再提交。详情和运行记录会分别保留原运行与新运行，并可查看两次结果及参数差异。
+
+也可运行真实浏览器冒烟脚本，检查从运行详情复制原输入、修改字段并启动新运行；脚本会使用临时工作区，并验证浏览器控制台无错误、页面无脚本异常且没有 HTTP 5xx。先安装 Playwright Python 包，脚本会复用现有 Chromium，不会下载浏览器：
+
+```sh
+python3 -m pip install -e '.[dev,browser]'
+python3 scripts/smoke_run_rerun.py
+```
+
+Playwright 默认从浏览器缓存中查找 Chromium；若无法发现已安装的浏览器，可将 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 设置为现有 Chromium 可执行文件路径后重试。
+
 ## 本地人工输入示例
 
 仓库包含一个三步工作流：先生成初稿，再暂停等待用户修改并提交，最后将提交内容写入 `最终稿.md`。无需模型服务即可在本地运行。启动工作区后，在浏览器打开 <http://127.0.0.1:8765/workflow-templates>，选择模板库中的“本地人工修改初稿”模板并创建工作流副本，然后运行并提交正文。若模板库中尚未显示该示例，也可导入下方 JSON 文件后再创建副本。

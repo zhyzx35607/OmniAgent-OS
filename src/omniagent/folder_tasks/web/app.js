@@ -45,7 +45,8 @@ runReportHtmlLink.download = "";
 document.querySelector(".run-overview-actions").append(runReportHtmlLink);
 const runAgainLink = document.createElement("a");
 runAgainLink.className = "text-button primary";
-runAgainLink.textContent = "再次运行";
+runAgainLink.textContent = "使用原参数重跑";
+runAgainLink.title = "打开可编辑的原参数表单，确认后创建新运行";
 runAgainLink.hidden = true;
 document.querySelector(".run-overview-actions").append(runAgainLink);
 const runReplayInfo = document.createElement("div");
@@ -528,7 +529,7 @@ function renderRunReplayInfo() {
     const replays = document.createElement("div");
     replays.className = "run-replay-relation";
     const label = document.createElement("span");
-    label.textContent = "由此运行发起的重运行：";
+    label.textContent = "基于此运行创建的新运行：";
     replays.append(label);
     const links = document.createElement("span");
     links.className = "run-replay-links";
