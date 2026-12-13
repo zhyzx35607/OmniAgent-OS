@@ -84,7 +84,44 @@ Playwright 默认从浏览器缓存中查找 Chromium；若无法发现已安装
 
 ## 并排比较工作流运行
 
-操作路径：打开“运行记录”，在目标运行记录上点击“查看运行详情”；在详情页的“比较其他运行”区域选择另一条运行记录，再点击“比较运行”。比较视图可并排检查两次运行的输入参数差异，以及各步骤的状态和输出。若运行失败，比较视图会指出失败步骤并展示错误信息，方便定位问题及判断参数变化对执行结果的影响。
+下面的命令使用仓库提供的确定性本地工作流，先执行成功运行，再生成一个修改过参数且因能力不可用而失败的变体，然后启动网页工作区；无需模型服务或密钥。在仓库根目录复制运行：
+
+```sh
+set -eu
+python3 -m pip install -e .
+
+DEMO_DIR=$(mktemp -d)
+RUNS="$DEMO_DIR/run-replay"
+ARTIFACTS="$DEMO_DIR/run-replay-artifacts"
+FAILED_WORKFLOW="$DEMO_DIR/workflow-failed.json"
+
+RUN1_JSON=$(omniagent run-replay create \
+  --workflow examples/run-replay/workflow.json \
+  --runs "$RUNS" --artifacts "$ARTIFACTS")
+RUN1_ID=$(printf '%s' "$RUN1_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
+
+python3 - "$FAILED_WORKFLOW" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+workflow = json.loads(Path("examples/run-replay/workflow.json").read_text(encoding="utf-8"))
+draft = next(task for task in workflow["tasks"] if task["id"] == "draft")
+draft["payload"]["prefix"] = "Revised launch: "
+draft["required_capabilities"] = ["unavailable-publisher"]
+Path(sys.argv[1]).write_text(json.dumps(workflow, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+PY
+
+RUN2_JSON=$(omniagent run-replay create \
+  --workflow "$FAILED_WORKFLOW" \
+  --runs "$RUNS" --artifacts "$ARTIFACTS")
+RUN2_ID=$(printf '%s' "$RUN2_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
+printf '成功运行：%s\n失败运行：%s\n' "$RUN1_ID" "$RUN2_ID"
+
+omniagent folder-tasks web --host 127.0.0.1 --port 8765 --data-dir "$DEMO_DIR"
+```
+
+服务启动后打开 <http://127.0.0.1:8765/run-replay>，进入成功运行详情，在“比较其他运行”中选择失败运行并点击“比较运行”。比较结果会显示 `draft.prefix` 从 `Launch update: ` 变为 `Revised launch: `，以及 `draft` 成功与失败的步骤状态；失败运行中后续步骤会跳过。点击比较结果中的“下载比较 Markdown 报告”，再用支持 Markdown 的编辑器（例如 VS Code 的 Markdown 预览）打开下载的 `.md` 文件。运行详情页的“下载 Markdown 报告”则导出单次运行报告。
 
 在仓库根目录运行冒烟脚本，可验证工作流运行并排比较流程：
 

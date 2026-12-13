@@ -20,6 +20,12 @@ const compareRunSelect = document.querySelector("#compare-run-select");
 const compareRunButton = document.querySelector("#compare-run-button");
 const compareMessage = document.querySelector("#compare-message");
 const compareResults = document.querySelector("#compare-results");
+const compareReportLinks = document.querySelector("#compare-report-links");
+const compareReportPreviewButton = document.querySelector("#compare-report-preview-button");
+const compareReportPreview = document.querySelector("#compare-report-preview");
+const compareReportPreviewMessage = document.querySelector("#compare-report-preview-message");
+const compareReportPreviewContent = document.querySelector("#compare-report-preview-content");
+const compareReportMarkdownLink = document.querySelector("#compare-report-markdown");
 const compareSummary = document.querySelector("#compare-summary");
 const compareFailuresPanel = document.querySelector("#compare-failures-panel");
 const compareFailures = document.querySelector("#compare-failures");
@@ -68,6 +74,7 @@ const statusNames = {
 const approvalStatusNames = { pending: "等待确认", approved: "已确认", rejected: "已拒绝" };
 let currentRun = null;
 let currentRunId = null;
+let compareReportMarkdown = null;
 let progressTimer = null;
 let progressLoading = false;
 let humanInputSubmitting = false;
@@ -354,19 +361,70 @@ function renderComparison(comparison) {
 
 async function compareSelectedRun() {
   if (!currentRunId || !compareRunSelect.value) return;
-  const params = new URLSearchParams({ left: currentRunId, right: compareRunSelect.value });
+  const reportParams = new URLSearchParams({ left: currentRunId, right: compareRunSelect.value });
+  const params = new URLSearchParams(reportParams);
   compareRunButton.disabled = true;
   compareResults.hidden = true;
+  compareReportLinks.hidden = true;
+  resetCompareReportPreview();
   message(compareMessage, "正在比较运行…");
   try {
     const data = await request(`/api/run-replay/compare?${params}`);
     const comparison = data.comparison || data;
     renderComparison(comparison);
+    compareReportMarkdownLink.href = `/api/run-replay/compare/report.md?${reportParams}`;
+    compareReportLinks.hidden = false;
     message(compareMessage, "");
   } catch (error) {
     message(compareMessage, error.message, "error");
   } finally {
     compareRunButton.disabled = !compareRunSelect.value;
+  }
+}
+
+function resetCompareReportPreview() {
+  compareReportMarkdown = null;
+  compareReportPreview.hidden = true;
+  compareReportPreviewButton.disabled = false;
+  compareReportPreviewButton.textContent = "预览比较 Markdown";
+  compareReportPreviewButton.setAttribute("aria-expanded", "false");
+  compareReportPreviewContent.textContent = "";
+  message(compareReportPreviewMessage, "");
+}
+
+async function toggleCompareReportPreview() {
+  if (!compareReportPreview.hidden) {
+    compareReportPreview.hidden = true;
+    compareReportPreviewButton.setAttribute("aria-expanded", "false");
+    compareReportPreviewButton.textContent = "预览比较 Markdown";
+    return;
+  }
+
+  compareReportPreview.hidden = false;
+  compareReportPreviewButton.setAttribute("aria-expanded", "true");
+  compareReportPreviewButton.textContent = "隐藏比较 Markdown";
+  if (compareReportMarkdown !== null) {
+    compareReportPreviewContent.textContent = compareReportMarkdown;
+    return;
+  }
+
+  compareReportPreviewButton.disabled = true;
+  message(compareReportPreviewMessage, "正在加载 Markdown 报告…");
+  try {
+    const response = await fetch(compareReportMarkdownLink.href);
+    const markdown = await response.text();
+    if (!response.ok) {
+      let error = markdown || "Markdown 报告加载失败。";
+      try { error = JSON.parse(markdown).error || error; } catch {}
+      throw new Error(error);
+    }
+    compareReportMarkdown = markdown;
+    compareReportPreviewContent.textContent = markdown;
+    message(compareReportPreviewMessage, "");
+  } catch (error) {
+    message(compareReportPreviewMessage, error.message, "error");
+  } finally {
+    compareReportPreviewButton.disabled = false;
   }
 }
 
@@ -807,6 +865,7 @@ compareRunSelect.addEventListener("change", () => {
   compareRunButton.disabled = compareRunSelect.disabled || !compareRunSelect.value;
 });
 compareRunButton.addEventListener("click", compareSelectedRun);
+compareReportPreviewButton.addEventListener("click", toggleCompareReportPreview);
 
 saveForm.addEventListener("submit", async (event) => {
   event.preventDefault();

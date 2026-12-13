@@ -105,7 +105,9 @@ def step_by_id(run: dict, step_id: str) -> dict:
     return next(step for step in run["steps"] if step["step_id"] == step_id)
 
 
-def verify_comparison_in_browser(base: str, left_run_id: str, right_run_id: str) -> None:
+def verify_comparison_in_browser(
+    base: str, left_run_id: str, right_run_id: str, temporary_dir: Path
+) -> None:
     try:
         from playwright.sync_api import Error, expect, sync_playwright
     except ImportError as error:
@@ -158,6 +160,68 @@ def verify_comparison_in_browser(base: str, left_run_id: str, right_run_id: str)
             expect(page.locator("#compare-parameters")).to_contain_text("draft · prefix")
             expect(page.locator("#compare-parameters")).to_contain_text("Launch update: ")
             expect(page.locator("#compare-parameters")).to_contain_text("Revised launch: ")
+
+            markdown_link = page.locator("#compare-report-markdown")
+            report_url = markdown_link.evaluate("element => element.href")
+            with page.expect_response(
+                lambda response: response.url == report_url and response.status == 200
+            ) as report_response_info:
+                page.locator("#compare-report-preview-button").click()
+            expect(page.locator("#compare-report-preview")).to_be_visible()
+            report_preview_content = page.locator("#compare-report-preview-content")
+            expect(report_preview_content).to_contain_text("## 步骤对比")
+            preview_content = report_preview_content.inner_text()
+            expected_report_fragments = (
+                "## 步骤对比",
+                "### `draft` · changed",
+                "## 失败步骤",
+                "unavailable-publisher",
+                f"[打开运行详情](</run-replay/{left_run_id}>)",
+                f"[打开运行详情](</run-replay/{right_run_id}>)",
+                f"[打开此运行中的步骤](</run-replay/{left_run_id}#run-step-draft>)",
+                f"[打开此运行中的步骤](</run-replay/{right_run_id}#run-step-draft>)",
+                f"[打开失败步骤](</run-replay/{right_run_id}#run-step-draft>)",
+            )
+            for expected in expected_report_fragments:
+                if expected not in preview_content:
+                    raise RuntimeError(f"Markdown 预览缺少预期内容：{expected}")
+
+            with page.expect_download() as download_info:
+                markdown_link.click()
+            download = download_info.value
+            expected_filename = (
+                f"workflow-run-comparison-{left_run_id}-{right_run_id}.md"
+            )
+            if download.suggested_filename != expected_filename:
+                raise RuntimeError(
+                    f"Markdown 下载文件名不符：{download.suggested_filename}"
+                )
+            downloaded_report = temporary_dir / expected_filename
+            download.save_as(str(downloaded_report))
+            report_response = report_response_info.value
+            report_headers = report_response.all_headers()
+            expected_content_type = "text/markdown; charset=utf-8"
+            if report_headers.get("content-type") != expected_content_type:
+                raise RuntimeError(
+                    "Markdown 下载 Content-Type 不符："
+                    + report_headers.get("content-type", "")
+                )
+            content_disposition = report_headers.get("content-disposition", "")
+            expected_content_disposition = (
+                f"attachment; filename*=UTF-8''{expected_filename}"
+            )
+            if content_disposition != expected_content_disposition:
+                raise RuntimeError(
+                    f"Markdown 下载 Content-Disposition 不符：{content_disposition}"
+                )
+            report_content = downloaded_report.read_text(encoding="utf-8")
+            if not report_content.startswith("# 工作流运行比较报告"):
+                raise RuntimeError("Markdown 下载内容没有比较报告标题")
+            if report_headers.get("content-length") != str(downloaded_report.stat().st_size):
+                raise RuntimeError("Markdown 下载 Content-Length 与文件大小不符")
+            for expected in expected_report_fragments:
+                if expected not in report_content:
+                    raise RuntimeError(f"Markdown 下载缺少预期内容：{expected}")
 
             draft_step = page.locator("#compare-steps .rt-compare-step").filter(
                 has=page.locator("h4", has_text="draft")
@@ -309,7 +373,12 @@ def main() -> int:
             ):
                 raise RuntimeError(f"失败定位链接不符：{failure}")
 
-            verify_comparison_in_browser(base, left_started["run_id"], right_started["run_id"])
+            verify_comparison_in_browser(
+                base,
+                left_started["run_id"],
+                right_started["run_id"],
+                Path(temporary),
+            )
 
             print("通过：真实浏览器已显示参数、步骤状态与输出差异，并打开 draft 失败步骤详情。")
             return 0
