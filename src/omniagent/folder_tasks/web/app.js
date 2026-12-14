@@ -438,8 +438,14 @@ function renderRun() {
   runProgress.value = finished;
   progressLabel.textContent = `${finished} / ${total}`;
   runState.dataset.busy = String(active && !paused);
-  runState.classList.toggle("complete", !active && failures === 0 && !cancelled);
-  runState.classList.toggle("failed", cancelled || (!active && failures > 0 && successes === 0));
+  runState.classList.toggle(
+    "complete",
+    !active && failures === 0 && !cancelled && !failedStatuses.has(status),
+  );
+  runState.classList.toggle(
+    "failed",
+    cancelled || (!active && (failedStatuses.has(status) || (failures > 0 && successes === 0))),
+  );
   runState.classList.toggle("paused", paused);
   runState.classList.toggle("cancelled", cancelled);
   runState.querySelector("span:last-child").textContent = cancelled
@@ -452,6 +458,8 @@ function renderRun() {
         ? answers ? "等待你的答复" : approvals && !working ? "等待审批" : "运行中"
         : failures
           ? "需要检查"
+          : failedStatuses.has(status)
+            ? "运行失败"
           : "已完成";
 
   if (cancelled) {
@@ -464,6 +472,8 @@ function renderRun() {
     runSummary.textContent = `${successes} 项已完成 · ${working} 项处理中 · ${answers} 项等待答复 · ${approvals} 项等待审批 · ${failures} 项需处理`;
   } else if (failures) {
     runSummary.textContent = `${successes} 项结果已就绪 · ${failures} 项未成功，可单独重试。`;
+  } else if (failedStatuses.has(status)) {
+    runSummary.textContent = "工作流运行失败，可查看失败详情并使用已保存输入重新运行。";
   } else if (fileRun) {
     runSummary.textContent = `已提供 ${state.run.inputs.length} 个附件，生成 ${availableArtifacts.length} 项产物。`;
   } else if (state.run.execution === "task-recipe") {

@@ -163,7 +163,7 @@ def main() -> int:
             )
 
             original_inputs = {
-                "document": "原始周报：第一阶段交付已完成，测试环境待更新。",
+                "document": "[[业务失败]]原始周报：第一阶段交付已完成，测试环境待更新。",
                 "style": "简洁摘要",
                 "count": "2",
                 "title": "项目周报",
@@ -208,13 +208,21 @@ def main() -> int:
                     assert original_url and "run_id=" in original_url, original_url
                     original_id = original_url.split("run_id=", 1)[1].split("&", 1)[0]
 
+                    original = request_json(base + f"/api/runs/{original_id}")
+                    assert original["status"] == "failed", original
+                    assert original["inputs"] == original_inputs, original["inputs"]
+
                     # The saved run detail is the user's entry point for copying inputs.
                     page.goto(f"{base}/folder-tasks?run_id={original_id}")
+                    expect(page.locator("#run-state span:last-child")).to_have_text("运行失败")
                     rerun_link = page.get_by_role("link", name="使用原参数重跑")
                     expect(rerun_link).to_be_visible()
                     rerun_link.click()
                     page.wait_for_url(f"**/workflow-forms/file-summary?source_run_id={original_id}")
                     expect(page.locator("#source-run-link")).to_be_visible()
+                    expect(page.locator("#form-message")).to_contain_text(
+                        "已载入原运行的输入"
+                    )
                     for name, value in original_inputs.items():
                         assert page.locator(f'[name="{name}"]').input_value() == value, name
 
@@ -235,7 +243,8 @@ def main() -> int:
 
                     original = request_json(base + f"/api/runs/{original_id}")
                     rerun = request_json(base + f"/api/runs/{new_id}")
-                    assert original["status"] == rerun["status"] == "completed"
+                    assert original["status"] == "failed", original
+                    assert rerun["status"] == "completed", rerun
                     assert original["workflow_id"] == rerun["workflow_id"] == "file-summary"
                     assert original["inputs"] == original_inputs, original["inputs"]
                     assert rerun["inputs"] == revised_inputs, rerun["inputs"]
@@ -263,7 +272,7 @@ def main() -> int:
                     assert not page_errors, f"页面脚本报错：{page_errors}"
                     assert not console_errors, f"浏览器控制台报错：{console_errors}"
                     assert not server_errors, f"HTTP 5xx 响应：{server_errors}"
-                    print("通过：复制历史参数、修改输入、再次运行并查看新结果。")
+                    print("通过：从失败运行复制参数、修正输入、再次运行并查看新结果。")
                     print(
                         json.dumps(
                             {

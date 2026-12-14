@@ -71,7 +71,7 @@ PYTHONPATH=src OMNIAGENT_PROVIDER=local-text python3 -m omniagent.cli folder-tas
   --host 127.0.0.1 --port 8765 --data-dir .folder_tasks
 ```
 
-打开 <http://127.0.0.1:8765/>，在“工作流”中选择“本地文件摘要”并点击“配置填写表单”，为 `document`、`style`、`count`、`title` 设置表单字段并保存。然后打开 <http://127.0.0.1:8765/workflow-forms/file-summary>，输入一段文件内容并提交；运行完成后从详情点击“使用原参数重跑”，修改任意字段再提交。详情和运行记录会分别保留原运行与新运行，并可查看两次结果及参数差异。
+打开 <http://127.0.0.1:8765/>，在“工作流”中选择“本地文件摘要”并点击“配置填写表单”，为 `document`、`style`、`count`、`title` 设置表单字段并保存。然后打开 <http://127.0.0.1:8765/workflow-forms/file-summary>，在内容中加入 `[[业务失败]]` 标记并提交；本地示例会故意拒绝处理该内容，生成失败运行。打开详情检查失败信息，点击“使用原参数重跑”，从 `document` 中删除标记后提交。详情和运行记录会分别保留失败运行与成功重跑，并可查看两次结果及参数差异。
 
 也可运行真实浏览器冒烟脚本，检查从运行详情复制原输入、修改字段并启动新运行；脚本会使用临时工作区，并验证浏览器控制台无错误、页面无脚本异常且没有 HTTP 5xx。先安装 Playwright Python 包，脚本会复用现有 Chromium，不会下载浏览器：
 
@@ -81,6 +81,12 @@ python3 scripts/smoke_run_rerun.py
 ```
 
 Playwright 默认从浏览器缓存中查找 Chromium；若无法发现已安装的浏览器，可将 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 设置为现有 Chromium 可执行文件路径后重试。
+
+要验证失败运行在服务重启后仍可恢复，可运行专用冒烟脚本。它会创建失败记录、重启服务、从历史详情载入原输入、移除失败标记后重新运行，并核对两次运行仍分别保存在历史中。工作区会保留在 `$TMPDIR`（未设置时使用系统临时目录）下，脚本会打印具体路径以便检查：
+
+```sh
+python3 scripts/smoke_failed_run_recovery.py
+```
 
 ## 并排比较工作流运行
 
