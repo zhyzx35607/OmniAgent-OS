@@ -1704,24 +1704,44 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                     values = {**inherited_values, **values}
                 mapped = map_form_values(form, recipe.fields, values)
                 recipe.render(mapped)
-                result = submit_recipe(
-                    recipe,
-                    mapped,
-                    trace_path=self.manager.root / "task-recipe-traces.sqlite",
-                    scheduler_path=self.manager.root / "task-recipe-scheduler.sqlite",
-                    artifacts_path=self.manager.root / "task-recipe-artifacts",
-                    approved=approved,
-                )
-                if result.get("status") == "completed":
+                trace_path = self.manager.root / "task-recipe-traces.sqlite"
+                run_id = uuid.uuid4().hex
+                try:
+                    result = submit_recipe(
+                        recipe,
+                        mapped,
+                        trace_path=trace_path,
+                        scheduler_path=self.manager.root / "task-recipe-scheduler.sqlite",
+                        artifacts_path=self.manager.root / "task-recipe-artifacts",
+                        approved=approved,
+                        run_id=run_id,
+                    )
+                except Exception:
+                    failed = next(
+                        (
+                            event
+                            for event in reversed(EventLedger(trace_path).events(run_id))
+                            if event.kind == "run.failed"
+                        ),
+                        None,
+                    )
+                    if failed is None:
+                        raise
+                    result = {
+                        "run_id": run_id,
+                        "status": "failed",
+                        "error": failed.payload.get("error_type", "execution_failed"),
+                    }
+                if result.get("status") in {"completed", "failed"}:
                     record = {**result, "inputs": mapped}
                     if source_run_id is not None:
                         record["source_run_id"] = source_run_id
                     store.record_run(recipe.id, record)
-                    run_id = result["run_id"]
                     result["task_url"] = f"/folder-tasks?run_id={run_id}"
-                    result["artifact_url"] = (
-                        f"/api/task-recipes/{recipe.id}/runs/{run_id}/artifact"
-                    )
+                    if result.get("status") == "completed":
+                        result["artifact_url"] = (
+                            f"/api/task-recipes/{recipe.id}/runs/{run_id}/artifact"
+                        )
             except (FileNotFoundError, KeyError):
                 self._error("未找到此工作流或填写表单。", 404)
                 return
@@ -1731,7 +1751,10 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             except (ValueError, TypeError, json.JSONDecodeError) as error:
                 self._error(str(error), 400)
                 return
-            self._json(result, 201 if result.get("status") == "completed" else 202)
+            self._json(
+                result,
+                201 if result.get("status") in {"completed", "failed"} else 202,
+            )
             return
         if path == "/api/table-runs/preview":
             try:

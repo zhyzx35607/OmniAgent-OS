@@ -52,12 +52,19 @@ def test_workflow_form_rerun_copies_source_and_saves_modified_inputs(tmp_path, m
         _, original = _request(
             base_url,
             path,
-            {"values": {"topic": "季度报告", "tone": "正式"}, "approved": True},
+            {
+                "values": {"topic": "[[业务失败]]季度报告", "tone": "正式"},
+                "approved": True,
+            },
         )
-        assert original["status"] == "completed"
+        assert original["status"] == "failed"
         _, source_detail = _request(base_url, f"/api/runs/{original['run_id']}")
         assert source_detail["workflow_id"] == recipe.id
-        assert source_detail["inputs"] == {"topic": "季度报告", "tone": "正式"}
+        assert source_detail["status"] == "failed"
+        assert source_detail["inputs"] == {
+            "topic": "[[业务失败]]季度报告",
+            "tone": "正式",
+        }
 
         try:
             _request(
@@ -74,7 +81,7 @@ def test_workflow_form_rerun_copies_source_and_saves_modified_inputs(tmp_path, m
             base_url,
             path,
             {
-                "values": {"tone": "轻松"},
+                "values": {"topic": "季度报告", "tone": "轻松"},
                 "source_run_id": original["run_id"],
                 "approved": True,
             },
@@ -85,25 +92,33 @@ def test_workflow_form_rerun_copies_source_and_saves_modified_inputs(tmp_path, m
         assert detail["workflow_id"] == recipe.id
         assert detail["inputs"] == {"topic": "季度报告", "tone": "轻松"}
         assert detail["source_run_id"] == original["run_id"]
+        assert detail["status"] == "completed"
 
         # Both sides of the rerun remain reopenable and the workflow history
         # keeps the exact inputs needed to explain what changed.
         _, original_detail = _request(base_url, f"/api/runs/{original['run_id']}")
-        assert original_detail["inputs"] == {"topic": "季度报告", "tone": "正式"}
+        assert original_detail["status"] == "failed"
+        assert original_detail["inputs"] == {
+            "topic": "[[业务失败]]季度报告",
+            "tone": "正式",
+        }
         assert original_detail["replay_run_ids"] == [rerun["run_id"]]
         assert detail["input_differences"] == [
-            {"field": "tone", "original": "正式", "current": "轻松"}
+            {"field": "tone", "original": "正式", "current": "轻松"},
+            {"field": "topic", "original": "[[业务失败]]季度报告", "current": "季度报告"},
         ]
         _, workflow = _request(base_url, f"/api/task-recipes/{recipe.id}")
         records = {record["run_id"]: record for record in workflow["history"]}
         assert records[original["run_id"]]["inputs"] == {
-            "topic": "季度报告",
+            "topic": "[[业务失败]]季度报告",
             "tone": "正式",
         }
+        assert records[original["run_id"]]["status"] == "failed"
         assert records[rerun["run_id"]]["inputs"] == {
             "topic": "季度报告",
             "tone": "轻松",
         }
+        assert records[rerun["run_id"]]["status"] == "completed"
         assert records[rerun["run_id"]]["source_run_id"] == original["run_id"]
         _, all_runs = _request(base_url, "/api/runs")
         run_records = {record["run_id"]: record for record in all_runs["runs"]}
