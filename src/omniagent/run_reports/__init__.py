@@ -21,6 +21,10 @@ _STATUS_LABELS = {
     "skipped": "已跳过",
     "missing": "缺失",
 }
+_ATTEMPT_KIND_LABELS = {
+    "original": "原始执行",
+    "retry": "重试",
+}
 
 
 def render_run_report(run: Mapping[str, Any], format: str = "markdown") -> str:
@@ -38,6 +42,7 @@ def render_run_report(run: Mapping[str, Any], format: str = "markdown") -> str:
 def _render_markdown(run: Mapping[str, Any]) -> str:
     workflow = _mapping(run.get("workflow"))
     steps = _run_steps(run)
+    retries_by_step = _retries_by_step(run)
     title = _workflow_name(workflow)
     goal = _task_goal(run, workflow)
     lines = [f"# 工作流运行报告：{_single_line(title)}", ""]
@@ -70,6 +75,28 @@ def _render_markdown(run: Mapping[str, Any]) -> str:
         error = step.get("error")
         if error not in (None, ""):
             lines.extend(["- 失败说明：", "", _code_block(_value_text(error))])
+        attempts = retries_by_step.get(step_id, [])
+        if attempts:
+            lines.extend(["", "#### 各次尝试", ""])
+            for attempt_index, attempt in enumerate(attempts, 1):
+                attempt_number = _attempt_number(attempt, attempt_index)
+                attempt_heading = _attempt_heading(attempt, attempt_number)
+                lines.append(
+                    f"- {attempt_heading}：{_status(attempt.get('status'))}"
+                )
+                for key, label in (("started_at", "开始时间"), ("finished_at", "结束时间")):
+                    value = attempt.get(key)
+                    if value not in (None, ""):
+                        lines.append(f"  - {label}：{_single_line(_value_text(value))}")
+                attempt_error = attempt.get("error")
+                if attempt_error not in (None, ""):
+                    lines.extend(["  - 失败说明：", "", _code_block(_value_text(attempt_error))])
+                if "output" in attempt:
+                    lines.extend([
+                        "",
+                        f"<details><summary>{attempt_heading}输出</summary>\n\n"
+                        f"{_code_block(_json_text(attempt.get('output')))}\n\n</details>",
+                    ])
         lines.extend([
             "",
             f"<details><summary>输入</summary>\n\n{_code_block(_json_text(step.get('input')))}\n\n</details>",
@@ -90,6 +117,7 @@ def _render_markdown(run: Mapping[str, Any]) -> str:
 def _render_html(run: Mapping[str, Any]) -> str:
     workflow = _mapping(run.get("workflow"))
     steps = _run_steps(run)
+    retries_by_step = _retries_by_step(run)
     title = _workflow_name(workflow)
     goal = _task_goal(run, workflow)
     step_links = "".join(
@@ -109,10 +137,41 @@ def _render_html(run: Mapping[str, Any]) -> str:
             if error not in (None, "")
             else ""
         )
+        attempts = []
+        step_attempts = retries_by_step.get(_step_id(step, index), [])
+        for attempt_index, attempt in enumerate(step_attempts, 1):
+            attempt_number = _attempt_number(attempt, attempt_index)
+            attempt_heading = html.escape(_attempt_heading(attempt, attempt_number))
+            attempt_error = attempt.get("error")
+            attempt_failure = (
+                '<p class="failure"><strong>失败说明</strong></p>'
+                f'<pre>{html.escape(_value_text(attempt_error))}</pre>'
+                if attempt_error not in (None, "")
+                else ""
+            )
+            times = "　".join(
+                f"{label}：{html.escape(_value_text(attempt[key]))}"
+                for key, label in (("started_at", "开始时间"), ("finished_at", "结束时间"))
+                if attempt.get(key) not in (None, "")
+            )
+            output = (
+                f'<details><summary>{attempt_heading}输出</summary>'
+                f'<pre>{html.escape(_json_text(attempt.get("output")))}</pre></details>'
+                if "output" in attempt
+                else ""
+            )
+            attempt_times = f"　{times}" if times else ""
+            attempts.append(
+                '<div class="attempt">'
+                f'<p>{attempt_heading}：{html.escape(_status(attempt.get("status")))}'
+                f'{attempt_times}</p>'
+                f'{attempt_failure}{output}</div>'
+            )
+        attempt_sections = "".join(attempts)
         step_sections.append(
             f'<section class="step" id="step-{index}">'
             f'<h3>第 {index} 步：{step_id}</h3>'
-            f'<p>状态：{status}　耗时：{duration}</p>{failure}'
+            f'<p>状态：{status}　耗时：{duration}</p>{failure}{attempt_sections}'
             f'<details><summary>输入</summary><pre>{html.escape(_json_text(step.get("input")))}</pre></details>'
             f'<details><summary>输出</summary><pre>{html.escape(_json_text(step.get("output")))}</pre></details>'
             "</section>"
@@ -146,6 +205,7 @@ def _render_html(run: Mapping[str, Any]) -> str:
         "summary{cursor:pointer;font-weight:600}pre{overflow:auto;white-space:pre-wrap;"
         "overflow-wrap:anywhere;background:#f5f6f8;padding:.8rem;border-radius:4px}"
         ".step{border-top:1px solid #d8dce2;padding:.5rem 0 1rem}"
+        ".attempt{margin:.8rem 0;padding-left:.8rem;border-left:2px solid #d8dce2}"
         ".failure{color:#a21b1b;font-weight:600}"
         "</style></head><body>"
         f"<h1>工作流运行报告：{html.escape(title)}</h1>"
@@ -291,6 +351,35 @@ def _run_steps(run: Mapping[str, Any]) -> list[Mapping[str, Any]]:
         if steps:
             return steps
     return []
+
+
+def _retries_by_step(run: Mapping[str, Any]) -> dict[str, list[Mapping[str, Any]]]:
+    retries = run.get("retries")
+    if not isinstance(retries, Sequence) or isinstance(retries, str | bytes):
+        return {}
+    grouped: dict[str, list[Mapping[str, Any]]] = {}
+    for retry in retries:
+        if not isinstance(retry, Mapping):
+            continue
+        step_id = retry.get("step_id")
+        if not isinstance(step_id, str) or not step_id:
+            continue
+        grouped.setdefault(step_id, []).append(retry)
+    return grouped
+
+
+def _attempt_number(attempt: Mapping[str, Any], fallback: int) -> int:
+    value = attempt.get("attempt")
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return fallback
+
+
+def _attempt_heading(attempt: Mapping[str, Any], attempt_number: int) -> str:
+    heading = f"第 {attempt_number} 次尝试"
+    kind_value = attempt.get("kind")
+    kind = _ATTEMPT_KIND_LABELS.get(kind_value) if isinstance(kind_value, str) else None
+    return f"{heading}（{kind}）" if kind else heading
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:

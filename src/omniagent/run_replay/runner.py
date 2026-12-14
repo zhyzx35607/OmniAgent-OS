@@ -143,6 +143,7 @@ def _run_graph(
     concurrency: int,
     *,
     cached: dict[str, Any] | None = None,
+    cached_states: dict[str, str] | None = None,
     execute_steps: set[str] | None = None,
     awaiting_step: str | None = None,
     awaiting_status: str = "awaiting_approval",
@@ -152,6 +153,7 @@ def _run_graph(
     pause_at_gate: bool = False,
 ) -> dict[str, Any]:
     prior = cached or {}
+    prior_states = cached_states or {}
     selected = ({task.task_id for task in graph.tasks}
                 if execute_steps is None else execute_steps)
     task_by_id = {task.task_id: task for task in graph.tasks}
@@ -160,6 +162,9 @@ def _run_graph(
         raise ValueError(f"execution selection contains unknown step {sorted(unknown)[0]!r}")
     for task_id in selected:
         missing = set(task_by_id[task_id].depends_on) - selected - prior.keys()
+        condition = task_by_id[task_id].payload.get("condition")
+        if (condition and prior_states.get(condition["task"]) == condition["state"]):
+            missing.discard(condition["task"])
         if missing:
             raise ValueError(
                 f"execution selection is missing dependency {sorted(missing)[0]!r} "
@@ -170,6 +175,7 @@ def _run_graph(
             graph,
             concurrency,
             prior=prior,
+            prior_states=prior_states,
             selected=selected,
             awaiting_step=awaiting_step,
             awaiting_status=awaiting_status,
@@ -313,6 +319,7 @@ def _run_conditional_graph(
     concurrency: int,
     *,
     prior: dict[str, Any],
+    prior_states: dict[str, str],
     selected: set[str],
     awaiting_step: str | None,
     awaiting_status: str,
@@ -325,10 +332,13 @@ def _run_conditional_graph(
     task_by_id = {task.task_id: task for task in graph.tasks}
     rows: dict[str, dict[str, Any]] = {}
     for task_id in graph.topological_order():
-        if task_id in prior:
+        if task_id in prior or task_id in prior_states:
             rows[task_id] = {
-                "task_id": task_id, "state": "succeeded", "attempts": 0,
-                "result": prior[task_id], "error": None,
+                "task_id": task_id,
+                "state": prior_states.get(task_id, "succeeded"),
+                "attempts": 0,
+                "result": prior.get(task_id),
+                "error": None,
             }
         else:
             rows[task_id] = {
@@ -532,6 +542,7 @@ def _execute_workflow(
     concurrency: int,
     *,
     cached: dict[str, Any] | None = None,
+    cached_states: dict[str, str] | None = None,
     execute_steps: set[str] | None = None,
     on_step: Callable[[dict[str, Any]], None] | None = None,
     run_id: str | None = None,
@@ -566,6 +577,7 @@ def _execute_workflow(
         graph,
         concurrency,
         cached=prior,
+        cached_states=cached_states,
         execute_steps=selected,
         awaiting_step=gate_step,
         awaiting_status=awaiting_status,
