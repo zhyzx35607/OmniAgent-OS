@@ -4,6 +4,8 @@ from pathlib import Path
 from threading import Thread
 from urllib.request import urlopen
 
+import pytest
+
 from omniagent.folder_tasks.manager import FolderTaskManager
 from omniagent.folder_tasks.webapp import FolderTaskHandler
 from omniagent.run_replay.runner import create_run, show_run
@@ -182,6 +184,101 @@ def test_report_supports_stages_as_a_step_fallback():
 
     assert "### 第 1 步：draft" in markdown
     assert "Draft result" in markdown
+
+
+@pytest.mark.parametrize("output", [None, "", {}, []], ids=["null", "text", "object", "list"])
+def test_report_explains_empty_stage_outputs(output):
+    detail = {
+        "status": "succeeded",
+        "stage_results": {"draft": {"status": "succeeded", "result": output}},
+    }
+
+    for report_format in ("markdown", "html"):
+        report = render_run_report(detail, report_format)
+
+        assert "第 1 步：draft" in report
+        assert "<details><summary>输出</summary>" in report
+        assert "此步骤尚无输出结果。" in report
+        assert "最后一个成功步骤尚无输出，未生成最终结果。" in report
+
+
+@pytest.mark.parametrize("status", ["running", "cancelled", "failed", "awaiting_input"])
+def test_report_does_not_promote_partial_outputs_for_unfinished_or_failed_runs(status):
+    detail = {
+        "status": status,
+        "steps": [{"step_id": "draft", "status": "succeeded", "output": "阶段中间产物"}],
+    }
+
+    for report_format, final_heading in (
+        ("markdown", "## 最终结果"),
+        ("html", '<h2 id="final-result">最终结果</h2>'),
+    ):
+        report = render_run_report(detail, report_format)
+        final_section = report.split(final_heading, 1)[1]
+
+        assert "阶段中间产物" in report
+        assert "阶段中间产物" not in final_section
+        assert "未生成最终结果" in final_section
+
+
+def test_report_does_not_infer_completion_when_later_steps_are_unfinished():
+    detail = {
+        "steps": [
+            {"step_id": "draft", "status": "succeeded", "output": "阶段中间产物"},
+            {"step_id": "publish", "status": "running"},
+        ],
+    }
+
+    for report_format in ("markdown", "html"):
+        report = render_run_report(detail, report_format)
+
+        assert "阶段中间产物" in report
+        assert "步骤尚未全部完成，未生成最终结果。" in report
+
+
+@pytest.mark.parametrize(
+    ("results", "expected"),
+    [
+        ({"final_output": None, "final_result": "明确最终结果"}, "明确最终结果"),
+        ({"final_output": {}, "final_result": "", "result": "结果别名"}, "结果别名"),
+        ({"final_output": None, "final_result": [], "result": {}}, "最后阶段结果"),
+    ],
+)
+def test_report_falls_back_past_empty_explicit_final_results(results, expected):
+    detail = {
+        "status": "succeeded",
+        "steps": [{"status": "succeeded", "output": "最后阶段结果"}],
+        **results,
+    }
+
+    for report_format, final_heading in (
+        ("markdown", "## 最终结果"),
+        ("html", '<h2 id="final-result">最终结果</h2>'),
+    ):
+        report = render_run_report(detail, report_format)
+        final_section = report.split(final_heading, 1)[1]
+
+        assert expected in final_section
+        assert "未生成最终结果" not in final_section
+
+
+@pytest.mark.parametrize("output", [0, False])
+def test_report_keeps_zero_and_false_as_valid_outputs(output):
+    detail = {
+        "status": "succeeded",
+        "final_output": output,
+        "steps": [{"status": "succeeded", "output": output}],
+    }
+
+    markdown = render_run_report(detail)
+    html_report = render_run_report(detail, "html")
+    serialized = json.dumps(output)
+
+    assert f"## 最终结果\n\n```text\n{serialized}\n```" in markdown
+    assert f'<h2 id="final-result">最终结果</h2><pre>{serialized}</pre>' in html_report
+    for report in (markdown, html_report):
+        assert "此步骤尚无输出结果" not in report
+        assert "未生成最终结果" not in report
 
 
 def test_report_redacts_secrets_without_redacting_token_metrics():

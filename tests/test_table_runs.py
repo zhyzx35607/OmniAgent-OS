@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import csv
 import io
-import tempfile
 from pathlib import Path
 
 import pytest
@@ -90,8 +89,5 @@ def _exercise_table_run_trial_batch_export_and_corrected_retry(tmp_path: Path):
     assert "修正后的文本" in exported[1]["输出"]
 
 
-def test_table_run_trial_batch_export_and_corrected_retry():
-    temporary_root = Path(__file__).resolve().parents[1] / ".test-tmp"
-    temporary_root.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="table-runs-", dir=temporary_root) as temporary:
-        _exercise_table_run_trial_batch_export_and_corrected_retry(Path(temporary))
+def test_table_run_trial_batch_export_and_corrected_retry(tmp_path):
+    _exercise_table_run_trial_batch_export_and_corrected_retry(tmp_path)
