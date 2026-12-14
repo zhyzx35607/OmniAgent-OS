@@ -157,9 +157,21 @@ python3 -m pytest tests/test_table_runs_acceptance.py -q
 
 ## 导出运行报告
 
-工作流运行详情页提供 Markdown 和 HTML 报告下载入口。命令行也支持从 `run-replay` 保存的运行记录导出报告；完整步骤、目录参数和可运行示例见[报告导出指南](docs/run-report-export.md)。
+打开浏览器工作区的“运行记录”，进入某次运行详情页后，可点击“预览 Markdown 报告”在线查看，也可点击“下载 Markdown 报告”或“下载 HTML 报告”导出。HTML 文件可直接用浏览器预览；Markdown 文件可用 VS Code 等编辑器打开。命令行也可将 `run-replay` 保存的运行记录导出到指定路径。网页工作区和 `run-replay` 使用不同的运行数据目录，完整命令示例见[报告导出指南](docs/run-report-export.md)。
 
-示例报告：[Markdown](examples/run-reports/launch-brief.md) · [HTML](examples/run-reports/launch-brief.html)
+运行报告包含输入、各步骤的状态与输入输出，以及最终结果；分享前请检查是否包含不应公开的信息。可在本仓库运行以下命令，验证报告生成与网页下载接口：
+
+```sh
+python3 -m pytest tests/test_run_reports.py -q
+```
+
+也可运行真实应用冒烟脚本：它会通过 CLI 执行示例工作流、启动本地网页入口，并检查运行详情预览及 Markdown、HTML 下载内容。临时运行数据保存在 `$TMPDIR` 下：
+
+```sh
+python scripts/smoke_run_report.py
+```
+
+示例报告：[合成数据 Markdown 示例](examples/run-reports/synthetic-workflow-report.md) · [Markdown](examples/run-reports/launch-brief.md) · [HTML](examples/run-reports/launch-brief.html)
 
 ## 文档与开发
 

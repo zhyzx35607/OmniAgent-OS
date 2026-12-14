@@ -36,9 +36,14 @@
       <section id="run-view" hidden>
         <div class="page-heading">
           <div><p class="eyebrow">运行详情</p><h1 id="run-title">正在加载…</h1><p id="run-subtitle" class="heading-copy"></p></div>
-          <div class="rt-actions"><a id="run-result-link" class="text-button" href="#" hidden>查看完整运行结果</a><a id="run-report-markdown" class="text-button" href="#" download>下载 Markdown 报告</a><a id="run-report-html" class="text-button" href="#" download>下载 HTML 报告</a><button id="run-refresh" class="text-button" type="button">刷新详情</button><a class="text-button" href="/run-replay">返回运行记录</a></div>
+          <div class="rt-actions"><a id="run-result-link" class="text-button" href="#" hidden>查看完整运行结果</a><a id="run-report-markdown" class="text-button" href="#" download>下载 Markdown 报告</a><a id="run-report-html" class="text-button" href="#" download>下载 HTML 报告</a><button id="run-report-preview-button" class="text-button" type="button" aria-expanded="false" aria-controls="run-report-preview">预览 Markdown 报告</button><button id="run-refresh" class="text-button" type="button">刷新详情</button><a class="text-button" href="/run-replay">返回运行记录</a></div>
         </div>
         <p id="run-message" class="message" role="status" aria-live="polite" hidden></p>
+        <section id="run-report-preview" class="card rt-panel rt-report-preview" aria-labelledby="run-report-preview-title" hidden>
+          <div class="panel-heading"><div><p class="eyebrow">运行报告</p><h2 id="run-report-preview-title">Markdown 报告预览</h2></div></div>
+          <p id="run-report-preview-message" class="message" role="status" aria-live="polite" hidden></p>
+          <pre id="run-report-preview-content" tabindex="0"></pre>
+        </section>
         <section id="run-compare-panel" class="card rt-panel rt-comparison" aria-labelledby="run-compare-title" hidden>
           <div class="panel-heading"><div><p class="eyebrow">运行对比</p><h2 id="run-compare-title">比较其他运行</h2></div></div>
           <div class="rt-compare-controls">
