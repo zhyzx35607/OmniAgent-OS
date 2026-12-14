@@ -33,7 +33,7 @@ python3 -m pip install -e '.[dev]'
 PYTHONPATH=src python3 -B -m omniagent.cli run '本地冷启动验证' --offline
 ```
 
-成功时输出包含 `status: completed` 和 `provider: mock`。命令会在当前目录创建运行数据和产物目录；建议在临时目录运行，或用 `--trace`、`--scheduler`、`--artifacts` 指定文件位置。
+成功时输出包含 `"status": "completed"` 和 `"provider": "mock"`。命令会在当前目录创建运行数据和产物目录；建议在临时目录运行，或用 `--trace`、`--scheduler`、`--artifacts` 指定文件位置。
 
 ## 启动本地工作区
 
@@ -88,13 +88,13 @@ Playwright 默认从浏览器缓存中查找 Chromium；若无法发现已安装
 python3 scripts/smoke_failed_run_recovery.py
 ```
 
-也可用临时本地文本验证 HTTP API 恢复流程，无需 Playwright：
+在仓库根目录运行 HTTP API 恢复脚本，可在真实本地应用中验证服务重启后的修订输入重跑。
 
 ```sh
 bash scripts/smoke_ruff_recovery.sh
 ```
 
-脚本从本地文本文件读取内容并提交到现有表单，触发失败后重启服务，再以 `source_run_id` 提交修订文本；随后检查新旧运行关联，并通过 `result_url` 回读产物验证内容。此流程不是原生文件上传，也不是检查点续跑。脚本自动删除临时输入和工作区，仅在 `$TMPDIR`（默认 `/tmp`）保留脱敏的 `evidence.json`；运行时会打印其路径，检查后可手动删除对应的 `ruff-recovery.*` 目录。
+脚本从临时本地文本文件读取内容，通过工作区表单 API 触发业务失败，重启服务后以 `source_run_id` 提交修订输入，核对新旧运行、输入差异及原记录保留，并通过 `result_url` 回读产物检查修订内容。退出时自动删除临时输入和工作区，脱敏的 `evidence.json` 保存在 `$TMPDIR`（默认 `/tmp`）下的 `ruff-recovery.*` 目录。脚本会打印具体路径，检查后可手动删除该目录。
 
 ## 并排比较工作流运行
 
