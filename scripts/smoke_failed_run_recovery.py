@@ -181,6 +181,7 @@ def main() -> int:
             server, base = start_server(data_dir, environment)
 
             page.goto(f"{base}/folder-tasks?run_id={original_id}")
+            page.reload()
             expect(page.locator("#open-run-id")).to_have_value(original_id)
             expect(page.locator("#run-state span:last-child")).to_have_text("运行失败")
             failed_detail_screenshot = workspace / "01-failed-run-after-cold-start.png"
@@ -263,6 +264,12 @@ def main() -> int:
                     "stopped_after_failed_run": True,
                     "restarted_with_same_data_dir": True,
                     "failed_detail_reloaded_before_rerun": True,
+                },
+                "detail_refresh": {
+                    "refreshed_after_service_restart": True,
+                    "failed_run_id_preserved": True,
+                    "failed_status_preserved": True,
+                    "rerun_action_available": True,
                 },
                 "browser_health": {
                     "page_errors": len(page_errors),
