@@ -21,7 +21,7 @@ from smoke_workflow_run_diff import (
 )
 
 
-def make_workflows() -> tuple[dict, dict]:
+def make_workflows() -> tuple[dict, dict, dict]:
     source = json.loads(WORKFLOW_PATH.read_text(encoding="utf-8"))
     left = {
         **source,
@@ -43,7 +43,20 @@ def make_workflows() -> tuple[dict, dict]:
             task["payload"]["input"] = "The launch is scheduled for 25 June."
         elif task["id"] == "draft":
             task["payload"]["prefix"] = "Customer announcement: "
-    return left, right
+    third = copy.deepcopy(right)
+    third.update(
+        {
+            "id": "compare-runs-partner",
+            "name": "合作伙伴发布公告",
+            "description": "Write a precise launch update for partners.",
+        }
+    )
+    for task in third["tasks"]:
+        if task["id"] == "research":
+            task["payload"]["input"] = "The launch is scheduled for 30 June."
+        elif task["id"] == "draft":
+            task["payload"]["prefix"] = "Partner announcement: "
+    return left, right, third
 
 
 def run_workflow(base: str, workflow: dict) -> dict:
@@ -113,7 +126,7 @@ def verify_comparison(base: str, workflows: tuple[dict, dict], runs: tuple[dict,
         raise RuntimeError("两次成功运行应显示差异且没有失败步骤")
 
 
-def verify_in_browser(base: str, workflows: tuple[dict, dict], runs: tuple[dict, dict]) -> None:
+def verify_in_browser(base: str, workflows: tuple[dict, ...], runs: tuple[dict, ...]) -> None:
     try:
         from playwright.sync_api import Error, expect, sync_playwright
     except ImportError as error:
@@ -159,7 +172,7 @@ def verify_in_browser(base: str, workflows: tuple[dict, dict], runs: tuple[dict,
             result = page.locator("#compare-final-result")
             expect(objective).to_be_visible()
             expect(result).to_be_visible()
-            for index, workflow in enumerate(workflows):
+            for index, workflow in enumerate(workflows[:2]):
                 outputs = expected_outputs(workflow)
                 expect(objective.locator(".rt-compare-side").nth(index)).to_contain_text(
                     workflow["description"]
@@ -178,6 +191,74 @@ def verify_in_browser(base: str, workflows: tuple[dict, dict], runs: tuple[dict,
                 expect(parameters).to_contain_text(label)
             expect(page.locator("#compare-failures-panel")).to_be_hidden()
             page.wait_for_load_state("networkidle")
+
+            # Hold the real response for the first comparison while a newer
+            # comparison is allowed to render. Releasing it afterwards must
+            # not replace the newer result or its report link.
+            race_script = f"""
+                (() => {{
+                    const delayedRightRunId = {json.dumps(runs[1]["run_id"])};
+                    const originalFetch = window.fetch.bind(window);
+                    const state = window.__compareRace = {{
+                        enabled: false,
+                        bPending: false,
+                        bReleased: false,
+                        releaseB: null,
+                    }};
+                    window.fetch = async (input, init) => {{
+                        const requestUrl = typeof input === "string" ? input : input?.url;
+                        const url = new URL(requestUrl, window.location.href);
+                        const delayed = state.enabled
+                            && url.pathname === "/api/run-replay/compare"
+                            && url.searchParams.get("right") === delayedRightRunId;
+                        const response = await originalFetch(input, init);
+                        if (!delayed) return response;
+                        state.bPending = true;
+                        await new Promise((resolve) => {{ state.releaseB = resolve; }});
+                        state.bReleased = true;
+                        return response;
+                    }};
+                }})();
+            """
+            page.add_init_script(race_script)
+            # Init scripts run on future navigations, so install the same
+            # state on this already loaded document before starting the race.
+            page.evaluate(race_script)
+            page.evaluate("window.__compareRace.enabled = true")
+            page.locator("#compare-run-select").select_option(runs[1]["run_id"])
+            page.locator("#compare-run-button").click()
+            page.wait_for_function("window.__compareRace.bPending === true")
+
+            page.locator("#compare-run-select").select_option(runs[2]["run_id"])
+            page.locator("#compare-run-button").click()
+            expect(page.locator("#compare-results")).to_be_visible()
+
+            latest_outputs = expected_outputs(workflows[2])
+            latest_report_href = (
+                "/api/run-replay/compare/report.md?"
+                f"left={runs[0]['run_id']}&right={runs[2]['run_id']}"
+            )
+
+            def assert_latest_result() -> None:
+                expect(objective.locator(".rt-compare-side").nth(0)).to_contain_text(
+                    workflows[0]["description"]
+                )
+                expect(objective.locator(".rt-compare-side").nth(1)).to_contain_text(
+                    workflows[2]["description"]
+                )
+                latest_result_side = result.locator(".rt-compare-side").nth(1)
+                expect(latest_result_side).to_contain_text("publish")
+                expect(latest_result_side).to_contain_text(latest_outputs["publish"])
+                expect(page.locator("#compare-report-markdown")).to_have_attribute(
+                    "href", latest_report_href
+                )
+
+            assert_latest_result()
+            page.evaluate("window.__compareRace.releaseB()")
+            page.wait_for_function("window.__compareRace.bReleased === true")
+            page.wait_for_timeout(50)
+            assert_latest_result()
+
             if browser_errors:
                 raise RuntimeError("浏览器出现错误：" + "；".join(browser_errors))
         finally:
@@ -194,12 +275,12 @@ def main() -> int:
         process, base = start_server(Path(temporary) / "workspace", environment)
         try:
             workflows = make_workflows()
-            runs = (run_workflow(base, workflows[0]), run_workflow(base, workflows[1]))
-            verify_comparison(base, workflows, runs)
+            runs = tuple(run_workflow(base, workflow) for workflow in workflows)
+            verify_comparison(base, workflows[:2], runs[:2])
             verify_in_browser(base, workflows, runs)
             print(
-                "通过：两次真实成功运行的目标、最终输出、参数和步骤差异均已显示；"
-                "控制台与 5xx 错误为零。"
+                "通过：三次真实成功运行已验证目标、最终输出、参数和步骤差异；"
+                "延迟比较不会覆盖较新的结果；控制台与 5xx 错误为零。"
             )
             return 0
         finally:

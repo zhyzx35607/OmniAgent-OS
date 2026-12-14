@@ -81,6 +81,8 @@ const approvalStatusNames = { pending: "等待确认", approved: "已确认", re
 let currentRun = null;
 let currentRunId = null;
 let compareReportMarkdown = null;
+let compareRequestId = 0;
+let compareReportPreviewRequestId = 0;
 let runReportPreviewRequestId = 0;
 let progressTimer = null;
 let progressLoading = false;
@@ -208,9 +210,9 @@ function scrollToRunStepFromHash() {
 }
 
 function runLabel(runId) {
-  return runId === currentRunId
-    ? currentRun?.workflow?.name || runId
-    : compareRunSelect.selectedOptions[0]?.textContent || runId;
+  if (runId === currentRunId) return currentRun?.workflow?.name || runId;
+  const option = [...compareRunSelect.options].find((item) => item.value === runId);
+  return option?.textContent || runId;
 }
 
 function valueAtPath(value, path) {
@@ -464,7 +466,10 @@ function renderComparison(comparison) {
 
 async function compareSelectedRun() {
   if (!currentRunId || !compareRunSelect.value) return;
-  const reportParams = new URLSearchParams({ left: currentRunId, right: compareRunSelect.value });
+  const leftRunId = currentRunId;
+  const rightRunId = compareRunSelect.value;
+  const requestId = ++compareRequestId;
+  const reportParams = new URLSearchParams({ left: leftRunId, right: rightRunId });
   const params = new URLSearchParams(reportParams);
   compareRunButton.disabled = true;
   compareResults.hidden = true;
@@ -473,19 +478,23 @@ async function compareSelectedRun() {
   message(compareMessage, "正在比较运行…");
   try {
     const data = await request(`/api/run-replay/compare?${params}`);
+    if (requestId !== compareRequestId) return;
     const comparison = data.comparison || data;
     renderComparison(comparison);
     compareReportMarkdownLink.href = `/api/run-replay/compare/report.md?${reportParams}`;
     compareReportLinks.hidden = false;
     message(compareMessage, "");
   } catch (error) {
-    message(compareMessage, error.message, "error");
+    if (requestId === compareRequestId) message(compareMessage, error.message, "error");
   } finally {
-    compareRunButton.disabled = !compareRunSelect.value;
+    if (requestId === compareRequestId) {
+      compareRunButton.disabled = compareRunSelect.disabled || !compareRunSelect.value;
+    }
   }
 }
 
 function resetCompareReportPreview() {
+  compareReportPreviewRequestId += 1;
   compareReportMarkdown = null;
   compareReportPreview.hidden = true;
   compareReportPreviewButton.disabled = false;
@@ -513,9 +522,12 @@ async function toggleCompareReportPreview() {
 
   compareReportPreviewButton.disabled = true;
   message(compareReportPreviewMessage, "正在加载 Markdown 报告…");
+  const requestId = ++compareReportPreviewRequestId;
+  const reportUrl = compareReportMarkdownLink.href;
   try {
-    const response = await fetch(compareReportMarkdownLink.href);
+    const response = await fetch(reportUrl);
     const markdown = await response.text();
+    if (requestId !== compareReportPreviewRequestId) return;
     if (!response.ok) {
       let error = markdown || "Markdown 报告加载失败。";
       try { error = JSON.parse(markdown).error || error; } catch {}
@@ -525,9 +537,13 @@ async function toggleCompareReportPreview() {
     compareReportPreviewContent.textContent = markdown;
     message(compareReportPreviewMessage, "");
   } catch (error) {
-    message(compareReportPreviewMessage, error.message, "error");
+    if (requestId === compareReportPreviewRequestId) {
+      message(compareReportPreviewMessage, error.message, "error");
+    }
   } finally {
-    compareReportPreviewButton.disabled = false;
+    if (requestId === compareReportPreviewRequestId) {
+      compareReportPreviewButton.disabled = false;
+    }
   }
 }
 
@@ -1038,6 +1054,7 @@ async function refreshProgress(runId) {
 }
 
 function loadRun(runId) {
+  compareRequestId += 1;
   if (progressTimer) clearTimeout(progressTimer);
   progressTimer = null;
   currentRunId = runId;
@@ -1052,6 +1069,8 @@ function loadRun(runId) {
   runResultLink.hidden = true;
   runComparePanel.hidden = false;
   compareResults.hidden = true;
+  compareReportLinks.hidden = true;
+  resetCompareReportPreview();
   message(compareMessage, "");
   loadCompareRuns();
   message(runMessage, "正在读取运行进度…");
@@ -1066,7 +1085,12 @@ document.querySelector("#run-refresh")?.addEventListener("click", () => {
   if (currentRunId) refreshProgress(currentRunId);
 });
 compareRunSelect.addEventListener("change", () => {
+  compareRequestId += 1;
   compareRunButton.disabled = compareRunSelect.disabled || !compareRunSelect.value;
+  compareResults.hidden = true;
+  compareReportLinks.hidden = true;
+  resetCompareReportPreview();
+  message(compareMessage, "");
 });
 compareRunButton.addEventListener("click", compareSelectedRun);
 compareReportPreviewButton.addEventListener("click", toggleCompareReportPreview);
