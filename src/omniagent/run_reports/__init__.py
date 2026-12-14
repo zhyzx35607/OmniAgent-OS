@@ -8,6 +8,8 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from ..task_recipes import redact_credentials
+
 _STATUS_LABELS = {
     "succeeded": "成功",
     "failed": "失败",
@@ -25,6 +27,7 @@ def render_run_report(run: Mapping[str, Any], format: str = "markdown") -> str:
     """Render a run detail or progress snapshot as Markdown or standalone HTML."""
     if not isinstance(run, Mapping):
         raise ValueError("运行详情必须是对象。")
+    run = _sanitize(run)
     if format == "markdown":
         return _render_markdown(run)
     if format == "html":
@@ -34,14 +37,19 @@ def render_run_report(run: Mapping[str, Any], format: str = "markdown") -> str:
 
 def _render_markdown(run: Mapping[str, Any]) -> str:
     workflow = _mapping(run.get("workflow"))
-    steps = _steps(run.get("steps"))
+    steps = _run_steps(run)
     title = _workflow_name(workflow)
+    goal = _task_goal(run, workflow)
     lines = [f"# 工作流运行报告：{_single_line(title)}", ""]
     lines.extend(_markdown_metadata(run, workflow))
     lines.extend(["", "## 目录", "", "- [运行输入](#运行输入)", "- [步骤](#步骤)"])
+    if goal is not None:
+        lines.insert(lines.index("- [步骤](#步骤)"), "- [任务目标](#任务目标)")
     for index, step in enumerate(steps, 1):
         lines.append(f"  - [第 {index} 步：{_single_line(_step_id(step, index))}](#step-{index})")
     lines.append("- [最终结果](#最终结果)")
+    if goal is not None:
+        lines.extend(["", "## 任务目标", "", _code_block(_value_text(goal))])
     lines.extend(["", "## 运行输入", ""])
     inputs = _run_inputs(run, workflow, steps)
     lines.append(_code_block(_json_text(inputs)))
@@ -81,8 +89,9 @@ def _render_markdown(run: Mapping[str, Any]) -> str:
 
 def _render_html(run: Mapping[str, Any]) -> str:
     workflow = _mapping(run.get("workflow"))
-    steps = _steps(run.get("steps"))
+    steps = _run_steps(run)
     title = _workflow_name(workflow)
+    goal = _task_goal(run, workflow)
     step_links = "".join(
         f'<li><a href="#step-{index}">第 {index} 步：'
         f'{html.escape(_step_id(step, index))}</a></li>'
@@ -117,6 +126,12 @@ def _render_html(run: Mapping[str, Any]) -> str:
     final_html_note = (
         f'<p class="failure">{html.escape(final_note)}</p>' if final_note else ""
     )
+    goal_nav = '<li><a href="#task-goal">任务目标</a></li>' if goal is not None else ""
+    goal_section = (
+        f'<h2 id="task-goal">任务目标</h2><pre>{html.escape(_value_text(goal))}</pre>'
+        if goal is not None
+        else ""
+    )
     return (
         "<!doctype html>\n"
         '<html lang="zh-CN"><head><meta charset="utf-8">'
@@ -135,9 +150,10 @@ def _render_html(run: Mapping[str, Any]) -> str:
         "</style></head><body>"
         f"<h1>工作流运行报告：{html.escape(title)}</h1>"
         f'<dl class="metadata">{metadata}</dl>'
-        '<h2>目录</h2><nav><ul><li><a href="#inputs">运行输入</a></li>'
+        f'<h2>目录</h2><nav><ul>{goal_nav}<li><a href="#inputs">运行输入</a></li>'
         f'<li><a href="#steps">步骤</a><ul>{step_links}</ul></li>'
         '<li><a href="#final-result">最终结果</a></li></ul></nav>'
+        f'{goal_section}'
         f'<h2 id="inputs">运行输入</h2><pre>'
         f'{html.escape(_json_text(_run_inputs(run, workflow, steps)))}</pre>'
         f'<h2 id="steps">步骤</h2>{"".join(step_sections) or "<p>此运行尚无步骤记录。</p>"}'
@@ -205,9 +221,25 @@ def _run_inputs(
     return {}
 
 
+def _task_goal(run: Mapping[str, Any], workflow: Mapping[str, Any]) -> Any:
+    task = _mapping(run.get("task"))
+    for source, keys in (
+        (run, ("objective", "task_goal", "goal", "description")),
+        (task, ("objective", "goal", "description")),
+        (workflow, ("objective", "goal", "description")),
+    ):
+        for key in keys:
+            value = source.get(key)
+            if value not in (None, ""):
+                return value
+    return None
+
+
 def _final_result(
     run: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]
 ) -> tuple[Any, str]:
+    if "final_output" in run:
+        return run["final_output"], ""
     if "final_result" in run:
         return run["final_result"], ""
     if "result" in run:
@@ -229,13 +261,35 @@ def _final_result(
 
 def _steps(value: Any) -> list[Mapping[str, Any]]:
     if isinstance(value, Mapping):
-        return [
-            {"step_id": key, **item}
-            for key, item in value.items()
-            if isinstance(item, Mapping)
-        ]
+        steps = []
+        for key, item in value.items():
+            if isinstance(item, Mapping):
+                step = {"step_id": key, **item}
+                if "output" not in step and "result" in step:
+                    step["output"] = step["result"]
+                steps.append(step)
+            else:
+                steps.append({"step_id": key, "output": item})
+        return steps
     if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
-        return [item for item in value if isinstance(item, Mapping)]
+        steps = []
+        for item in value:
+            if isinstance(item, Mapping):
+                step = dict(item)
+                if "output" not in step and "result" in step:
+                    step["output"] = step["result"]
+                steps.append(step)
+            else:
+                steps.append({"output": item})
+        return steps
+    return []
+
+
+def _run_steps(run: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    for key in ("steps", "stage_results", "stages"):
+        steps = _steps(run.get(key))
+        if steps:
+            return steps
     return []
 
 
@@ -248,7 +302,10 @@ def _workflow_name(workflow: Mapping[str, Any]) -> str:
 
 
 def _step_id(step: Mapping[str, Any], index: int) -> str:
-    return _text(step.get("step_id", step.get("task_id", step.get("id"))), f"步骤 {index}")
+    for key in ("step_id", "stage_id", "task_id", "stage", "id", "name"):
+        if key in step:
+            return _text(step[key], f"步骤 {index}")
+    return f"步骤 {index}"
 
 
 def _status(value: Any) -> str:
@@ -298,6 +355,38 @@ def _text(value: Any, fallback: str) -> str:
 
 def _single_line(value: str) -> str:
     return " ".join(value.splitlines())
+
+
+_SENSITIVE_FIELD = re.compile(
+    r"(?:api[_-]?key|access[_-]?token|authorization|credential|password|private[_-]?key|"
+    r"refresh[_-]?token|secret|token)",
+    re.I,
+)
+_TOKEN_METRIC_FIELD = re.compile(
+    r"^(?:(?:prompt|completion|input|output|total|cached|reasoning)[_-]?tokens?|"
+    r"tokens?[_-]?(?:count|used|usage|total))$",
+    re.I,
+)
+
+
+def _sanitize(value: Any, field: Any = None) -> Any:
+    if (
+        isinstance(field, str)
+        and _SENSITIVE_FIELD.search(field)
+        and not _TOKEN_METRIC_FIELD.fullmatch(field)
+    ):
+        return "[redacted]"
+    if isinstance(value, Mapping):
+        sanitized = {}
+        for key, item in value.items():
+            sanitized_key = redact_credentials(key) if isinstance(key, str) else key
+            sanitized[sanitized_key] = _sanitize(item, key)
+        return sanitized
+    if isinstance(value, Sequence) and not isinstance(value, str | bytes):
+        return [_sanitize(item) for item in value]
+    if isinstance(value, str):
+        return redact_credentials(value)
+    return value
 
 
 __all__ = ["render_run_report"]

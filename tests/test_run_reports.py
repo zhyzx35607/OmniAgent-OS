@@ -77,6 +77,92 @@ def test_failed_report_explains_the_step_and_escapes_html():
     assert "<script>" not in html_report
 
 
+def test_report_includes_task_goal_from_run_task_or_workflow_metadata():
+    cases = (
+        ({"objective": "Run objective"}, "Run objective"),
+        ({"task": {"description": "Task description"}}, "Task description"),
+        ({"workflow": {"goal": "Workflow goal"}}, "Workflow goal"),
+    )
+    for detail, expected_goal in cases:
+        markdown = render_run_report(detail)
+        html_report = render_run_report(detail, "html")
+
+        assert "## 任务目标" in markdown
+        assert expected_goal in markdown
+        assert '<h2 id="task-goal">任务目标</h2>' in html_report
+        assert expected_goal in html_report
+
+
+def test_report_supports_stage_results_and_final_output():
+    detail = {
+        "status": "succeeded",
+        "stage_results": {
+            "research": {"status": "succeeded", "result": "Research result"},
+        },
+        "final_result": "Other final result",
+        "result": "Fallback result",
+        "final_output": "Preferred final output",
+    }
+
+    markdown = render_run_report(detail)
+    html_report = render_run_report(detail, "html")
+
+    assert "### 第 1 步：research" in markdown
+    assert "Research result" in markdown
+    assert "Preferred final output" in markdown
+    assert "Other final result" not in markdown
+    assert "Fallback result" not in markdown
+    assert "Research result" in html_report
+    assert "Preferred final output" in html_report
+    assert "Other final result" not in html_report
+    assert "Fallback result" not in html_report
+
+
+def test_report_supports_stages_as_a_step_fallback():
+    detail = {
+        "stages": [{
+            "stage_id": "draft",
+            "status": "succeeded",
+            "result": "Draft result",
+        }],
+    }
+
+    markdown = render_run_report(detail)
+
+    assert "### 第 1 步：draft" in markdown
+    assert "Draft result" in markdown
+
+
+def test_report_redacts_secrets_without_redacting_token_metrics():
+    detail = {
+        "inputs": {
+            "api_key": "top-secret-key",
+            "notes": "password=hunter2 and Bearer abc123",
+            "token_count": 42,
+        },
+        "steps": [{
+            "status": "succeeded",
+            "output": {"credential": "another-secret", "message": "safe result"},
+        }],
+    }
+
+    for report_format in ("markdown", "html"):
+        report = render_run_report(detail, report_format)
+
+        assert "top-secret-key" not in report
+        assert "hunter2" not in report
+        assert "Bearer abc123" not in report
+        assert "another-secret" not in report
+        assert "safe result" in report
+        assert "42" in report
+
+
+def test_report_handles_non_string_mapping_keys():
+    detail = {"inputs": {("custom", "key"): "value"}}
+
+    assert "value" in render_run_report(detail)
+
+
 def test_run_detail_page_and_report_downloads(tmp_path):
     manager = FolderTaskManager(tmp_path / "workspace")
     workflow_path = Path(__file__).resolve().parents[1] / "examples/run-replay/workflow.json"

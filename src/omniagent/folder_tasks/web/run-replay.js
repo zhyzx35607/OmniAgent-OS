@@ -13,6 +13,10 @@ const runSelectedBranches = document.querySelector("#run-selected-branches");
 const runResultLink = document.querySelector("#run-result-link");
 const runReportMarkdownLink = document.querySelector("#run-report-markdown");
 const runReportHtmlLink = document.querySelector("#run-report-html");
+const runReportPreviewButton = document.querySelector("#run-report-preview-button");
+const runReportPreview = document.querySelector("#run-report-preview");
+const runReportPreviewMessage = document.querySelector("#run-report-preview-message");
+const runReportPreviewContent = document.querySelector("#run-report-preview-content");
 const runSteps = document.querySelector("#run-steps");
 const runMessage = document.querySelector("#run-message");
 const runComparePanel = document.querySelector("#run-compare-panel");
@@ -75,6 +79,7 @@ const approvalStatusNames = { pending: "等待确认", approved: "已确认", re
 let currentRun = null;
 let currentRunId = null;
 let compareReportMarkdown = null;
+let runReportPreviewRequestId = 0;
 let progressTimer = null;
 let progressLoading = false;
 let humanInputSubmitting = false;
@@ -763,6 +768,50 @@ function updateRunHeader(run, runId) {
   runReportHtmlLink.href = `/api/run-replay/${encodedRunId}/report.html`;
 }
 
+function resetRunReportPreview() {
+  runReportPreviewRequestId += 1;
+  runReportPreview.hidden = true;
+  runReportPreviewButton.disabled = false;
+  runReportPreviewButton.textContent = "预览 Markdown 报告";
+  runReportPreviewButton.setAttribute("aria-expanded", "false");
+  runReportPreviewContent.textContent = "";
+  message(runReportPreviewMessage, "");
+}
+
+async function toggleRunReportPreview() {
+  if (!runReportPreview.hidden) {
+    runReportPreview.hidden = true;
+    runReportPreviewButton.setAttribute("aria-expanded", "false");
+    runReportPreviewButton.textContent = "预览 Markdown 报告";
+    return;
+  }
+
+  runReportPreview.hidden = false;
+  runReportPreviewButton.setAttribute("aria-expanded", "true");
+  runReportPreviewButton.textContent = "隐藏 Markdown 报告";
+
+  const runId = currentRunId;
+  if (!runId) return;
+  const requestId = ++runReportPreviewRequestId;
+  message(runReportPreviewMessage, "正在加载 Markdown 报告…");
+  try {
+    const response = await fetch(`/api/run-replay/${encodeURIComponent(runId)}/report.md`);
+    const markdown = await response.text();
+    if (!response.ok) {
+      let error = markdown || "Markdown 报告加载失败。";
+      try { error = JSON.parse(markdown).error || error; } catch {}
+      throw new Error(error);
+    }
+    if (requestId !== runReportPreviewRequestId || currentRunId !== runId) return;
+    runReportPreviewContent.textContent = markdown;
+    message(runReportPreviewMessage, "");
+  } catch (error) {
+    if (requestId === runReportPreviewRequestId && currentRunId === runId) {
+      message(runReportPreviewMessage, error.message, "error");
+    }
+  }
+}
+
 function updateResultLink(runId) {
   runResultLink.href = `/run-replay/${encodeURIComponent(runId)}#steps-title`;
   runResultLink.hidden = false;
@@ -839,6 +888,7 @@ function loadRun(runId) {
   if (progressTimer) clearTimeout(progressTimer);
   progressTimer = null;
   currentRunId = runId;
+  resetRunReportPreview();
   lastScrolledStepHash = "";
   currentRun = null;
   progressLoading = false;
@@ -866,6 +916,7 @@ compareRunSelect.addEventListener("change", () => {
 });
 compareRunButton.addEventListener("click", compareSelectedRun);
 compareReportPreviewButton.addEventListener("click", toggleCompareReportPreview);
+runReportPreviewButton.addEventListener("click", toggleRunReportPreview);
 
 saveForm.addEventListener("submit", async (event) => {
   event.preventDefault();
