@@ -58,8 +58,11 @@ class RetryPolicy:
         return RetryDecision(True, delay, "transient_failure")
 
 
+_DEFAULT_RETRY_POLICY = RetryPolicy()
+
+
 async def retry_async[T](operation: Callable[[int], Awaitable[T]], *,
-                      policy: RetryPolicy = RetryPolicy(),
+                      policy: RetryPolicy = _DEFAULT_RETRY_POLICY,
                       cancellation: CancellationToken | None = None,
                       retryable: Callable[[BaseException], bool] | None = None) -> T:
     """Retry transient failures; cancellation is terminal and interrupts backoff."""

@@ -83,6 +83,9 @@ class ProcessLimits:
         )
 
 
+_DEFAULT_PROCESS_LIMITS = ProcessLimits()
+
+
 @dataclass(frozen=True)
 class ProcessResult:
     """Immutable outcome suitable for storing alongside an agent run trace."""
@@ -175,7 +178,7 @@ class SubprocessRunner:
         *,
         cwd_root: str | os.PathLike[str],
         env_allowlist: Sequence[str] = (),
-        limits: ProcessLimits = ProcessLimits(),
+        limits: ProcessLimits = _DEFAULT_PROCESS_LIMITS,
         isolate: bool = True,
         read_only_roots: Sequence[str | os.PathLike[str]] = (),
         filesystem_resource_root: str = "workspace",

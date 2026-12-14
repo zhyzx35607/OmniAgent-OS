@@ -191,7 +191,9 @@ class FolderTaskManager:
             if local_task != "inventory":
                 raise ValueError(f"unsupported local task: {local_task}")
             if execution != "local" or documents or attachments:
-                raise ValueError("local inventory requires local execution without file attachments")
+                raise ValueError(
+                    "local inventory requires local execution without file attachments"
+                )
             return self._start_inventory_run(
                 instruction, local_task_data, artifact_declarations
             )
