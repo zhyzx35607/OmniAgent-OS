@@ -147,8 +147,24 @@
             </div>
             <p id="run-control-message" class="run-control-message" role="status" aria-live="polite" hidden></p>
             <button id="compare-current" class="text-button primary" type="button" hidden>与其他运行对比</button>
+            <div class="run-report-actions" role="group" aria-label="运行报告">
+              <button id="run-report-preview-button" class="text-button" type="button" aria-expanded="false" aria-controls="run-report-preview" disabled>预览运行报告</button>
+              <a id="run-report-markdown" class="text-button" href="#" download hidden>下载 Markdown 报告</a>
+              <a id="run-report-html" class="text-button" href="#" download hidden>下载 HTML 报告</a>
+            </div>
           </div>
         </div>
+        <section id="run-report-preview" class="card run-report-preview" aria-labelledby="run-report-preview-title" hidden>
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">运行报告</p>
+              <h2 id="run-report-preview-title">Markdown 报告预览</h2>
+            </div>
+          </div>
+          <p class="field-hint">报告基于已保存的运行记录生成，未记录的信息会在报告中标注。再次打开预览可读取最新记录。</p>
+          <p id="run-report-preview-message" class="message" role="status" aria-live="polite" hidden></p>
+          <pre id="run-report-preview-content" tabindex="0" hidden></pre>
+        </section>
         <ol id="run-control-log" class="run-control-log" aria-label="运行控制记录" hidden></ol>
 
         <div id="file-run-panel" class="file-run-layout" hidden>

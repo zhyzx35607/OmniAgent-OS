@@ -28,21 +28,17 @@ const resumeRunButton = document.querySelector("#resume-run");
 const cancelRunButton = document.querySelector("#cancel-run");
 const runControlMessage = document.querySelector("#run-control-message");
 const runControlLog = document.querySelector("#run-control-log");
+const runReportMarkdownLink = document.querySelector("#run-report-markdown");
+const runReportHtmlLink = document.querySelector("#run-report-html");
+const runReportPreviewButton = document.querySelector("#run-report-preview-button");
+const runReportPreview = document.querySelector("#run-report-preview");
+const runReportPreviewMessage = document.querySelector("#run-report-preview-message");
+const runReportPreviewContent = document.querySelector("#run-report-preview-content");
 const runArtifactsLink = document.createElement("a");
 runArtifactsLink.className = "text-button primary";
 runArtifactsLink.textContent = "查看运行成果";
 runArtifactsLink.hidden = true;
 document.querySelector(".run-overview-actions").append(runArtifactsLink);
-const runReportMarkdownLink = document.createElement("a");
-runReportMarkdownLink.className = "text-button";
-runReportMarkdownLink.textContent = "下载 Markdown 报告";
-runReportMarkdownLink.download = "";
-document.querySelector(".run-overview-actions").append(runReportMarkdownLink);
-const runReportHtmlLink = document.createElement("a");
-runReportHtmlLink.className = "text-button";
-runReportHtmlLink.textContent = "下载 HTML 报告";
-runReportHtmlLink.download = "";
-document.querySelector(".run-overview-actions").append(runReportHtmlLink);
 const runAgainLink = document.createElement("a");
 runAgainLink.className = "text-button primary";
 runAgainLink.textContent = "使用原参数重跑";
@@ -143,6 +139,8 @@ const state = {
   inputPreviewOpen: new Set(),
   pollTimer: null,
   controlAction: null,
+  runReportRunId: "",
+  runReportPreviewRequest: 0,
   recipes: [],
   recipe: null,
   recipeHistory: [],
@@ -392,6 +390,80 @@ function availableRunArtifacts() {
   return (state.run?.artifacts || []).filter((artifact) => artifact.status !== "missing");
 }
 
+function setRunReportPreviewMessage(message, kind = "") {
+  runReportPreviewMessage.textContent = message;
+  runReportPreviewMessage.classList.toggle("error", kind === "error");
+  runReportPreviewMessage.hidden = !message;
+}
+
+function resetRunReportPreview(runId = "") {
+  state.runReportRunId = runId;
+  state.runReportPreviewRequest += 1;
+  runReportPreview.hidden = true;
+  runReportPreview.setAttribute("aria-busy", "false");
+  runReportPreviewButton.disabled = !runId;
+  runReportPreviewButton.textContent = "预览运行报告";
+  runReportPreviewButton.setAttribute("aria-expanded", "false");
+  runReportPreviewContent.textContent = "";
+  runReportPreviewContent.hidden = true;
+  setRunReportPreviewMessage("");
+}
+
+function renderRunReportControls() {
+  const runId = state.run?.run_id || "";
+  if (state.runReportRunId !== runId) resetRunReportPreview(runId);
+  const encodedRunId = encodeURIComponent(runId);
+  runReportMarkdownLink.hidden = !runId;
+  runReportHtmlLink.hidden = !runId;
+  runReportMarkdownLink.href = `/api/runs/${encodedRunId}/report.md`;
+  runReportHtmlLink.href = `/api/runs/${encodedRunId}/report.html`;
+}
+
+async function toggleRunReportPreview() {
+  const runId = state.runReportRunId;
+  if (!runId) return;
+  if (!runReportPreview.hidden) {
+    resetRunReportPreview(runId);
+    return;
+  }
+
+  runReportPreview.hidden = false;
+  runReportPreview.setAttribute("aria-busy", "true");
+  runReportPreviewButton.textContent = "隐藏运行报告";
+  runReportPreviewButton.setAttribute("aria-expanded", "true");
+  runReportPreviewContent.hidden = true;
+  setRunReportPreviewMessage("正在加载运行报告…");
+  const requestId = ++state.runReportPreviewRequest;
+  let failureMessage = "无法加载运行报告，请检查本地服务后重试。";
+  try {
+    const response = await fetch(`/api/runs/${encodeURIComponent(runId)}/report.md`, {
+      headers: { Accept: "text/markdown" },
+    });
+    const markdown = await response.text();
+    if (!response.ok) {
+      failureMessage = response.status === 404
+        ? "未找到此运行的报告，运行记录可能已被移除。"
+        : "运行报告暂时无法生成，请稍后重试。";
+      throw new Error(failureMessage);
+    }
+    if (!markdown.trim()) {
+      failureMessage = "运行报告暂无可显示的内容，请稍后重试。";
+      throw new Error(failureMessage);
+    }
+    if (requestId !== state.runReportPreviewRequest || state.run?.run_id !== runId) return;
+    runReportPreviewContent.textContent = markdown;
+    runReportPreviewContent.hidden = false;
+    setRunReportPreviewMessage("");
+  } catch {
+    if (requestId !== state.runReportPreviewRequest || state.run?.run_id !== runId) return;
+    setRunReportPreviewMessage(failureMessage, "error");
+  } finally {
+    if (requestId === state.runReportPreviewRequest) {
+      runReportPreview.setAttribute("aria-busy", "false");
+    }
+  }
+}
+
 function renderRun() {
   if (!state.run) return;
   const fileRun = isFileRun();
@@ -415,9 +487,7 @@ function renderRun() {
   runArtifactsLink.hidden = availableArtifacts.length === 0;
   runArtifactsLink.href = `/run-artifacts?run_id=${encodeURIComponent(state.run.run_id)}`;
   runArtifactsLink.textContent = `查看运行成果（${availableArtifacts.length}）`;
-  const encodedRunId = encodeURIComponent(state.run.run_id);
-  runReportMarkdownLink.href = `/api/runs/${encodedRunId}/report.md`;
-  runReportHtmlLink.href = `/api/runs/${encodedRunId}/report.html`;
+  renderRunReportControls();
   const hasWorkflowInputs = state.run.inputs
     && typeof state.run.inputs === "object"
     && !Array.isArray(state.run.inputs);
@@ -1600,6 +1670,7 @@ async function startRun() {
   state.submitting = true;
   updateSubmitButton();
   setMessage("");
+  resetRunReportPreview();
   runSection.hidden = false;
   runSummary.textContent = state.attachments.length
     ? "正在准备输入文件…"
@@ -2696,6 +2767,7 @@ artifactFilter.addEventListener("change", renderArtifacts);
 pauseRunButton.addEventListener("click", () => void controlRun("pause"));
 resumeRunButton.addEventListener("click", () => void controlRun("resume"));
 cancelRunButton.addEventListener("click", () => void controlRun("cancel"));
+runReportPreviewButton.addEventListener("click", toggleRunReportPreview);
 openRunForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   await openRun(openRunId.value);

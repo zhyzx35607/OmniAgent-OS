@@ -2,7 +2,7 @@
 
 OmniAgent-OS 是一个轻量级 Python 智能体工作流框架。它提供可重复执行的工作流、受能力约束的工具调用、本地运行记录和浏览器工作区，帮助开发者在本机创建、运行、检查和恢复任务。浏览器工作区默认只监听本机地址；模型服务凭据由使用者自行配置。
 
-## 功能概览
+## 功能亮点
 
 - 通过浏览器创建和运行工作流，实时查看步骤进度、运行记录及生成的文件。
 - 在工作流中加入人工确认或人工输入步骤，暂停运行，等待用户审核或补充内容后继续。
@@ -25,6 +25,8 @@ python3 -m pip install -e .
 python3 -m pip install -e '.[dev]'
 ```
 
+安装后可通过 `omniagent --help` 查看命令；不安装项目时，也可使用 `PYTHONPATH=src python3 -m omniagent.cli ...` 从源码运行。
+
 ## 快速开始
 
 先运行离线模拟，验证 Python 环境和源码入口。该命令不需要安装项目、模型密钥或网络服务：
@@ -35,7 +37,7 @@ PYTHONPATH=src python3 -B -m omniagent.cli run '本地冷启动验证' --offline
 
 成功时输出包含 `status: completed` 和 `provider: mock`。命令会在当前目录创建运行数据和产物目录；建议在临时目录运行，或用 `--trace`、`--scheduler`、`--artifacts` 指定文件位置。
 
-## 启动本地工作区
+## 一键启动本地工作区
 
 安装项目后，在仓库根目录启动浏览器工作区：
 
@@ -43,14 +45,22 @@ PYTHONPATH=src python3 -B -m omniagent.cli run '本地冷启动验证' --offline
 omniagent folder-tasks web --host 127.0.0.1 --port 8765 --data-dir .folder_tasks
 ```
 
-然后打开 <http://127.0.0.1:8765/>。在“工作流”页面创建、编辑和启动工作流，在“运行记录”查看进度与结果；也可直接打开 <http://127.0.0.1:8765/workflow-templates> 浏览、导入或导出模板，并创建可编辑的工作流副本。运行数据会保存在 `.folder_tasks/`。也可不安装项目，直接从源码启动：
+然后打开 <http://127.0.0.1:8765/>。在“工作流”页面创建、编辑和启动工作流，在“运行记录”查看进度与结果。也可将安装和启动合并为一次操作：
+
+```sh
+python3 -m pip install -e . && omniagent folder-tasks web --host 127.0.0.1 --port 8765 --data-dir .folder_tasks
+```
+
+默认仅监听本机回环地址，不会开放匿名公网执行入口。需要模型的任务应先配置相应服务商凭据；下方本地示例只使用本地步骤，无需模型服务或密钥。
+
+也可不安装项目，直接从源码启动工作区：
 
 ```sh
 PYTHONPATH=src python3 -m omniagent.cli folder-tasks web \
   --host 127.0.0.1 --port 8765 --data-dir .folder_tasks
 ```
 
-默认仅监听本机回环地址，不会开放匿名公网执行入口。需要模型的任务应先配置相应服务商的凭据；下方人工输入示例只使用本地步骤，无需模型服务或密钥。
+运行数据保存在 `.folder_tasks/`。打开 <http://127.0.0.1:8765/workflow-templates> 可浏览、导入和导出模板，并创建可编辑的工作流副本。
 
 ## 创建并运行第一个工作流
 
@@ -181,17 +191,55 @@ python3 -m pytest tests/test_table_runs_acceptance.py -q
 
 打开浏览器工作区的“运行记录”，进入某次运行详情页后，可点击“预览 Markdown 报告”在线查看，也可点击“下载 Markdown 报告”或“下载 HTML 报告”导出。HTML 文件可直接用浏览器预览；Markdown 文件可用 VS Code 等编辑器打开。命令行也可将 `run-replay` 保存的运行记录导出到指定路径。网页工作区和 `run-replay` 使用不同的运行数据目录，完整命令示例见[报告导出指南](docs/run-report-export.md)。
 
+手动体验真实网页运行与导出，可在仓库根目录复制执行：
+
+```sh
+python3 -m pip install -e .
+omniagent folder-tasks web --host 127.0.0.1 --port 8765 \
+  --data-dir "${TMPDIR:-/tmp}/omniagent-run-report-demo"
+```
+
+打开 <http://127.0.0.1:8765/run-workflows?new=1>，填写名称，将[示例工作流](examples/run-replay/workflow.json)的 `objective` 填入“说明”、`tasks` 数组填入“任务与连接关系”。点击“创建工作流”→“运行工作流”，自动进入 `/run-replay/<RUN_ID>`；等待状态为“成功”，再点击“下载 Markdown 报告”。浏览器保存的文件名为 `workflow-run-<RUN_ID>.md`，下载路径为 `/api/run-replay/<RUN_ID>/report.md`，报告包含任务目标、三个阶段的输出及最终结果。
+
+下面的命令创建一次真实的三步本地工作流运行，并导出两种格式的报告。请先按上文安装项目，再在仓库根目录复制执行；无需模型服务或密钥：
+
+```sh
+set -eu
+: "${TMPDIR:?请先设置 TMPDIR，并将临时文件保存在该目录中}"
+DEMO_DIR=$(mktemp -d "$TMPDIR/omniagent-run-report.XXXXXX")
+RUNS="$DEMO_DIR/runs"
+ARTIFACTS="$DEMO_DIR/artifacts"
+
+RUN_JSON=$(omniagent run-replay create \
+  --workflow examples/run-replay/workflow.json \
+  --runs "$RUNS" --artifacts "$ARTIFACTS")
+RUN_ID=$(printf '%s' "$RUN_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
+
+omniagent run-report "$RUN_ID" --format markdown \
+  --output "$DEMO_DIR/$RUN_ID.md" --runs "$RUNS" --artifacts "$ARTIFACTS"
+omniagent run-report "$RUN_ID" --format html \
+  --output "$DEMO_DIR/$RUN_ID.html" --runs "$RUNS" --artifacts "$ARTIFACTS"
+
+printf '报告目录：%s\n' "$DEMO_DIR"
+```
+
+导出已有运行时，将 `RUN_ID` 替换为实际运行编号，并使用创建该运行时相同的 `--runs` 和 `--artifacts` 目录。`--format` 支持 `markdown` 和 `html`，默认为 Markdown；不提供 `--output` 时，报告保存在当前目录，文件名为 `omniagent-run-<运行编号>.md` 或 `.html`。网页工作区中的运行请使用详情页下载入口，不要将 `--data-dir` 直接作为 `run-report --runs`。
+
 运行报告包含输入、各步骤的状态与输入输出，以及最终结果；对于已重试的步骤，报告也会列出各次尝试的状态、错误和输出，重试记录还会显示开始与结束时间。分享前请检查是否包含不应公开的信息。可在本仓库运行以下命令，验证报告生成与网页下载接口：
 
 ```sh
 python3 -m pytest tests/test_run_reports.py -q
 ```
 
-也可运行真实应用冒烟脚本：它会通过 CLI 执行示例工作流、启动本地网页入口，并检查运行详情预览及 Markdown、HTML 下载内容。临时运行数据保存在 `$TMPDIR` 下：
+也可复制以下命令运行端到端冒烟：脚本通过真实工作区入口，在 Chromium 中创建上述示例并点击“运行工作流”，随后从运行详情点击预览及 Markdown、HTML 下载。它会核验下载的 Markdown 中的任务目标、每个阶段的成功状态与实际输出、最终结果，并确认预览与下载一致；无需模型服务或密钥，临时数据和下载文件在结束时自动清理（使用 `$TMPDIR`，未设置时使用系统临时目录）。
 
 ```sh
-python scripts/smoke_run_report.py
+python3 -m pip install -e '.[browser]'
+python3 -m playwright install chromium
+python scripts/smoke_run_report_export.py
 ```
+
+已有 Chromium 时可省略安装浏览器的命令，或设置 `PLAYWRIGHT_BROWSERS_PATH` / `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指向现有浏览器；脚本不会自行下载或跳过浏览器验证。
 
 示例报告：[合成数据 Markdown 示例](examples/run-reports/synthetic-workflow-report.md) · [Markdown](examples/run-reports/launch-brief.md) · [HTML](examples/run-reports/launch-brief.html)
 

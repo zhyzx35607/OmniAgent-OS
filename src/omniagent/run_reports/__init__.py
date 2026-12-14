@@ -97,11 +97,14 @@ def _render_markdown(run: Mapping[str, Any]) -> str:
                         f"<details><summary>{attempt_heading}输出</summary>\n\n"
                         f"{_code_block(_json_text(attempt.get('output')))}\n\n</details>",
                     ])
+        output = _code_block(_json_text(step.get("output")))
+        if not _has_result(step.get("output")):
+            output = f"此步骤尚无输出结果。\n\n{output}"
         lines.extend([
             "",
             f"<details><summary>输入</summary>\n\n{_code_block(_json_text(step.get('input')))}\n\n</details>",
             "",
-            f"<details><summary>输出</summary>\n\n{_code_block(_json_text(step.get('output')))}\n\n</details>",
+            f"<details><summary>输出</summary>\n\n{output}\n\n</details>",
             "",
         ])
     lines.extend(["## 最终结果", ""])
@@ -168,12 +171,16 @@ def _render_html(run: Mapping[str, Any]) -> str:
                 f'{attempt_failure}{output}</div>'
             )
         attempt_sections = "".join(attempts)
+        step_output_note = (
+            "<p>此步骤尚无输出结果。</p>" if not _has_result(step.get("output")) else ""
+        )
         step_sections.append(
             f'<section class="step" id="step-{index}">'
             f'<h3>第 {index} 步：{step_id}</h3>'
             f'<p>状态：{status}　耗时：{duration}</p>{failure}{attempt_sections}'
             f'<details><summary>输入</summary><pre>{html.escape(_json_text(step.get("input")))}</pre></details>'
-            f'<details><summary>输出</summary><pre>{html.escape(_json_text(step.get("output")))}</pre></details>'
+            f'<details><summary>输出</summary>{step_output_note}'
+            f'<pre>{html.escape(_json_text(step.get("output")))}</pre></details>'
             "</section>"
         )
     final_result, explanation = _final_result(run, steps)
@@ -298,12 +305,9 @@ def _task_goal(run: Mapping[str, Any], workflow: Mapping[str, Any]) -> Any:
 def _final_result(
     run: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]
 ) -> tuple[Any, str]:
-    if "final_output" in run:
-        return run["final_output"], ""
-    if "final_result" in run:
-        return run["final_result"], ""
-    if "result" in run:
-        return run["result"], ""
+    for key in ("final_output", "final_result", "result"):
+        if _has_result(run.get(key)):
+            return run[key], ""
 
     status = run.get("status")
     if status == "failed":
@@ -312,11 +316,26 @@ def _final_result(
         if error not in (None, ""):
             explanation += f" 运行说明：{_value_text(error)}"
         return None, explanation
+    if status not in (None, "", "succeeded"):
+        return None, f"运行状态为{_status(status)}，未生成最终结果。"
 
     completed = [step for step in steps if step.get("status") == "succeeded"]
     if completed:
-        return completed[-1].get("output"), ""
+        if any(step.get("status") not in ("succeeded", "skipped") for step in steps):
+            return None, "步骤尚未全部完成，未生成最终结果。"
+        output = completed[-1].get("output")
+        if _has_result(output):
+            return output, ""
+        return None, "最后一个成功步骤尚无输出，未生成最终结果。"
     return None, "尚无步骤生成最终结果。" if not steps else "尚无成功步骤生成结果。"
+
+
+def _has_result(value: Any) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, (str, Mapping, Sequence)):
+        return bool(value)
+    return True
 
 
 def _steps(value: Any) -> list[Mapping[str, Any]]:
