@@ -74,91 +74,154 @@ def _render_markdown(comparison: Mapping[str, Any]) -> str:
     left = _mapping(comparison.get("left"))
     right = _mapping(comparison.get("right"))
     summary = _mapping(comparison.get("summary"))
+    objective = _mapping(comparison.get("objective"))
+    final_result = _mapping(comparison.get("final_result"))
     parameters = _mapping(comparison.get("parameters"))
     lines = ["# 工作流运行比较报告", ""]
 
     lines.extend(["## 运行概览", ""])
     for label, run in (("左侧运行", left), ("右侧运行", right)):
-        lines.extend([
-            f"### {label}",
+        lines.extend(
+            [
+                f"### {label}",
+                "",
+                f"- 运行 ID：{_markdown_code(run.get('run_id'))}",
+                f"- 状态：{_markdown_text(run.get('status'))}",
+                f"- 类型：{_markdown_text(run.get('kind'))}",
+                f"- 步骤数：{_markdown_text(run.get('step_count'))}",
+                f"- 运行详情：{_markdown_link(run.get('detail_url'), '打开运行详情')}",
+                "",
+            ]
+        )
+    lines.extend(
+        [
+            "### 比较摘要",
             "",
-            f"- 运行 ID：{_markdown_code(run.get('run_id'))}",
-            f"- 状态：{_markdown_text(run.get('status'))}",
-            f"- 类型：{_markdown_text(run.get('kind'))}",
-            f"- 步骤数：{_markdown_text(run.get('step_count'))}",
-            f"- 运行详情：{_markdown_link(run.get('detail_url'), '打开运行详情')}",
+            f"- 总体状态：{_markdown_text(summary.get('status'))}",
+            f"- 对齐步骤：{_markdown_text(summary.get('step_count'), '0')}",
+            f"- 变化步骤：{_markdown_text(summary.get('changed_steps'), '0')}",
+            f"- 新增步骤：{_markdown_text(summary.get('added_steps'), '0')}",
+            f"- 移除步骤：{_markdown_text(summary.get('removed_steps'), '0')}",
+            f"- 参数差异：{_markdown_text(summary.get('parameter_differences'), '0')}",
+            f"- 失败或超时步骤：{_markdown_text(summary.get('failures'), '0')}",
             "",
-        ])
-    lines.extend([
-        "### 比较摘要",
-        "",
-        f"- 总体状态：{_markdown_text(summary.get('status'))}",
-        f"- 对齐步骤：{_markdown_text(summary.get('step_count'), '0')}",
-        f"- 变化步骤：{_markdown_text(summary.get('changed_steps'), '0')}",
-        f"- 新增步骤：{_markdown_text(summary.get('added_steps'), '0')}",
-        f"- 移除步骤：{_markdown_text(summary.get('removed_steps'), '0')}",
-        f"- 参数差异：{_markdown_text(summary.get('parameter_differences'), '0')}",
-        f"- 失败或超时步骤：{_markdown_text(summary.get('failures'), '0')}",
-        "",
-        "## 参数",
-        "",
-        "### 左侧运行参数",
-        "",
-        _markdown_json(parameters.get("left", {})),
-        "",
-        "### 右侧运行参数",
-        "",
-        _markdown_json(parameters.get("right", {})),
-        "",
-        "### 参数差异",
-        "",
-    ])
+            "## 任务目标",
+            "",
+            f"- 是否变化：{'是' if objective.get('changed') else '否'}",
+            "",
+        ]
+    )
+    for label, key in (("左侧运行", "left"), ("右侧运行", "right")):
+        lines.extend(
+            [
+                f"### {label}任务目标",
+                "",
+                _markdown_text(objective.get(key)),
+                "",
+            ]
+        )
+
+    lines.extend(
+        [
+            "## 最终结果",
+            "",
+            f"- 是否变化：{'是' if final_result.get('changed') else '否'}",
+            "",
+        ]
+    )
+    for label, key, run in (("左侧运行", "left", left), ("右侧运行", "right", right)):
+        result = _mapping(final_result.get(key))
+        status = result.get("status", run.get("status"))
+        outputs = _mapping(result.get("outputs"))
+        lines.extend(
+            [
+                f"### {label}最终结果",
+                "",
+                f"- 状态：{_markdown_text(status)}",
+                "",
+            ]
+        )
+        if status != "succeeded" or not outputs:
+            lines.extend(["未生成最终结果。", ""])
+            continue
+        for step_id, output in outputs.items():
+            lines.extend(
+                [
+                    f"#### 终端步骤 {_markdown_code(step_id)}",
+                    "",
+                    _markdown_json(output),
+                    "",
+                ]
+            )
+
+    lines.extend(
+        [
+            "## 参数",
+            "",
+            "### 左侧运行参数",
+            "",
+            _markdown_json(parameters.get("left", {})),
+            "",
+            "### 右侧运行参数",
+            "",
+            _markdown_json(parameters.get("right", {})),
+            "",
+            "### 参数差异",
+            "",
+        ]
+    )
     parameter_differences = _rows(parameters.get("differences"))
     if not parameter_differences:
         lines.extend(["两个运行的参数没有差异。", ""])
     for difference in parameter_differences:
-        lines.extend([
-            f"#### {_markdown_code(difference.get('step_id'))} · "
-            f"{_markdown_code(difference.get('field'))} "
-            f"({_markdown_text(difference.get('change'))})",
-            "",
-            "左侧值：",
-            "",
-            _markdown_json(difference.get("left")),
-            "",
-            "右侧值：",
-            "",
-            _markdown_json(difference.get("right")),
-            "",
-        ])
+        lines.extend(
+            [
+                f"#### {_markdown_code(difference.get('step_id'))} · "
+                f"{_markdown_code(difference.get('field'))} "
+                f"({_markdown_text(difference.get('change'))})",
+                "",
+                "左侧值：",
+                "",
+                _markdown_json(difference.get("left")),
+                "",
+                "右侧值：",
+                "",
+                _markdown_json(difference.get("right")),
+                "",
+            ]
+        )
 
     failures = _rows(comparison.get("failures"))
     lines.extend(["## 失败步骤", ""])
     if not failures:
         lines.extend(["没有失败或超时步骤。", ""])
     for failure in failures:
-        lines.extend([
-            f"### {_markdown_code(failure.get('run_id'))} · "
-            f"{_markdown_code(failure.get('step_id'))}",
-            "",
-            f"- 状态：{_markdown_text(failure.get('status'))}",
-            f"- 运行详情：{_markdown_link(failure.get('detail_url'), '打开运行详情')}",
-            f"- 步骤：{_markdown_link(failure.get('step_url'), '打开失败步骤')}",
-            "- 错误信息：",
-            "",
-            _markdown_json(failure.get("error")),
-            "",
-        ])
+        lines.extend(
+            [
+                f"### {_markdown_code(failure.get('run_id'))} · "
+                f"{_markdown_code(failure.get('step_id'))}",
+                "",
+                f"- 状态：{_markdown_text(failure.get('status'))}",
+                f"- 运行详情：{_markdown_link(failure.get('detail_url'), '打开运行详情')}",
+                f"- 步骤：{_markdown_link(failure.get('step_url'), '打开失败步骤')}",
+                "- 错误信息：",
+                "",
+                _markdown_json(failure.get("error")),
+                "",
+            ]
+        )
 
     steps = _rows(comparison.get("steps"))
     lines.extend(["## 步骤对比", ""])
     if not steps:
         lines.extend(["没有可比较的步骤。", ""])
     for step in steps:
-        lines.extend([
-            f"### {_markdown_code(step.get('step_id'))} · {_markdown_text(step.get('change'))}",
-            "",
-        ])
+        lines.extend(
+            [
+                f"### {_markdown_code(step.get('step_id'))} · {_markdown_text(step.get('change'))}",
+                "",
+            ]
+        )
         differences = step.get("differences")
         if isinstance(differences, list) and differences:
             labels = "、".join(_markdown_text(difference) for difference in differences)
@@ -169,24 +232,26 @@ def _render_markdown(comparison: Mapping[str, Any]) -> str:
             if not isinstance(side, Mapping):
                 lines.extend(["此运行中没有对应步骤。", ""])
                 continue
-            lines.extend([
-                f"- 状态：{_markdown_text(side.get('status'))}",
-                f"- 耗时（秒）：{_markdown_text(side.get('duration'))}",
-                f"- 运行详情：{_markdown_link(side.get('detail_url'), '打开运行详情')}",
-                f"- 步骤：{_markdown_link(side.get('step_url'), '打开此运行中的步骤')}",
-                "- 错误信息：",
-                "",
-                _markdown_json(side.get("error")),
-                "",
-                "输入：",
-                "",
-                _markdown_json(side.get("input")),
-                "",
-                "输出：",
-                "",
-                _markdown_json(side.get("output")),
-                "",
-            ])
+            lines.extend(
+                [
+                    f"- 状态：{_markdown_text(side.get('status'))}",
+                    f"- 耗时（秒）：{_markdown_text(side.get('duration'))}",
+                    f"- 运行详情：{_markdown_link(side.get('detail_url'), '打开运行详情')}",
+                    f"- 步骤：{_markdown_link(side.get('step_url'), '打开此运行中的步骤')}",
+                    "- 错误信息：",
+                    "",
+                    _markdown_json(side.get("error")),
+                    "",
+                    "输入：",
+                    "",
+                    _markdown_json(side.get("input")),
+                    "",
+                    "输出：",
+                    "",
+                    _markdown_json(side.get("output")),
+                    "",
+                ]
+            )
     return "\n".join(lines)
 
 

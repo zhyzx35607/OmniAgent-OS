@@ -84,3 +84,10 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
+ignore = ["UP038"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = [
+    "omniagent.cancellation.retry.RetryPolicy",
+    "omniagent.capability_sandbox.process.ProcessLimits",
+]

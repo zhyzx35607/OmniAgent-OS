@@ -33,6 +33,8 @@ const compareReportMarkdownLink = document.querySelector("#compare-report-markdo
 const compareSummary = document.querySelector("#compare-summary");
 const compareFailuresPanel = document.querySelector("#compare-failures-panel");
 const compareFailures = document.querySelector("#compare-failures");
+const compareObjective = document.querySelector("#compare-objective");
+const compareFinalResult = document.querySelector("#compare-final-result");
 const compareParameters = document.querySelector("#compare-parameters");
 const compareSteps = document.querySelector("#compare-steps");
 const humanInputPanel = document.querySelector("#human-input-panel");
@@ -292,6 +294,61 @@ function appendCompareSide(parent, label, run, runId, stepId) {
   return side;
 }
 
+function renderCompareObjective(comparison) {
+  const objective = comparison.objective || {};
+  const change = compareObjective.querySelector(".rt-compare-change");
+  change.textContent = objective.changed ? "目标不同" : "目标相同";
+  change.dataset.changed = String(Boolean(objective.changed));
+  const columns = compareObjective.querySelector(".rt-compare-columns");
+  columns.replaceChildren();
+  for (const [key, label] of [["left", "当前运行"], ["right", "所选运行"]]) {
+    const side = el("div", "rt-compare-side");
+    side.dataset.side = key;
+    const runId = comparison[key]?.run_id || (key === "left" ? currentRunId : compareRunSelect.value);
+    const heading = el("div", "rt-compare-side-heading");
+    heading.append(el("strong", "", `${label} · ${runLabel(runId)}`));
+    side.append(heading);
+    const value = objective[key];
+    side.append(value === null || value === undefined
+      ? el("p", "rt-compare-missing", "未设置任务目标")
+      : el("pre", "", formatOutput(value)));
+    columns.append(side);
+  }
+}
+
+function renderCompareFinalResult(comparison) {
+  const finalResult = comparison.final_result || {};
+  const change = compareFinalResult.querySelector(".rt-compare-change");
+  change.textContent = finalResult.changed ? "最终结果不同" : "最终结果相同";
+  change.dataset.changed = String(Boolean(finalResult.changed));
+  const columns = compareFinalResult.querySelector(".rt-compare-columns");
+  columns.replaceChildren();
+  for (const [key, label] of [["left", "当前运行"], ["right", "所选运行"]]) {
+    const result = finalResult[key] || {};
+    const status = String(result.status || comparison[key]?.status || "").toLowerCase();
+    const side = el("div", "rt-compare-side");
+    side.dataset.side = key;
+    side.dataset.status = status;
+    const runId = comparison[key]?.run_id || (key === "left" ? currentRunId : compareRunSelect.value);
+    const heading = el("div", "rt-compare-side-heading");
+    const state = el("span", "rt-step-state", statusName(status));
+    state.dataset.status = status;
+    heading.append(el("strong", "", `${label} · ${runLabel(runId)}`), state);
+    side.append(heading);
+    const outputs = status === "succeeded" && result.outputs && typeof result.outputs === "object" && !Array.isArray(result.outputs)
+      ? Object.entries(result.outputs)
+      : [];
+    if (!outputs.length) side.append(el("p", "rt-compare-missing", "未生成最终结果"));
+    for (const [stepId, output] of outputs) {
+      const field = el("div", "rt-compare-value rt-compare-terminal-output");
+      field.dataset.stepId = stepId;
+      field.append(el("strong", "", `终端步骤 · ${stepId}`), el("pre", "", formatOutput(output)));
+      side.append(field);
+    }
+    columns.append(side);
+  }
+}
+
 function renderCompareParameters(comparison) {
   compareParameters.replaceChildren();
   const parameters = comparison.parameters || {};
@@ -399,6 +456,8 @@ function renderComparison(comparison) {
         }];
       }));
   renderCompareFailures(failures);
+  renderCompareObjective(comparison);
+  renderCompareFinalResult(comparison);
   renderCompareParameters(comparison);
   renderCompareSteps(comparison);
 }

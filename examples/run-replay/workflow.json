@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "id": "launch-brief",
+  "objective": "整理产品发布信息，生成可发布的简报。",
   "max_concurrency": 1,
   "tasks": [
     {

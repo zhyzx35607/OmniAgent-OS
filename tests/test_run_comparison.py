@@ -15,6 +15,7 @@ def test_compares_two_executed_workflows_and_aligns_unmatched_steps(tmp_path, ca
             {
                 "schema_version": 1,
                 "id": "before",
+                "objective": "Prepare the May launch",
                 "tasks": [
                     {"id": "research", "payload": {"operation": "copy", "input": "May"}},
                     {
@@ -37,6 +38,7 @@ def test_compares_two_executed_workflows_and_aligns_unmatched_steps(tmp_path, ca
             {
                 "schema_version": 1,
                 "id": "after",
+                "objective": "Review the June launch",
                 "tasks": [
                     {"id": "research", "payload": {"operation": "copy", "input": "June"}},
                     {
@@ -66,6 +68,22 @@ def test_compares_two_executed_workflows_and_aligns_unmatched_steps(tmp_path, ca
     comparison = store.compare(before["run_id"], after["run_id"])
     steps = {step["step_id"]: step for step in comparison["steps"]}
 
+    assert comparison["objective"] == {
+        "left": "Prepare the May launch",
+        "right": "Review the June launch",
+        "changed": True,
+    }
+    assert comparison["final_result"] == {
+        "left": {
+            "status": "succeeded",
+            "outputs": {"publish": "Draft: May [ready]"},
+        },
+        "right": {
+            "status": "succeeded",
+            "outputs": {"review": "Review: June [checked]"},
+        },
+        "changed": True,
+    }
     assert steps["research"]["change"] == "changed"
     assert {"input", "output"} <= set(steps["research"]["differences"])
     assert steps["research"]["left"]["input"]["payload"]["input"] == "May"
@@ -145,26 +163,227 @@ def test_compares_two_executed_workflows_and_aligns_unmatched_steps(tmp_path, ca
     history = json.loads(capsys.readouterr().out)
     assert {run["run_id"] for run in history} == {before["run_id"], after["run_id"]}
 
-    assert run_replay_main([
-        "compare", before["run_id"], after["run_id"],
-        "--runs", str(runs), "--artifacts", str(artifacts),
-    ]) == 0
+    assert (
+        run_replay_main(
+            [
+                "compare",
+                before["run_id"],
+                after["run_id"],
+                "--runs",
+                str(runs),
+                "--artifacts",
+                str(artifacts),
+            ]
+        )
+        == 0
+    )
     rendered = capsys.readouterr().out
+    assert "任务目标：有差异" in rendered
+    assert "Prepare the May launch" in rendered
+    assert "最终结果：有差异" in rendered
     assert "步骤 research：changed" in rendered
     assert (
-        'input：{"dependencies": {}, "payload": {"input": "May", "operation": "copy"}}'
-        in rendered
+        'input：{"dependencies": {}, "payload": {"input": "May", "operation": "copy"}}' in rendered
     )
     assert "步骤 publish：removed" in rendered
     assert "此运行中没有此步骤" in rendered
     assert f"/run-replay/{before['run_id']}" in rendered
 
-    assert run_replay_main([
-        "compare", before["run_id"], after["run_id"],
-        "--runs", str(runs), "--artifacts", str(artifacts), "--format", "json",
-    ]) == 0
+    assert (
+        run_replay_main(
+            [
+                "compare",
+                before["run_id"],
+                after["run_id"],
+                "--runs",
+                str(runs),
+                "--artifacts",
+                str(artifacts),
+                "--format",
+                "json",
+            ]
+        )
+        == 0
+    )
     cli_comparison = json.loads(capsys.readouterr().out)
     assert cli_comparison["steps"] == comparison["steps"]
+    assert cli_comparison["objective"] == comparison["objective"]
+    assert cli_comparison["final_result"] == comparison["final_result"]
+
+
+def test_objective_only_change_marks_comparison_changed(tmp_path):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow_paths = [tmp_path / "left.json", tmp_path / "right.json"]
+    for workflow_path, workflow_id, objective in zip(
+        workflow_paths,
+        ("left", "right"),
+        ("Summarize the release", "Summarize the release clearly"),
+        strict=True,
+    ):
+        workflow_path.write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "id": workflow_id,
+                    "objective": objective,
+                    "tasks": [{"id": "summary", "payload": {"operation": "copy", "input": "same"}}],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    left_run = create_run(workflow_paths[0], runs=runs, artifacts=artifacts)
+    right_run = create_run(workflow_paths[1], runs=runs, artifacts=artifacts)
+    for run in (left_run, right_run):
+        record_path = runs / f"{run['run_id']}.json"
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        for step in record["steps"].values():
+            step["duration_ms"] = 0
+        record_path.write_text(json.dumps(record), encoding="utf-8")
+
+    comparison = RunComparisonStore(runs, artifacts).compare(
+        left_run["run_id"], right_run["run_id"]
+    )
+
+    assert comparison["objective"] == {
+        "left": "Summarize the release",
+        "right": "Summarize the release clearly",
+        "changed": True,
+    }
+    assert comparison["final_result"] == {
+        "left": {"status": "succeeded", "outputs": {"summary": "same"}},
+        "right": {"status": "succeeded", "outputs": {"summary": "same"}},
+        "changed": False,
+    }
+    assert comparison["summary"] == {
+        "status": "changed",
+        "step_count": 1,
+        "changed_steps": 0,
+        "added_steps": 0,
+        "removed_steps": 0,
+        "parameter_differences": 0,
+        "failures": 0,
+    }
+
+
+def test_objective_falls_back_from_run_to_task_and_workflow_metadata(tmp_path):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow = tmp_path / "workflow.json"
+    workflow.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "objective-fallback",
+                "objective": "Workflow objective",
+                "tasks": [{"id": "result", "payload": {"operation": "copy", "input": "same"}}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    runs_by_level = {}
+    for level in ("run", "task", "workflow"):
+        run = create_run(workflow, runs=runs, artifacts=artifacts)
+        runs_by_level[level] = run
+        record_path = runs / f"{run['run_id']}.json"
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        if level == "run":
+            record["objective"] = "Run objective"
+            record["task_goal"] = "Lower-priority run goal"
+            record["task"] = {"objective": "Task objective"}
+        elif level == "task":
+            record["task"] = {"objective": "Task objective"}
+        record_path.write_text(json.dumps(record), encoding="utf-8")
+
+    store = RunComparisonStore(runs, artifacts)
+    run_to_task = store.compare(runs_by_level["run"]["run_id"], runs_by_level["task"]["run_id"])
+    task_to_workflow = store.compare(
+        runs_by_level["task"]["run_id"], runs_by_level["workflow"]["run_id"]
+    )
+
+    assert run_to_task["objective"] == {
+        "left": "Run objective",
+        "right": "Task objective",
+        "changed": True,
+    }
+    assert task_to_workflow["objective"] == {
+        "left": "Task objective",
+        "right": "Workflow objective",
+        "changed": True,
+    }
+
+
+def test_final_result_includes_each_successful_dag_terminal(tmp_path):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow = tmp_path / "branching.json"
+    workflow.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "branching",
+                "tasks": [
+                    {"id": "source", "payload": {"operation": "copy", "input": "source"}},
+                    {
+                        "id": "left-terminal",
+                        "depends_on": ["source"],
+                        "payload": {"operation": "prefix", "prefix": "left: "},
+                    },
+                    {
+                        "id": "right-terminal",
+                        "depends_on": ["source"],
+                        "payload": {"operation": "append", "suffix": " :right"},
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    run = create_run(workflow, runs=runs, artifacts=artifacts)
+    comparison = RunComparisonStore(runs, artifacts).compare(run["run_id"], run["run_id"])
+
+    assert comparison["final_result"] == {
+        "left": {
+            "status": "succeeded",
+            "outputs": {
+                "left-terminal": "left: source",
+                "right-terminal": "source :right",
+            },
+        },
+        "right": {
+            "status": "succeeded",
+            "outputs": {
+                "left-terminal": "left: source",
+                "right-terminal": "source :right",
+            },
+        },
+        "changed": False,
+    }
+
+
+def test_old_run_without_objective_metadata_reports_none(tmp_path):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow = tmp_path / "legacy.json"
+    workflow.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "legacy",
+                "tasks": [{"id": "result", "payload": {"operation": "copy", "input": "done"}}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    run = create_run(workflow, runs=runs, artifacts=artifacts)
+    comparison = RunComparisonStore(runs, artifacts).compare(run["run_id"], run["run_id"])
+
+    assert comparison["objective"] == {"left": None, "right": None, "changed": False}
+    assert comparison["summary"]["status"] == "unchanged"
 
 
 def test_comparison_includes_persisted_failure_details_and_replay_inputs(tmp_path):
@@ -172,11 +391,13 @@ def test_comparison_includes_persisted_failure_details_and_replay_inputs(tmp_pat
     artifacts = tmp_path / "artifacts"
     workflow = tmp_path / "workflow.json"
     workflow.write_text(
-        json.dumps({
-            "schema_version": 1,
-            "id": "failure-case",
-            "tasks": [{"id": "draft", "payload": {"operation": "copy", "input": "original"}}],
-        }),
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "failure-case",
+                "tasks": [{"id": "draft", "payload": {"operation": "copy", "input": "original"}}],
+            }
+        ),
         encoding="utf-8",
     )
     original = create_run(workflow, runs=runs, artifacts=artifacts)
@@ -197,26 +418,28 @@ def test_comparison_includes_persisted_failure_details_and_replay_inputs(tmp_pat
     replay_record["workflow"]["tasks"][0]["payload"]["input"] = "revised"
     replay_path.write_text(json.dumps(replay_record), encoding="utf-8")
 
-    comparison = RunComparisonStore(runs, artifacts).compare(
-        original["run_id"], replay["run_id"]
-    )
+    comparison = RunComparisonStore(runs, artifacts).compare(original["run_id"], replay["run_id"])
 
     assert comparison["parameters"]["right"]["draft"]["input"] == "revised"
-    assert comparison["parameters"]["differences"] == [{
-        "step_id": "draft",
-        "field": "input",
-        "name": "draft · input",
-        "change": "changed",
-        "left": "original",
-        "right": "revised",
-    }]
+    assert comparison["parameters"]["differences"] == [
+        {
+            "step_id": "draft",
+            "field": "input",
+            "name": "draft · input",
+            "change": "changed",
+            "left": "original",
+            "right": "revised",
+        }
+    ]
     assert comparison["steps"][0]["left"]["error"] == "RuntimeError: unavailable"
-    assert comparison["failures"] == [{
-        "run_id": original["run_id"],
-        "step_id": "draft",
-        "status": "failed",
-        "error": "RuntimeError: unavailable",
-        "detail_url": f"/run-replay/{original['run_id']}",
-        "step_url": f"/run-replay/{original['run_id']}#run-step-draft",
-    }]
+    assert comparison["failures"] == [
+        {
+            "run_id": original["run_id"],
+            "step_id": "draft",
+            "status": "failed",
+            "error": "RuntimeError: unavailable",
+            "detail_url": f"/run-replay/{original['run_id']}",
+            "step_url": f"/run-replay/{original['run_id']}#run-step-draft",
+        }
+    ]
     assert comparison["summary"]["failures"] == 1
