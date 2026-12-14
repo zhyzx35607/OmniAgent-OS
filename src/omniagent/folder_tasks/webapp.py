@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import re
+import tempfile
 import uuid
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,6 +19,7 @@ from ..artifact_store import ArtifactStoreError
 from ..batch_jobs import BatchJobService
 from ..batch_workflow_runs import BatchWorkflowRunService
 from ..delivery_bundles import bundle_filename, create_delivery_bundle
+from ..file_tasks.local_inventory import scan_directory
 from ..folder_inbox import FolderInboxService
 from ..folder_inbox_ui import WEB_ROOT as FOLDER_INBOX_WEB_ROOT
 from ..policy import Policy
@@ -260,6 +262,16 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             run = self.manager.get_run(run_id)
         except KeyError:
             run = self._recipe_run_detail(run_id)
+        if run.get("local_task") == "inventory":
+            inventory_path = (
+                self.manager.root / "runs" / run_id / "inputs" / "inventory.json"
+            )
+            run["local_inventory"] = json.loads(
+                inventory_path.read_text(encoding="utf-8")
+            )
+            run["output_directory"] = str(
+                (self.manager.root / "runs" / run_id / "artifacts").resolve()
+            )
         declared = run.get("declared_artifacts", [])
         declarations = {
             item.get("path"): item
@@ -1230,6 +1242,42 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/runs/local-inventory-demo":
+            try:
+                content_length = int(self.headers.get("Content-Length", "0"))
+                if content_length != 0:
+                    request = self._body()
+                    if request != {}:
+                        raise ValueError("演示请求不接受客户端清单数据或路径。")
+                with tempfile.TemporaryDirectory(
+                    prefix="omniagent-local-inventory-demo-"
+                ) as directory:
+                    sample_dir = Path(directory)
+                    (sample_dir / "documents").mkdir()
+                    (sample_dir / "documents" / "readme.md").write_text(
+                        "# 项目资料\n\n服务器扫描的本地清单演示文件。\n",
+                        encoding="utf-8",
+                    )
+                    (sample_dir / "budget.csv").write_text(
+                        "item,amount\ntravel,1250\nsoftware,300\n",
+                        encoding="utf-8",
+                    )
+                    entries = scan_directory(sample_dir)
+                run = self.manager.start_run(
+                    "扫描固定演示目录并生成文件清单。",
+                    execution="local",
+                    local_task="inventory",
+                    local_task_data=entries,
+                )
+                run = self._run_detail(run["run_id"])
+            except (ValueError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            except OSError as error:
+                self._error(str(error), 409)
+                return
+            self._json(run, 201)
+            return
         if path == "/api/workflow-templates/import":
             try:
                 request = self._body()
@@ -2130,6 +2178,10 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 request = self._body()
                 if not isinstance(request, dict):
                     raise ValueError("request must be a JSON object")
+                if "local_task" in request or "local_task_data" in request:
+                    raise ValueError(
+                        "local inventory metadata must be created by the server demo endpoint"
+                    )
                 run = self.manager.start_run(
                     request.get("instruction"),
                     request.get("documents"),

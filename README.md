@@ -161,6 +161,30 @@ python3 -m pytest tests/test_table_runs_acceptance.py -q
 
 示例报告：[Markdown](examples/run-reports/launch-brief.md) · [HTML](examples/run-reports/launch-brief.html)
 
+## 免密本地文件清单
+
+安装项目后，在仓库根目录运行以下命令，即可扫描示例附件并生成 Markdown 和 CSV 清单；无需模型服务、密钥或网络连接：
+
+```sh
+omniagent file-tasks inventory \
+  --input examples/task_attachments \
+  --out .folder_tasks/local-inventory-demo
+```
+
+输出目录中包含 `inventory.md`、`inventory.csv`、`results.zip` 和 `manifest.json`。此任务只记录文件相对路径、分类、大小和修改时间等元数据，不读取附件内容，也不会生成活动执行单或分场报名清单。输入目录与输出目录必须彼此独立。
+
+## 模型附件任务进阶示例
+
+若要使用活动说明和报名 CSV 生成活动执行单与分场报名清单，可启动本地工作区：
+
+```sh
+omniagent folder-tasks web --host 127.0.0.1 --port 8765 --data-dir .folder_tasks
+```
+
+打开 <http://127.0.0.1:8765/folder-tasks>，创建文件任务并添加 `examples/task_attachments/activity-brief.md` 和 `examples/task_attachments/signups.csv` 两个文件；将 `examples/task_attachments/instruction.md` 的内容作为任务指令提交。完成后可在运行详情中预览并下载生成的 `活动执行单.md` 和 `分场报名清单.csv`。此代理任务需要预先配置受支持模型服务的凭据，并会产生相应的模型服务用量，具体费用取决于所用服务商。
+
+匹配此模型附件任务的冒烟命令为 `python3 scripts/smoke-file-tasks.py --agent-example`。无参数运行 `python3 scripts/smoke-file-tasks.py` 是无需密钥的通用本地 CSV 冒烟测试，并不验证活动执行单示例。
+
 ## 文档与开发
 
 - [完整使用指南](docs/user-guide.md)：工作区、工作流、文件处理、CLI 与 Python 示例。

@@ -21,6 +21,7 @@ from ..approval_inbox import ApprovalItem, ArtifactChange, Inbox, record_run_rev
 from ..clarifications import ClarificationStore
 from ..file_tasks.attachments import FileAttachment, normalize_attachments
 from ..file_tasks.local_csv import GeneratedFile, combine_csv_files
+from ..file_tasks.local_inventory import inventory_artifacts, normalize_inventory_entries
 from ..file_tasks.runtime import attachment_document
 from ..policy import Decision, Policy, evaluate
 from ..run_controls import RunControl
@@ -180,10 +181,22 @@ class FolderTaskManager:
         attachments: list[dict[str, Any]] | None = None,
         execution: str = "agent",
         declared_artifacts: list[dict[str, Any]] | None = None,
+        local_task: str | None = None,
+        local_task_data: Any = None,
     ) -> dict[str, Any]:
         if not isinstance(instruction, str) or not instruction.strip():
             raise ValueError("instruction must not be empty")
         artifact_declarations = self._declared_artifacts(declared_artifacts)
+        if local_task is not None:
+            if local_task != "inventory":
+                raise ValueError(f"unsupported local task: {local_task}")
+            if execution != "local" or documents or attachments:
+                raise ValueError("local inventory requires local execution without file attachments")
+            return self._start_inventory_run(
+                instruction, local_task_data, artifact_declarations
+            )
+        if local_task_data is not None:
+            raise ValueError("local task data requires a local task type")
         if attachments is not None:
             if documents:
                 raise ValueError("provide folder documents or file attachments, not both")
@@ -285,6 +298,56 @@ class FolderTaskManager:
             self._runs[run_id] = state
             if execution == "agent":
                 self._controls[run_id] = RunControl()
+            self._save(state)
+        self._launch(run_id, [task_id])
+        return self.get_run(run_id)
+
+    def _start_inventory_run(
+        self,
+        instruction: str,
+        values: Any,
+        declared_artifacts: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        entries = normalize_inventory_entries(values)
+        run_id = uuid.uuid4().hex[:16]
+        task_id = hashlib.sha256(f"{run_id}:file-inventory".encode()).hexdigest()[:16]
+        run_dir = self._run_dir(run_id)
+        inputs_dir = run_dir / "inputs"
+        inputs_dir.mkdir(parents=True)
+        (run_dir / "artifacts").mkdir()
+        (run_dir / "results").mkdir()
+        if declared_artifacts:
+            (run_dir / "workspace").mkdir()
+        (run_dir / "instruction.txt").write_text(instruction, encoding="utf-8")
+        (inputs_dir / "inventory.json").write_text(
+            json.dumps(entries, ensure_ascii=False, indent=2, sort_keys=True),
+            encoding="utf-8",
+        )
+        state = {
+            "schema_version": 1,
+            "run_id": run_id,
+            "created_at": time.time(),
+            "status": "queued",
+            "execution": "local",
+            "control_status": "running",
+            "control_log": [],
+            "file_task": True,
+            "local_task": "inventory",
+            "inputs": [],
+            "artifacts": [],
+            "declared_artifacts": declared_artifacts,
+            "documents": [{
+                "id": task_id,
+                "document_id": task_id,
+                "path": "Local file inventory",
+                "status": "queued",
+                "attempts": 0,
+                "error": None,
+                "clarification_ids": [],
+            }],
+        }
+        with self._lock:
+            self._runs[run_id] = state
             self._save(state)
         self._launch(run_id, [task_id])
         return self.get_run(run_id)
@@ -637,12 +700,19 @@ class FolderTaskManager:
         task_id = task["id"]
         attempt = task["attempts"]
         try:
-            attachments = self._read_file_attachments(run_id)
             if self._runs[run_id]["execution"] == "local":
                 self._set_document(run_id, task_id, "running")
-                generated = combine_csv_files(attachments)
-                source_step = "CSV 本地汇总"
+                if self._runs[run_id].get("local_task") == "inventory":
+                    entries_path = self._run_dir(run_id) / "inputs" / "inventory.json"
+                    entries = json.loads(entries_path.read_text(encoding="utf-8"))
+                    generated = inventory_artifacts(entries)
+                    source_step = "本地文件清单"
+                else:
+                    attachments = self._read_file_attachments(run_id)
+                    generated = combine_csv_files(attachments)
+                    source_step = "CSV 本地汇总"
             else:
+                attachments = self._read_file_attachments(run_id)
                 source = attachment_document(attachments, identity=task_id)
                 outcome = run_documents(
                     [source],
