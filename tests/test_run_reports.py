@@ -77,6 +77,57 @@ def test_failed_report_explains_the_step_and_escapes_html():
     assert "<script>" not in html_report
 
 
+def test_report_shows_each_attempt_for_a_retried_step():
+    detail = {
+        "run_id": "run-retry",
+        "status": "succeeded",
+        "workflow": {"id": "sample", "name": "重试工作流"},
+        "steps": [{
+            "step_id": "generate",
+            "status": "succeeded",
+            "output": {"answer": "Recovered result"},
+        }],
+        "retries": [
+            {
+                "attempt": 1,
+                "step_id": "generate",
+                "kind": "original",
+                "status": "failed",
+                "output": {"partial": "First attempt output"},
+                "error": "Temporary failure",
+                "started_at": "2026-12-14T10:00:00Z",
+                "finished_at": "2026-12-14T10:00:01Z",
+            },
+            {
+                "attempt": 2,
+                "step_id": "generate",
+                "kind": "retry",
+                "status": "succeeded",
+                "output": {"answer": "Recovered result"},
+                "error": None,
+                "started_at": "2026-12-14T10:00:02Z",
+                "finished_at": "2026-12-14T10:00:03Z",
+            },
+        ],
+    }
+
+    markdown = render_run_report(detail)
+    html_report = render_run_report(detail, "html")
+
+    assert "第 1 次尝试（原始执行）：失败" in markdown
+    assert "Temporary failure" in markdown
+    assert "First attempt output" in markdown
+    assert "第 2 次尝试（重试）：成功" in markdown
+    assert "Recovered result" in markdown
+    assert "2026-12-14T10:00:00Z" in markdown
+    assert "第 1 次尝试（原始执行）：失败" in html_report
+    assert "Temporary failure" in html_report
+    assert "First attempt output" in html_report
+    assert "第 2 次尝试（重试）：成功" in html_report
+    assert "Recovered result" in html_report
+    assert "2026-12-14T10:00:03Z" in html_report
+
+
 def test_report_includes_task_goal_from_run_task_or_workflow_metadata():
     cases = (
         ({"objective": "Run objective"}, "Run objective"),

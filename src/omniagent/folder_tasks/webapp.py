@@ -1339,6 +1339,41 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 return
             self._json({"workflow": saved.to_dict()}, 201)
             return
+        retry_match = re.fullmatch(
+            r"/api/run-replay/([a-f0-9]{32})/retry", path
+        )
+        if retry_match:
+            try:
+                request = self._body()
+                if (
+                    not isinstance(request, dict)
+                    or set(request) != {"step_id"}
+                    or not isinstance(request["step_id"], str)
+                    or not request["step_id"]
+                ):
+                    raise ValueError("重试请求必须只包含非空文本字段 step_id。")
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            try:
+                run = self._run_workflow_service().retry_step(
+                    retry_match.group(1), request["step_id"]
+                )
+            except KeyError:
+                self._error("未找到此工作流运行。", 404)
+                return
+            except ValueError as error:
+                try:
+                    self._run_workflow_service().detail(retry_match.group(1))
+                except KeyError:
+                    self._error("未找到此工作流运行。", 404)
+                    return
+                except ValueError:
+                    pass
+                self._error(str(error), 409)
+                return
+            self._json({"run": run})
+            return
         human_input_match = re.fullmatch(
             r"/api/run-replay/([a-f0-9]{32})/human-input", path
         )

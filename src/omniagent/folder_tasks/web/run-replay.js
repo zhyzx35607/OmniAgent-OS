@@ -83,6 +83,7 @@ let runReportPreviewRequestId = 0;
 let progressTimer = null;
 let progressLoading = false;
 let humanInputSubmitting = false;
+let retryingStepId = null;
 let lastScrolledStepHash = "";
 
 function el(tag, className, text) {
@@ -140,6 +141,44 @@ function formatOutput(value) {
 
 function isTerminal(status) {
   return ["succeeded", "failed", "timed_out", "rejected", "cancelled"].includes(status);
+}
+
+function canRetryStep(run, step) {
+  const runStatus = String(run.status || "").toLowerCase();
+  const stepStatus = String(step.status || "").toLowerCase();
+  return runStatus === "failed" && ["failed", "timed_out"].includes(stepStatus);
+}
+
+function stepAttempts(run, stepId, step) {
+  if (Array.isArray(step.attempts)) return step.attempts;
+  if (!Array.isArray(run.retries)) return [];
+  return run.retries.filter((attempt) => attempt?.step_id === stepId);
+}
+
+function renderStepAttempts(card, attempts) {
+  if (!attempts.length) return;
+  const section = el("section", "rt-step-attempts");
+  section.append(el("strong", "", "尝试历史"));
+  for (const [index, attempt] of attempts.entries()) {
+    if (!attempt || typeof attempt !== "object") continue;
+    const item = el("article", "rt-step-attempt");
+    const heading = el("div", "rt-step-attempt-heading");
+    const attemptNumber = Number.isInteger(attempt.attempt) && attempt.attempt > 0
+      ? attempt.attempt
+      : index + 1;
+    const kindNames = { original: "原始执行", retry: "重试" };
+    const kind = kindNames[attempt.kind];
+    heading.append(el("strong", "", `第 ${attemptNumber} 次尝试${kind ? `（${kind}）` : ""}`));
+    heading.append(el("span", "rt-step-state", statusName(attempt.status)));
+    item.append(heading);
+    if (attempt.error) item.append(el("p", "rt-step-error", `失败原因：${attempt.error}`));
+    if (Object.hasOwn(attempt, "output")) {
+      const output = el("pre", "rt-step-attempt-output", formatOutput(attempt.output));
+      item.append(output);
+    }
+    section.append(item);
+  }
+  if (section.querySelector(".rt-step-attempt")) card.append(section);
 }
 
 function runDetailUrl(runId) {
@@ -558,7 +597,7 @@ function renderSteps(run) {
   });
   const completed = states.filter((status) => status === "succeeded").length;
   const running = states.filter((status) => status === "running").length;
-  const failed = states.filter((status) => status === "failed").length;
+  const failed = states.filter((status) => ["failed", "timed_out"].includes(status)).length;
   const waiting = states.filter((status) => ["pending", "queued"].includes(status)).length;
   const awaitingInput = states.filter((status) => status === "awaiting_input").length;
   runProgressSummary.textContent = tasks.length
@@ -577,6 +616,13 @@ function renderSteps(run) {
     heading.append(el("span", "rt-step-state", statusName(status)));
     const depends = Array.isArray(task.depends_on) ? task.depends_on : [];
     heading.append(el("span", "rt-step-deps", depends.length ? `连接：${depends.join("、")}` : "起始步骤"));
+    if (canRetryStep(run, step)) {
+      const retryButton = el("button", "text-button rt-step-retry", "重试此步骤");
+      retryButton.type = "button";
+      retryButton.disabled = retryingStepId === id;
+      retryButton.addEventListener("click", () => retryRunStep(currentRunId, id));
+      heading.append(retryButton);
+    }
     card.append(heading);
     const content = el("div", "rt-step-content");
     const params = el("details");
@@ -608,6 +654,7 @@ function renderSteps(run) {
       const error = el("p", "rt-step-error", `失败原因：${step.error}`);
       card.append(error);
     }
+    renderStepAttempts(card, stepAttempts(run, id, step));
     runSteps.append(card);
   }
   if (!tasks.length) {
@@ -697,6 +744,53 @@ async function submitHumanInput(event) {
     message(humanInputMessage, error.message, "error");
     humanInputSubmit.disabled = false;
     humanInputText.disabled = false;
+  }
+}
+
+async function retryRunStep(runId, stepId) {
+  if (!runId || currentRunId !== runId || retryingStepId !== null) return;
+  const step = stepMap(currentRun).get(stepId);
+  if (!step || !canRetryStep(currentRun, step)) return;
+
+  retryingStepId = stepId;
+  renderSteps(currentRun);
+  message(runMessage, `正在重试步骤 ${stepId}…`);
+  try {
+    const data = await request(`/api/run-replay/${encodeURIComponent(runId)}/retry`, {
+      method: "POST",
+      body: JSON.stringify({ step_id: stepId }),
+    });
+    if (currentRunId !== runId) return;
+    if (!data.run || typeof data.run !== "object") {
+      throw new Error("重试响应中缺少运行详情。");
+    }
+
+    currentRun = data.run;
+    const status = String(currentRun.status || "").toLowerCase();
+    updateRunHeader(currentRun, runId);
+    renderSteps(currentRun);
+    renderApproval(currentRun);
+    renderHumanInput(currentRun);
+    savePanel.hidden = status !== "succeeded";
+    if (status === "succeeded") {
+      saveName.value = `${currentRun.workflow?.name || "新工作流"}（复用）`;
+      saveDescription.value = "";
+      renderVariableChoices(currentRun);
+    }
+    if (isTerminal(status)) updateResultLink(runId);
+    message(runMessage, status === "succeeded"
+      ? `步骤 ${stepId} 已重试完成。`
+      : status === "failed" || status === "timed_out"
+        ? `步骤 ${stepId} 重试后仍未完成。`
+        : "步骤重试已提交，进度会自动更新。");
+    if (!isTerminal(status)) await refreshProgress(runId);
+  } catch (error) {
+    if (currentRunId === runId) message(runMessage, error.message, "error");
+  } finally {
+    if (currentRunId === runId) {
+      retryingStepId = null;
+      renderSteps(currentRun);
+    }
   }
 }
 
@@ -892,6 +986,7 @@ function loadRun(runId) {
   lastScrolledStepHash = "";
   currentRun = null;
   progressLoading = false;
+  retryingStepId = null;
   runsView.hidden = true;
   runView.hidden = false;
   savePanel.hidden = true;
