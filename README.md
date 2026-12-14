@@ -191,6 +191,16 @@ python3 -m pytest tests/test_table_runs_acceptance.py -q
 
 打开浏览器工作区的“运行记录”，进入某次运行详情页后，可点击“预览 Markdown 报告”在线查看，也可点击“下载 Markdown 报告”或“下载 HTML 报告”导出。HTML 文件可直接用浏览器预览；Markdown 文件可用 VS Code 等编辑器打开。命令行也可将 `run-replay` 保存的运行记录导出到指定路径。网页工作区和 `run-replay` 使用不同的运行数据目录，完整命令示例见[报告导出指南](docs/run-report-export.md)。
 
+手动体验真实网页运行与导出，可在仓库根目录复制执行：
+
+```sh
+python3 -m pip install -e .
+omniagent folder-tasks web --host 127.0.0.1 --port 8765 \
+  --data-dir "${TMPDIR:-/tmp}/omniagent-run-report-demo"
+```
+
+打开 <http://127.0.0.1:8765/run-workflows?new=1>，填写名称，将[示例工作流](examples/run-replay/workflow.json)的 `objective` 填入“说明”、`tasks` 数组填入“任务与连接关系”。点击“创建工作流”→“运行工作流”，自动进入 `/run-replay/<RUN_ID>`；等待状态为“成功”，再点击“下载 Markdown 报告”。浏览器保存的文件名为 `workflow-run-<RUN_ID>.md`，下载路径为 `/api/run-replay/<RUN_ID>/report.md`，报告包含任务目标、三个阶段的输出及最终结果。
+
 下面的命令创建一次真实的三步本地工作流运行，并导出两种格式的报告。请先按上文安装项目，再在仓库根目录复制执行；无需模型服务或密钥：
 
 ```sh
@@ -221,12 +231,15 @@ printf '报告目录：%s\n' "$DEMO_DIR"
 python3 -m pytest tests/test_run_reports.py -q
 ```
 
-也可运行真实网页冒烟脚本：它会在浏览器中启动本地工作流，检查运行详情、Markdown 预览及 Markdown、HTML 下载内容。临时运行数据保存在 `$TMPDIR` 下：
+也可复制以下命令运行端到端冒烟：脚本通过真实工作区入口，在 Chromium 中创建上述示例并点击“运行工作流”，随后从运行详情点击预览及 Markdown、HTML 下载。它会核验下载的 Markdown 中的任务目标、每个阶段的成功状态与实际输出、最终结果，并确认预览与下载一致；无需模型服务或密钥，临时数据和下载文件在结束时自动清理（使用 `$TMPDIR`，未设置时使用系统临时目录）。
 
 ```sh
 python3 -m pip install -e '.[browser]'
+python3 -m playwright install chromium
 python scripts/smoke_run_report_export.py
 ```
+
+已有 Chromium 时可省略安装浏览器的命令，或设置 `PLAYWRIGHT_BROWSERS_PATH` / `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指向现有浏览器；脚本不会自行下载或跳过浏览器验证。
 
 示例报告：[合成数据 Markdown 示例](examples/run-reports/synthetic-workflow-report.md) · [Markdown](examples/run-reports/launch-brief.md) · [HTML](examples/run-reports/launch-brief.html)
 
