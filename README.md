@@ -88,6 +88,14 @@ Playwright 默认从浏览器缓存中查找 Chromium；若无法发现已安装
 python3 scripts/smoke_failed_run_recovery.py
 ```
 
+也可用临时本地文本验证 HTTP API 恢复流程，无需 Playwright：
+
+```sh
+bash scripts/smoke_ruff_recovery.sh
+```
+
+脚本从本地文本文件读取内容并提交到现有表单，触发失败后重启服务，再以 `source_run_id` 提交修订文本；随后检查新旧运行关联，并通过 `result_url` 回读产物验证内容。此流程不是原生文件上传，也不是检查点续跑。脚本自动删除临时输入和工作区，仅在 `$TMPDIR`（默认 `/tmp`）保留脱敏的 `evidence.json`；运行时会打印其路径，检查后可手动删除对应的 `ruff-recovery.*` 目录。
+
 ## 并排比较工作流运行
 
 下面的命令使用仓库提供的确定性本地工作流，先执行成功运行，再生成一个修改过参数且因能力不可用而失败的变体，然后启动网页工作区；无需模型服务或密钥。在仓库根目录复制运行：
