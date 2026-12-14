@@ -77,6 +77,11 @@ class FolderTaskManager:
             except (OSError, json.JSONDecodeError):
                 continue
             if isinstance(state, dict) and isinstance(state.get("run_id"), str):
+                # ``favorite`` was added after runs were already persisted. Keep
+                # the in-memory and on-disk state canonical for those legacy runs.
+                state_changed = not isinstance(state.get("favorite"), bool)
+                if state_changed:
+                    state["favorite"] = False
                 interrupted = state.get("status") in {
                     "queued", "running", "paused", "cancelling",
                     "awaiting_answer", "awaiting_approval",
@@ -99,6 +104,7 @@ class FolderTaskManager:
                         "status": "failed",
                         "timestamp": time.time(),
                     })
+                if interrupted or state_changed:
                     state_path.write_text(
                         json.dumps(state, indent=2, sort_keys=True), encoding="utf-8"
                     )
@@ -206,6 +212,7 @@ class FolderTaskManager:
             "schema_version": 1,
             "run_id": run_id,
             "created_at": time.time(),
+            "favorite": False,
             "status": "queued",
             "execution": "agent",
             "control_status": "running",
@@ -263,6 +270,7 @@ class FolderTaskManager:
             "schema_version": 1,
             "run_id": run_id,
             "created_at": time.time(),
+            "favorite": False,
             "status": "queued",
             "execution": execution,
             "control_status": "running",
@@ -831,6 +839,18 @@ class FolderTaskManager:
         if approved_documents:
             self._launch(run_id, approved_documents)
 
+    def set_run_favorite(self, run_id: str, favorite: bool) -> dict[str, Any]:
+        """Set whether a run is marked as a favorite and persist the change."""
+        if not isinstance(favorite, bool):
+            raise ValueError("favorite must be a boolean")
+        with self._lock:
+            state = self._runs.get(run_id)
+            if state is None:
+                raise KeyError(run_id)
+            state["favorite"] = favorite
+            self._save(state)
+        return self.get_run(run_id)
+
     def get_run(self, run_id: str) -> dict[str, Any]:
         self._reconcile_approvals(run_id)
         with self._lock:
@@ -838,6 +858,7 @@ class FolderTaskManager:
             if state is None:
                 raise KeyError(run_id)
             result = copy.deepcopy(state)
+        result.setdefault("favorite", False)
         result.setdefault("execution", "agent")
         result.setdefault("inputs", [])
         result.setdefault("artifacts", [])

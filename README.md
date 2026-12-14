@@ -150,6 +150,16 @@ python scripts/smoke_compare_runs.py
 
 脚本复用已安装的 Chromium，不会下载浏览器，临时数据保存在 `$TMPDIR`（未设置时为 `/tmp`）下。若浏览器不在默认缓存位置，可设置 `PLAYWRIGHT_BROWSERS_PATH` 或 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指向已有 Chromium。另可运行 `python scripts/smoke_workflow_run_diff.py`，验证成功与失败运行的参数、步骤状态、输出差异及失败步骤定位链接。
 
+## 收藏运行记录
+
+在“运行记录”列表中点击“收藏”即可标记需要持续关注的运行，再次点击“取消收藏”可移除标记。运行详情页也能切换收藏状态，列表和详情会保持同步，刷新页面或重启工作区后状态仍会保留。列表页提供“仅看收藏”筛选，启用后只显示已收藏的运行记录。自动化调用可使用 `GET /api/runs?favorite=true` 获取筛选结果。
+
+在仓库根目录运行以下冒烟脚本，可验证收藏、取消收藏、列表筛选和服务重启后的状态持久化：
+
+```sh
+python scripts/smoke_run_bookmarks.py
+```
+
 ## 本地人工输入示例
 
 仓库包含一个三步工作流：先生成初稿，再暂停等待用户修改并提交，最后将提交内容写入 `最终稿.md`。无需模型服务即可在本地运行。启动工作区后，在浏览器打开 <http://127.0.0.1:8765/workflow-templates>，选择模板库中的“本地人工修改初稿”模板并创建工作流副本，然后运行并提交正文。若模板库中尚未显示该示例，也可导入下方 JSON 文件后再创建副本。
