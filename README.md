@@ -98,53 +98,57 @@ python3 scripts/smoke_failed_run_recovery.py
 
 ## 并排比较工作流运行
 
-下面的命令使用仓库提供的确定性本地工作流，先执行成功运行，再生成一个修改过参数且因能力不可用而失败的变体，然后启动网页工作区；无需模型服务或密钥。在仓库根目录复制运行：
+已有两条运行记录时，使用保存它们的同一个 `--data-dir` 启动工作区，打开第一条运行的详情页，在“比较其他运行”面板中选择第二条已有运行，再点击“比较运行”。对比页会并排显示两次运行的任务目标、参数、步骤状态与输出，以及最终结果；失败运行可能没有最终结果。
+
+下面的命令使用仓库提供的确定性本地工作流，创建两次成功运行；第二次修改任务目标、输入和前缀，使目标与最终结果的差异清晰可见。无需模型服务或密钥，在仓库根目录复制运行：
 
 ```sh
 set -eu
 python3 -m pip install -e .
 
-DEMO_DIR=$(mktemp -d)
+DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/omniagent-compare.XXXXXX")
 RUNS="$DEMO_DIR/run-replay"
 ARTIFACTS="$DEMO_DIR/run-replay-artifacts"
-FAILED_WORKFLOW="$DEMO_DIR/workflow-failed.json"
+UPDATED_WORKFLOW="$DEMO_DIR/workflow-updated.json"
 
 RUN1_JSON=$(omniagent run-replay create \
   --workflow examples/run-replay/workflow.json \
   --runs "$RUNS" --artifacts "$ARTIFACTS")
 RUN1_ID=$(printf '%s' "$RUN1_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
 
-python3 - "$FAILED_WORKFLOW" <<'PY'
+python3 - "$UPDATED_WORKFLOW" <<'PY'
 import json
 import sys
 from pathlib import Path
 
 workflow = json.loads(Path("examples/run-replay/workflow.json").read_text(encoding="utf-8"))
+workflow["objective"] = "根据调整后的发布日期，生成修订版发布简报。"
+research = next(task for task in workflow["tasks"] if task["id"] == "research")
+research["payload"]["input"] = "The launch moves to 25 June."
 draft = next(task for task in workflow["tasks"] if task["id"] == "draft")
 draft["payload"]["prefix"] = "Revised launch: "
-draft["required_capabilities"] = ["unavailable-publisher"]
 Path(sys.argv[1]).write_text(json.dumps(workflow, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 PY
 
 RUN2_JSON=$(omniagent run-replay create \
-  --workflow "$FAILED_WORKFLOW" \
+  --workflow "$UPDATED_WORKFLOW" \
   --runs "$RUNS" --artifacts "$ARTIFACTS")
 RUN2_ID=$(printf '%s' "$RUN2_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
-printf '成功运行：%s\n失败运行：%s\n' "$RUN1_ID" "$RUN2_ID"
+printf '首次运行：http://127.0.0.1:8765/run-replay/%s\n修订运行：http://127.0.0.1:8765/run-replay/%s\n' "$RUN1_ID" "$RUN2_ID"
 
 omniagent folder-tasks web --host 127.0.0.1 --port 8765 --data-dir "$DEMO_DIR"
 ```
 
-服务启动后打开 <http://127.0.0.1:8765/run-replay>，进入成功运行详情，在“比较其他运行”中选择失败运行并点击“比较运行”。比较结果会显示 `draft.prefix` 从 `Launch update: ` 变为 `Revised launch: `，以及 `draft` 成功与失败的步骤状态；失败运行中后续步骤会跳过。点击比较结果中的“下载比较 Markdown 报告”，再用支持 Markdown 的编辑器（例如 VS Code 的 Markdown 预览）打开下载的 `.md` 文件。运行详情页的“下载 Markdown 报告”则导出单次运行报告。
+服务启动后，打开上方打印的首次运行详情地址，在“比较其他运行”面板选择修订运行并点击“比较运行”。“任务目标”会显示原简报目标与修订目标；“最终结果”会显示 `publish` 输出从 `Launch update: The launch is scheduled for 18 June. [ready]` 变为 `Revised launch: The launch moves to 25 June. [ready]`，两个运行的步骤均成功。点击“下载比较 Markdown 报告”可导出对比；运行详情页的“下载 Markdown 报告”则导出单次运行报告。
 
-在仓库根目录运行冒烟脚本，可验证工作流运行并排比较流程：
+在仓库根目录运行端到端冒烟脚本，可通过真实本地服务和 Chromium 验证运行比较流程：
 
 ```sh
 python3 -m pip install -e '.[browser]'
-python scripts/smoke_workflow_run_diff.py
+python scripts/smoke_compare_runs.py
 ```
 
-脚本会启动本地应用、创建一组成对的成功与失败示例运行，并用真实 Chromium 检查参数、步骤状态和输出差异，以及失败步骤链接是否能打开对应详情；它不会下载浏览器。若浏览器不在默认缓存位置，可设置 `PLAYWRIGHT_BROWSERS_PATH` 或 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指向已有 Chromium。
+脚本复用已安装的 Chromium，不会下载浏览器，临时数据保存在 `$TMPDIR`（未设置时为 `/tmp`）下。若浏览器不在默认缓存位置，可设置 `PLAYWRIGHT_BROWSERS_PATH` 或 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指向已有 Chromium。另可运行 `python scripts/smoke_workflow_run_diff.py`，验证成功与失败运行的参数、步骤状态、输出差异及失败步骤定位链接。
 
 ## 本地人工输入示例
 

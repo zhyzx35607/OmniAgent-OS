@@ -188,6 +188,26 @@ def _render_comparison(comparison: dict[str, Any]) -> str:
         f"运行详情：左 {comparison['left']['detail_url']} | 右 {comparison['right']['detail_url']}",
         "",
     ]
+    for field, title in (("objective", "任务目标"), ("final_result", "最终结果")):
+        values = comparison[field]
+        lines.append(f"{title}：{'有差异' if values['changed'] else '相同'}")
+        for side_name, label in (("left", "左"), ("right", "右")):
+            value = values[side_name]
+            if field == "final_result":
+                outputs = value["outputs"]
+                rendered = (
+                    json.dumps(outputs, ensure_ascii=False, sort_keys=True)
+                    if outputs
+                    else f"未生成最终结果（状态：{value['status']}）"
+                )
+            else:
+                rendered = (
+                    json.dumps(value, ensure_ascii=False, sort_keys=True)
+                    if value is not None
+                    else "未记录任务目标"
+                )
+            lines.append(f"  {label}：{rendered}")
+        lines.append("")
     for step in comparison["steps"]:
         lines.append(f"步骤 {step['step_id']}：{step['change']}")
         if step["differences"]:
