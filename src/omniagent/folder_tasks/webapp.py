@@ -412,6 +412,10 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             "run_id": run_id,
             "status": status,
             "execution": "task-recipe",
+            # Task-recipe runs are exposed in the same aggregate run list as
+            # folder-task runs, but their state is owned by the recipe store.
+            # Keep the common run shape explicit and treat them as unmarked.
+            "favorite": False,
             "workflow_id": recipe.id,
             "workflow_name": recipe.name,
             "output": output.payload.get("output", "") if output else "",
@@ -747,7 +751,15 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             self._json({"workflows": workflows})
             return
         if path == "/api/run-workflows/runs":
-            self._json({"runs": self._run_workflow_service().list_runs()})
+            query = parse_qs(parsed_url.query, keep_blank_values=True)
+            favorite_values = query.get("favorite")
+            favorite = None
+            if favorite_values is not None:
+                if len(favorite_values) != 1 or favorite_values[0] not in {"true", "false"}:
+                    self._error("favorite 必须是 true 或 false。", 400)
+                    return
+                favorite = favorite_values[0] == "true"
+            self._json({"runs": self._run_workflow_service().list_runs(favorite)})
             return
         workflow_match = re.fullmatch(r"/api/run-workflows/([A-Za-z0-9_-]+)", path)
         if workflow_match:
@@ -823,6 +835,11 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             })
             return
         if path == "/api/runs":
+            query = parse_qs(parsed_url.query, keep_blank_values=True)
+            # ``favorite=true`` is the documented opt-in filter.  Other
+            # values retain the existing unfiltered list behavior so adding
+            # unrelated query parameters remains backwards compatible.
+            favorites_only = query.get("favorite") == ["true"]
             schedule_sources = self._workflow_schedule_sources()
             runs: list[dict[str, object]] = []
             included_run_ids: set[str] = set()
@@ -836,6 +853,7 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                         "created_at": run.get("created_at"),
                         "task_url": f"/api/runs/{run['run_id']}",
                         "document_count": len(run.get("documents", [])),
+                        "favorite": run.get("favorite") is True,
                     }
                 )
 
@@ -863,6 +881,8 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                     continue
                 run = self._recipe_run_detail(run_id, recipe, source)
                 runs.append(run)
+            if favorites_only:
+                runs = [run for run in runs if run.get("favorite") is True]
             runs.sort(key=lambda run: _run_timestamp(run.get("created_at")), reverse=True)
             self._json({"runs": runs})
             return
@@ -2247,6 +2267,51 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_PATCH(self) -> None:
         path = urlsplit(self.path).path
+        workflow_favorite_match = re.fullmatch(
+            r"/api/run-replay/([a-f0-9]{32})/favorite", path
+        )
+        if workflow_favorite_match:
+            try:
+                request = self._body()
+                if not isinstance(request, dict) or set(request) != {"favorite"}:
+                    raise ValueError("请求必须只包含 favorite 布尔值。")
+                if not isinstance(request["favorite"], bool):
+                    raise ValueError("favorite must be a boolean")
+                run = self._run_workflow_service().set_favorite(
+                    workflow_favorite_match.group(1), request["favorite"]
+                )
+            except KeyError:
+                self._error("未找到此工作流运行。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json({"run": run})
+            return
+        favorite_match = re.fullmatch(r"/api/runs/([a-f0-9]+)/favorite", path)
+        if favorite_match:
+            try:
+                request = self._body()
+                if not isinstance(request, dict) or set(request) != {"favorite"}:
+                    raise ValueError("请求必须只包含 favorite 布尔值。")
+                if not isinstance(request["favorite"], bool):
+                    raise ValueError("favorite must be a boolean")
+                run = self.manager.set_run_favorite(
+                    favorite_match.group(1), request["favorite"]
+                )
+                # Return the same fully expanded shape as GET /api/runs/{id}.
+                # The manager result already contains document and artifact
+                # metadata, while _run_detail also fills gallery URLs for
+                # artifacts declared by a workflow.
+                run = self._run_detail(favorite_match.group(1))
+            except KeyError:
+                self._error("未找到此运行。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json(run)
+            return
         webhook_match = re.fullmatch(r"/api/workflow-webhooks/([A-Za-z0-9_-]+)", path)
         if webhook_match:
             try:

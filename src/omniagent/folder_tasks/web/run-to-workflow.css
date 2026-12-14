@@ -3,6 +3,7 @@
 .rt-list { display: grid; gap: 12px; }
 .rt-card { padding: 19px 21px; display: grid; gap: 11px; }
 .rt-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
+.rt-card-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .rt-card h2 { margin: 0 0 4px; color: #21344d; font-size: 17px; }
 .rt-card p, .rt-copy { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
 .rt-meta { display: flex; gap: 12px; flex-wrap: wrap; color: #7a8798; font-size: 11px; }
@@ -186,6 +187,8 @@
   .rt-variable-row { grid-template-columns: auto 1fr; }
   .rt-variable-row textarea { grid-column: 1 / -1; }
   .rt-card-heading { flex-direction: column; }
+  .rt-card-actions { width: 100%; }
+  .rt-card-actions .primary-button { flex: 1; }
   .rt-card-heading .primary-button { width: 100%; }
   .rt-field-editor-heading { align-items: flex-start; flex-direction: column; }
   .rt-approval-editor { padding: 12px; }

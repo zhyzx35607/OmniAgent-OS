@@ -3,8 +3,10 @@ const runView = document.querySelector("#run-view");
 const runsList = document.querySelector("#runs-list");
 const runsEmpty = document.querySelector("#runs-empty");
 const runsMessage = document.querySelector("#runs-message");
+const runsFavoritesFilter = document.querySelector("#runs-favorites-filter");
 const runTitle = document.querySelector("#run-title");
 const runSubtitle = document.querySelector("#run-subtitle");
+const runFavoriteToggle = document.querySelector("#run-favorite-toggle");
 const runStatus = document.querySelector("#run-status");
 const runProgressSummary = document.querySelector("#run-progress-summary");
 const runConditionPanel = document.querySelector("#run-condition-panel");
@@ -80,6 +82,10 @@ const statusNames = {
 const approvalStatusNames = { pending: "等待确认", approved: "已确认", rejected: "已拒绝" };
 let currentRun = null;
 let currentRunId = null;
+let currentRunFavorite = false;
+let listedRuns = [];
+let favoritesOnly = false;
+let runFavoriteKnown = false;
 let compareReportMarkdown = null;
 let compareRequestId = 0;
 let compareReportPreviewRequestId = 0;
@@ -549,8 +555,12 @@ async function toggleCompareReportPreview() {
 
 function renderRuns(items) {
   runsList.replaceChildren();
-  runsEmpty.hidden = items.length > 0;
-  for (const run of items) {
+  const visibleRuns = favoritesOnly ? items.filter((run) => run.favorite === true) : items;
+  runsEmpty.hidden = visibleRuns.length > 0;
+  runsEmpty.textContent = favoritesOnly
+    ? "还没有收藏的运行记录。"
+    : "还没有运行记录。通过 `omniagent run-replay create` 创建的流程运行会显示在这里。";
+  for (const run of visibleRuns) {
     const card = el("article", "card rt-card");
     const heading = el("div", "rt-card-heading");
     const copy = el("div");
@@ -560,7 +570,14 @@ function renderRuns(items) {
     heading.append(copy);
     const link = el("a", "primary-button", run.status === "awaiting_input" ? "填写并继续" : "查看运行详情");
     link.href = `/run-replay/${encodeURIComponent(run.run_id)}`;
-    heading.append(link);
+    const actions = el("div", "rt-card-actions");
+    const favoriteButton = el("button", "text-button", run.favorite ? "取消收藏" : "收藏运行");
+    favoriteButton.type = "button";
+    favoriteButton.dataset.runFavorite = run.run_id || "";
+    favoriteButton.setAttribute("aria-pressed", String(run.favorite === true));
+    favoriteButton.addEventListener("click", () => setRunFavorite(run.run_id, run.favorite !== true, favoriteButton));
+    actions.append(favoriteButton, link);
+    heading.append(actions);
     card.append(heading);
     const meta = el("div", "rt-meta");
     meta.append(el("span", "", `状态：${statusName(run.status)}`));
@@ -574,11 +591,62 @@ function renderRuns(items) {
 async function loadRuns() {
   message(runsMessage, "正在加载运行记录…");
   try {
-    const data = await request("/api/run-workflows/runs");
-    renderRuns(Array.isArray(data.runs) ? data.runs : []);
+    const query = favoritesOnly ? "?favorite=true" : "";
+    const data = await request(`/api/run-workflows/runs${query}`);
+    listedRuns = Array.isArray(data.runs) ? data.runs : [];
+    renderRuns(listedRuns);
     message(runsMessage, "");
   } catch (error) {
     message(runsMessage, error.message, "error");
+  }
+}
+
+function renderRunFavorite() {
+  runFavoriteToggle.disabled = !currentRunId || !runFavoriteKnown;
+  runFavoriteToggle.textContent = runFavoriteKnown
+    ? currentRunFavorite ? "取消收藏" : "收藏运行"
+    : "正在读取收藏状态…";
+  runFavoriteToggle.setAttribute("aria-pressed", String(currentRunFavorite));
+}
+
+async function setRunFavorite(runId, favorite, button) {
+  if (!runId || button.disabled) return;
+  button.disabled = true;
+  try {
+    const data = await request(`/api/run-replay/${encodeURIComponent(runId)}/favorite`, {
+      method: "PATCH",
+      body: JSON.stringify({ favorite }),
+    });
+    const run = data.run || data;
+    const savedFavorite = run.favorite === true;
+    const listedRun = listedRuns.find((item) => item.run_id === runId);
+    if (listedRun) listedRun.favorite = savedFavorite;
+    if (currentRunId === runId) {
+      currentRunFavorite = savedFavorite;
+      if (currentRun) currentRun.favorite = savedFavorite;
+      runFavoriteKnown = true;
+      renderRunFavorite();
+    }
+    renderRuns(listedRuns);
+  } catch (error) {
+    message(currentRunId === runId ? runMessage : runsMessage, error.message, "error");
+    button.disabled = false;
+  }
+}
+
+async function loadRunFavorite(runId) {
+  runFavoriteKnown = false;
+  renderRunFavorite();
+  try {
+    const data = await request(`/api/run-replay/${encodeURIComponent(runId)}`);
+    if (currentRunId !== runId) return;
+    const run = data.run || data;
+    currentRunFavorite = run.favorite === true;
+    if (currentRun) currentRun.favorite = currentRunFavorite;
+    runFavoriteKnown = true;
+    renderRunFavorite();
+  } catch (error) {
+    if (currentRunId === runId) message(runMessage, error.message, "error");
   }
 }
 
@@ -928,6 +996,11 @@ function renderVariableChoices(run) {
 }
 
 function updateRunHeader(run, runId) {
+  if (typeof run.favorite === "boolean") {
+    currentRunFavorite = run.favorite;
+    runFavoriteKnown = true;
+  }
+  renderRunFavorite();
   runTitle.textContent = run.workflow?.name || `运行 ${runId.slice(0, 8)}`;
   runSubtitle.textContent = `运行编号：${run.run_id || runId}`;
   runStatus.textContent = statusName(run.status);
@@ -1061,6 +1134,9 @@ function loadRun(runId) {
   resetRunReportPreview();
   lastScrolledStepHash = "";
   currentRun = null;
+  currentRunFavorite = false;
+  runFavoriteKnown = false;
+  renderRunFavorite();
   progressLoading = false;
   retryingStepId = null;
   runsView.hidden = true;
@@ -1074,6 +1150,7 @@ function loadRun(runId) {
   message(compareMessage, "");
   loadCompareRuns();
   message(runMessage, "正在读取运行进度…");
+  loadRunFavorite(runId);
   return refreshProgress(runId);
 }
 
@@ -1083,6 +1160,15 @@ document.querySelector("#approval-reject").addEventListener("click", () => submi
 humanInputForm.addEventListener("submit", submitHumanInput);
 document.querySelector("#run-refresh")?.addEventListener("click", () => {
   if (currentRunId) refreshProgress(currentRunId);
+});
+runFavoriteToggle.addEventListener("click", () => {
+  setRunFavorite(currentRunId, !currentRunFavorite, runFavoriteToggle);
+});
+runsFavoritesFilter.addEventListener("click", () => {
+  favoritesOnly = !favoritesOnly;
+  runsFavoritesFilter.setAttribute("aria-pressed", String(favoritesOnly));
+  runsFavoritesFilter.textContent = favoritesOnly ? "显示全部" : "只看收藏";
+  loadRuns();
 });
 compareRunSelect.addEventListener("change", () => {
   compareRequestId += 1;

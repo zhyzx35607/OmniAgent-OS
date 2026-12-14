@@ -32,6 +32,7 @@ class RunWorkflowService:
         self.artifacts = self.root / "run-replay-artifacts"
         self.output_directory = self.root / "workflow-output"
         self.progress_dir = self.root / "run-replay-progress"
+        self.favorites_dir = self.root / "run-replay-favorites"
         self.progress_dir.mkdir(parents=True, exist_ok=True)
         self.definitions = RunWorkflowStore(self.root / "run-workflows")
         self._human_input_lock = threading.Lock()
@@ -79,14 +80,19 @@ class RunWorkflowService:
         progress_path = self._progress_path(run_id)
         record = self.runs / f"{run_id}.json"
         if record.is_file():
-            return show_run(run_id, runs=self.runs, artifacts=self.artifacts)
+            return self._include_favorite(
+                run_id, show_run(run_id, runs=self.runs, artifacts=self.artifacts)
+            )
         try:
-            return json.loads(progress_path.read_text(encoding="utf-8"))
+            progress = json.loads(progress_path.read_text(encoding="utf-8"))
         except FileNotFoundError as error:
             raise KeyError(run_id) from error
+        return self._include_favorite(run_id, progress)
 
-    def list_runs(self) -> list[dict[str, Any]]:
+    def list_runs(self, favorite: bool | None = None) -> list[dict[str, Any]]:
         """Return saved and currently running workflow records for the history page."""
+        if favorite is not None and not isinstance(favorite, bool):
+            raise ValueError("favorite must be a boolean")
         summaries: dict[str, tuple[int, dict[str, Any]]] = {}
         # Progress is scanned first so a durable run record takes precedence if
         # the process stopped between updating the run and progress snapshots.
@@ -109,6 +115,7 @@ class RunWorkflowService:
                         "kind": record.get("kind", "original"),
                         "status": record.get("status", "unknown"),
                         "comparable": (self.runs / f"{run_id}.json").is_file(),
+                        "favorite": self._is_favorite(run_id),
                         "executed_steps": record.get("executed_steps", [
                             step.get("step_id")
                             for step in record.get("steps", [])
@@ -117,19 +124,48 @@ class RunWorkflowService:
                     })
                 except (OSError, ValueError, json.JSONDecodeError):
                     logger.warning("Unable to read workflow run summary %s", path)
-        return [summary for _, summary in sorted(
+        ordered = [summary for _, summary in sorted(
             summaries.values(), key=lambda item: item[0], reverse=True
         )]
+        if favorite is None:
+            return ordered
+        return [summary for summary in ordered if summary["favorite"] is favorite]
 
     def detail(self, run_id: str) -> dict[str, Any]:
         progress_path = self._progress_path(run_id)
         record = self.runs / f"{run_id}.json"
         if record.is_file():
-            return show_run(run_id, runs=self.runs, artifacts=self.artifacts)
+            return self._include_favorite(
+                run_id, show_run(run_id, runs=self.runs, artifacts=self.artifacts)
+            )
         try:
-            return json.loads(progress_path.read_text(encoding="utf-8"))
+            progress = json.loads(progress_path.read_text(encoding="utf-8"))
         except FileNotFoundError as error:
             raise KeyError(run_id) from error
+        return self._include_favorite(run_id, progress)
+
+    def set_favorite(self, run_id: str, favorite: bool) -> dict[str, Any]:
+        """Persist a run's favorite state and return its updated detail."""
+        if not isinstance(favorite, bool):
+            raise ValueError("favorite must be a boolean")
+        progress_path = self._progress_path(run_id)
+        record_path = self.runs / f"{run_id}.json"
+        if not progress_path.is_file() and not record_path.is_file():
+            raise KeyError(run_id)
+
+        self.favorites_dir.mkdir(parents=True, exist_ok=True)
+        favorite_path = self.favorites_dir / f"{run_id}.json"
+        payload = json.dumps({"favorite": favorite}, ensure_ascii=False, indent=2) + "\n"
+        fd, temporary = tempfile.mkstemp(prefix=f".{run_id}.", dir=self.favorites_dir)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, favorite_path)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+        return self.detail(run_id)
 
     def decide_approval(
         self, run_id: str, decision: str, comment: str = ""
@@ -228,6 +264,28 @@ class RunWorkflowService:
         if len(run_id) != 32 or any(char not in "0123456789abcdef" for char in run_id):
             raise ValueError("run id must be a 32-character lowercase hexadecimal id")
         return self.progress_dir / f"{run_id}.json"
+
+    def _favorite_path(self, run_id: str) -> Path:
+        self._progress_path(run_id)
+        return self.favorites_dir / f"{run_id}.json"
+
+    def _is_favorite(self, run_id: str) -> bool:
+        try:
+            value = json.loads(self._favorite_path(run_id).read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return False
+        except (OSError, ValueError, json.JSONDecodeError):
+            logger.warning("Unable to read workflow run favorite %s", run_id)
+            return False
+        if isinstance(value, dict) and isinstance(value.get("favorite"), bool):
+            return value["favorite"]
+        logger.warning("Invalid workflow run favorite %s", run_id)
+        return False
+
+    def _include_favorite(self, run_id: str, run: dict[str, Any]) -> dict[str, Any]:
+        result = dict(run)
+        result["favorite"] = self._is_favorite(run_id)
+        return result
 
 
 __all__ = ["RunWorkflowService"]
