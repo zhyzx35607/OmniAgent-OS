@@ -31,7 +31,7 @@ def _scenario(row: Any, policy: Policy, bound: int) -> dict[str, Any]:
             raise ValueError(f"{field} must be an array of nonempty strings")
     if not isinstance(action.get("name"), str) or not isinstance(subject.get("id"), str):
         raise ValueError("action.name and subject.id are required strings")
-    if not isinstance(row.get("now", 0), (int, float)) or isinstance(
+    if not isinstance(row.get("now", 0), int | float) or isinstance(
             row.get("now", 0), bool):
         raise ValueError("now must be a number")
     decision = evaluate(

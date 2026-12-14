@@ -36,7 +36,7 @@ class WorkflowInputOption:
             raise ValueError("workflow input option label is required")
         if isinstance(self.value, float) and not math.isfinite(self.value):
             raise ValueError("workflow input option value must be finite")
-        if not isinstance(self.value, (str, int, float, bool)):
+        if not isinstance(self.value, str | int | float | bool):
             raise ValueError("workflow input option value must be text or a number")
 
     @classmethod
@@ -95,7 +95,7 @@ class WorkflowInputField:
             raise ValueError(f"workflow input {self.name!r} {source} must be text")
         if self.kind == "number" and (
             isinstance(value, bool)
-            or not isinstance(value, (int, float))
+            or not isinstance(value, int | float)
             or (isinstance(value, float) and not math.isfinite(value))
         ):
             raise ValueError(f"workflow input {self.name!r} {source} must be a finite number")

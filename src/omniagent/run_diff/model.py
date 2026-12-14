@@ -213,7 +213,7 @@ def _kind(record: dict[str, Any], payload: dict[str, Any]) -> str:
 
 
 def _finite_number(value: object, field: str) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool) or not isinstance(value, int | float):
         raise ValueError(f"{field} must be a finite number")
     try:
         number = float(value)
@@ -327,7 +327,7 @@ def _dependencies(record: dict[str, Any], payload: dict[str, Any]) -> tuple[str,
         value = payload.get(field, record.get(field))
         if value is None:
             continue
-        candidates = value if isinstance(value, (list, tuple, set)) else (value,)
+        candidates = value if isinstance(value, list | tuple | set) else (value,)
         for candidate in candidates:
             if isinstance(candidate, dict):
                 candidate = next(
@@ -338,7 +338,7 @@ def _dependencies(record: dict[str, Any], payload: dict[str, Any]) -> tuple[str,
                     ),
                     None,
                 )
-            if not isinstance(candidate, (str, int)) or isinstance(candidate, bool):
+            if not isinstance(candidate, str | int) or isinstance(candidate, bool):
                 raise ValueError(f"{field} entries must be strings or integers")
             values.append(str(candidate))
     return tuple(sorted(set(values)))

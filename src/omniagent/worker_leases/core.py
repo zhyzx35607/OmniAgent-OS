@@ -21,14 +21,14 @@ class Scheduler:
         clock: Callable[[], float] = time.time,
     ):
         if (
-            not isinstance(lease_seconds, (int, float))
+            not isinstance(lease_seconds, int | float)
             or isinstance(lease_seconds, bool)
             or not math.isfinite(lease_seconds)
             or lease_seconds <= 0
         ):
             raise ValueError("lease_seconds must be positive")
         if max_lease_seconds is not None and (
-            not isinstance(max_lease_seconds, (int, float))
+            not isinstance(max_lease_seconds, int | float)
             or isinstance(max_lease_seconds, bool)
             or not math.isfinite(max_lease_seconds)
             or max_lease_seconds < lease_seconds
@@ -46,7 +46,7 @@ class Scheduler:
     def submit(self, task_id: str, payload: dict[str, Any], run_id: str = "default") -> Task:
         """Persist a task under its agent run identity (default keeps legacy callers valid)."""
         now = self.clock()
-        if not isinstance(now, (int, float)) or isinstance(now, bool) or not math.isfinite(now):
+        if not isinstance(now, int | float) or isinstance(now, bool) or not math.isfinite(now):
             raise ValueError("clock must return a finite number")
         task = Task(task_id, payload, now, run_id)
 
@@ -69,7 +69,7 @@ class Scheduler:
 
     def poll(self, worker_id: str, request_id: str | None = None) -> Lease | None:
         now = self.clock()
-        if not isinstance(now, (int, float)) or isinstance(now, bool) or not math.isfinite(now):
+        if not isinstance(now, int | float) or isinstance(now, bool) or not math.isfinite(now):
             raise ValueError("clock must return a finite number")
         if not isinstance(worker_id, str) or not worker_id.strip():
             raise ValueError("worker_id must be a non-empty string")
@@ -145,7 +145,7 @@ class Scheduler:
     def expire(self, task_id: str) -> bool:
         """Expire a task's lease when its deadline has passed."""
         now = self.clock()
-        if not isinstance(now, (int, float)) or isinstance(now, bool) or not math.isfinite(now):
+        if not isinstance(now, int | float) or isinstance(now, bool) or not math.isfinite(now):
             raise ValueError("clock must return a finite number")
 
         def expire_lease(state: dict[str, Any]):
@@ -159,7 +159,7 @@ class Scheduler:
     def reassign(self, task_id: str, worker_id: str) -> Lease | None:
         """Atomically reclaim an expired task for a named worker."""
         now = self.clock()
-        if not isinstance(now, (int, float)) or isinstance(now, bool) or not math.isfinite(now):
+        if not isinstance(now, int | float) or isinstance(now, bool) or not math.isfinite(now):
             raise ValueError("clock must return a finite number")
 
         def reassign_lease(state: dict[str, Any]):
@@ -199,7 +199,7 @@ class Scheduler:
 
     def renew(self, task_id: str, worker_id: str, fence: int) -> Lease | None:
         now = self.clock()
-        if not isinstance(now, (int, float)) or isinstance(now, bool) or not math.isfinite(now):
+        if not isinstance(now, int | float) or isinstance(now, bool) or not math.isfinite(now):
             raise ValueError("clock must return a finite number")
 
         def renew_lease(state: dict[str, Any]):
@@ -241,7 +241,7 @@ class Scheduler:
     def revoke(self, task_id: str, worker_id: str, fence: int) -> bool:
         """Revoke a live lease; its next assignment receives a strictly higher fence."""
         now = self.clock()
-        if not isinstance(now, (int, float)) or isinstance(now, bool) or not math.isfinite(now):
+        if not isinstance(now, int | float) or isinstance(now, bool) or not math.isfinite(now):
             raise ValueError("clock must return a finite number")
 
         def release_lease(state: dict[str, Any]):
@@ -270,7 +270,7 @@ class Scheduler:
         duplicate/conflicting ownership histories instead of guessing a winner.
         """
         now = self.clock()
-        if not isinstance(now, (int, float)) or isinstance(now, bool) or not math.isfinite(now):
+        if not isinstance(now, int | float) or isinstance(now, bool) or not math.isfinite(now):
             raise ValueError("clock must return a finite number")
 
         def sweep(state: dict[str, Any]):
@@ -297,7 +297,7 @@ class Scheduler:
 
     def complete(self, task_id: str, worker_id: str, fence: int, result: Any) -> bool:
         now = self.clock()
-        if not isinstance(now, (int, float)) or isinstance(now, bool) or not math.isfinite(now):
+        if not isinstance(now, int | float) or isinstance(now, bool) or not math.isfinite(now):
             raise ValueError("clock must return a finite number")
 
         def commit(state: dict[str, Any]):

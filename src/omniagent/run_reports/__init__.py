@@ -179,7 +179,7 @@ def _run_inputs(
     run: Mapping[str, Any], workflow: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]
 ) -> Any:
     for key in ("inputs", "input_overrides"):
-        if isinstance(run.get(key), (Mapping, list)):
+        if isinstance(run.get(key), Mapping | list):
             return run[key]
 
     step_inputs = {
@@ -234,7 +234,7 @@ def _steps(value: Any) -> list[Mapping[str, Any]]:
             for key, item in value.items()
             if isinstance(item, Mapping)
         ]
-    if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
+    if isinstance(value, Sequence) and not isinstance(value, str | bytes):
         return [item for item in value if isinstance(item, Mapping)]
     return []
 
@@ -257,7 +257,7 @@ def _status(value: Any) -> str:
 
 
 def _duration(value: Any) -> str:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool) or not isinstance(value, int | float):
         return "未记录"
     return f"{value:g} 毫秒"
 

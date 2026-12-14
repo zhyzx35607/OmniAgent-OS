@@ -312,9 +312,9 @@ def _safe_execution_settings(settings: Mapping[str, Any]) -> dict[str, Any]:
     for key, value in settings.items():
         if key not in _SAFE_EXECUTION_SETTINGS:
             continue
-        if key == "response_format" and isinstance(value, (dict, list)):
+        if key == "response_format" and isinstance(value, dict | list):
             value = _safe_response_value(value)
-        elif not isinstance(value, (str, int, float, bool, type(None))):
+        elif not isinstance(value, str | int | float | bool | type(None)):
             raise ValueError(f"execution setting {key!r} must be JSON data")
         if isinstance(value, str) and _CREDENTIAL_VALUE.search(value):
             continue
@@ -338,7 +338,7 @@ def _safe_response_value(value: Any) -> Any:
     if isinstance(value, str):
         secret_pattern = r"\bBearer\s+|\b(?:api[_-]?key|token|secret)\s*[:=]"
         return "[redacted]" if re.search(secret_pattern, value, re.I) else value
-    if value is None or isinstance(value, (bool, int)):
+    if value is None or isinstance(value, bool | int):
         return value
     if isinstance(value, float) and math.isfinite(value):
         return value

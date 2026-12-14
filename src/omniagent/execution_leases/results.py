@@ -70,7 +70,7 @@ class ResultAdmission:
         with self._connect() as connection:
             connection.execute("BEGIN IMMEDIATE")
             now = self.clock()
-            if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
+            if isinstance(now, bool) or not isinstance(now, int | float) or not math.isfinite(now):
                 raise ValueError("clock must return a finite number")
             committed = connection.execute(
                 "SELECT attempt_id, worker_id, epoch, payload_json "

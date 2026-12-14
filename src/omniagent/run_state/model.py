@@ -41,7 +41,7 @@ class Event:
             raise ValueError("run_id must be a non-empty string")
         if not isinstance(kind, str) or not kind:
             raise ValueError("kind must be a non-empty string")
-        if not isinstance(timestamp, (int, float)) or isinstance(timestamp, bool):
+        if not isinstance(timestamp, int | float) or isinstance(timestamp, bool):
             raise ValueError("timestamp must be numeric")
         if not isinstance(event_id, str) or not event_id:
             raise ValueError("event_id must be a non-empty string")

@@ -103,7 +103,7 @@ class EvidenceGraph:
                     )
                     added_claims += cursor.rowcount
                     evidence_items = item.get("evidence", [])
-                    if isinstance(evidence_items, (str, dict)):
+                    if isinstance(evidence_items, str | dict):
                         evidence_items = [evidence_items]
                     for evidence_item in evidence_items:
                         evidence = (

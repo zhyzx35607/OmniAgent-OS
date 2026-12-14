@@ -35,7 +35,7 @@ def canonical_json(value: Any) -> str:
 
 
 def _validate_json_value(value: Any, path: str) -> None:
-    if value is None or isinstance(value, (str, bool)):
+    if value is None or isinstance(value, str | bool):
         return
     if isinstance(value, int):
         if not -(2**63) <= value <= 2**64 - 1:
@@ -45,7 +45,7 @@ def _validate_json_value(value: Any, path: str) -> None:
         if not math.isfinite(value):
             raise ValueError(f"{path} contains a non-finite number")
         return
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, list | tuple):
         for index, item in enumerate(value):
             _validate_json_value(item, f"{path}[{index}]")
         return
@@ -61,7 +61,7 @@ def _validate_json_value(value: Any, path: str) -> None:
 def _freeze_json(value: Any) -> Any:
     if isinstance(value, dict):
         return MappingProxyType({key: _freeze_json(item) for key, item in value.items()})
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, list | tuple):
         return tuple(_freeze_json(item) for item in value)
     return value
 
@@ -69,7 +69,7 @@ def _freeze_json(value: Any) -> Any:
 def _copy_json(value: Any) -> Any:
     if isinstance(value, Mapping):
         return {key: _copy_json(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, list | tuple):
         return [_copy_json(item) for item in value]
     return value
 
@@ -266,7 +266,7 @@ class TraceEvent:
         if not required <= value.keys() or value.keys() - required - optional:
             raise ValueError("invalid trace event fields")
         links = value.get("causal_links", [])
-        if not isinstance(links, (list, tuple)):
+        if not isinstance(links, list | tuple):
             raise ValueError("causal_links must be an array")
         return cls(
             event_id=value["event_id"],

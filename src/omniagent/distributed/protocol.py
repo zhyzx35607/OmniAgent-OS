@@ -20,7 +20,7 @@ def bounded_remaining_timeout_seconds(
     ):
         if (
             isinstance(value, bool)
-            or not isinstance(value, (int, float))
+            or not isinstance(value, int | float)
             or not math.isfinite(value)
         ):
             raise ValueError(f"{name} must be a finite number")

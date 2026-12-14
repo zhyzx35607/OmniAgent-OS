@@ -175,6 +175,20 @@ python3 -m pytest tests/test_table_runs_acceptance.py -q
 - [报告导出指南](docs/run-report-export.md)：网页下载、CLI 导出和报告内容说明。
 - [架构边界与冷启动审计](docs/architecture-audit.md)：架构/API/CLI 边界、风险与验证。
 
+### Ruff 检查修复记录
+
+修复前基线为提交 `137ab10bc7ac5a526a4cb0243763e78ab145c537`。在该提交的干净归档中运行 Ruff 0.12.12，得到 130 项：128 项 `UP038`（`isinstance` 类型元组应改用 PEP 604 联合类型）和 2 项 `B008`（函数默认参数直接构造对象）。以下命令可复现基线：
+
+```sh
+BASELINE=137ab10bc7ac5a526a4cb0243763e78ab145c537
+TMP_DIR=$(mktemp -d)
+git archive "$BASELINE" | tar -x -C "$TMP_DIR"
+(cd "$TMP_DIR" && ruff check --no-cache --output-format=concise .)
+rm -rf "$TMP_DIR"
+```
+
+相关检查运行：[49204672788](https://github.com/zhyzx35607/OmniAgent-OS/actions/runs/49204672788) 对应提交 `334819fe4a69f7e287bb044fbdacdbf17af3faf7`，[49211848190](https://github.com/zhyzx35607/OmniAgent-OS/actions/runs/49211848190) 对应提交 `2ccf2ddc5ba150952cb2b9babbe9e45f0a125dfd`。本次无法取得这两个运行的完整 job 日志，因此不将运行页面上的通用失败信息当作 Ruff 诊断；上述根因与数量来自本地干净归档重放。修复后使用 CI 同款 `ruff check .` 检查通过。
+
 运行基础开发检查：
 
 ```sh
