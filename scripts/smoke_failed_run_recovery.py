@@ -57,6 +57,16 @@ def _run_id_from_link(href: str | None) -> str:
     return run_ids[0]
 
 
+def _redacted_inputs(inputs: dict[str, str]) -> dict[str, str]:
+    document = "[[业务失败]][已脱敏]" if "[[业务失败]]" in inputs["document"] else "[已脱敏]"
+    return {
+        "document": document,
+        "style": "[已脱敏]",
+        "count": "[已脱敏]",
+        "title": "[已脱敏]",
+    }
+
+
 def _clean_provider_environment() -> dict[str, str]:
     environment = os.environ.copy()
     environment["PYTHONPATH"] = os.pathsep.join(
@@ -173,6 +183,8 @@ def main() -> int:
             page.goto(f"{base}/folder-tasks?run_id={original_id}")
             expect(page.locator("#open-run-id")).to_have_value(original_id)
             expect(page.locator("#run-state span:last-child")).to_have_text("运行失败")
+            failed_detail_screenshot = workspace / "01-failed-run-after-cold-start.png"
+            page.screenshot(path=str(failed_detail_screenshot), full_page=True)
             rerun_link = page.get_by_role("link", name="使用原参数重跑")
             expect(rerun_link).to_be_visible()
             rerun_link.click()
@@ -222,26 +234,54 @@ def main() -> int:
 
             page.goto(f"{base}/folder-tasks?run_id={rerun_id}")
             expect(page.locator("#run-state span:last-child")).to_have_text("已完成")
+            success_detail_screenshot = workspace / "02-successful-rerun-detail.png"
+            page.screenshot(path=str(success_detail_screenshot), full_page=True)
             assert not page_errors, f"页面脚本报错：{page_errors}"
             assert not console_errors, f"浏览器控制台报错：{console_errors}"
             assert not server_errors, f"HTTP 5xx 响应：{server_errors}"
-            print("通过：失败运行重启后仍可载入原输入、修正并独立重跑。")
-            print(
-                json.dumps(
-                    {
-                        "workspace": str(workspace),
-                        "original_run_id": original_id,
-                        "original_status": original["status"],
-                        "original_inputs": original["inputs"],
-                        "rerun_id": rerun_id,
-                        "rerun_status": rerun["status"],
-                        "source_run_id": rerun["source_run_id"],
-                        "rerun_inputs": rerun["inputs"],
-                    },
-                    ensure_ascii=False,
-                    indent=2,
-                )
+            evidence = {
+                "workflow_id": original["workflow_id"],
+                "failure_trigger": {
+                    "marker": "[[业务失败]]",
+                    "present_in_original_input": "[[业务失败]]" in original_inputs["document"],
+                    "present_in_corrected_input": "[[业务失败]]" in corrected_inputs["document"],
+                },
+                "original_run": {
+                    "run_id": original_id,
+                    "status": original["status"],
+                    "inputs": _redacted_inputs(original_inputs),
+                    "unchanged_after_rerun": original["inputs"] == original_inputs,
+                    "replay_run_ids": original["replay_run_ids"],
+                },
+                "rerun": {
+                    "run_id": rerun_id,
+                    "status": rerun["status"],
+                    "source_run_id": rerun["source_run_id"],
+                    "inputs": _redacted_inputs(corrected_inputs),
+                },
+                "service_restart": {
+                    "stopped_after_failed_run": True,
+                    "restarted_with_same_data_dir": True,
+                    "failed_detail_reloaded_before_rerun": True,
+                },
+                "browser_health": {
+                    "page_errors": len(page_errors),
+                    "console_errors": len(console_errors),
+                    "http_5xx_responses": len(server_errors),
+                },
+                "screenshots": [
+                    failed_detail_screenshot.name,
+                    success_detail_screenshot.name,
+                ],
+            }
+            evidence_path = workspace / "evidence.json"
+            evidence_path.write_text(
+                json.dumps(evidence, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
             )
+            print("通过：失败运行重启后仍可载入原输入、修正并独立重跑。")
+            print(f"脱敏证据：{evidence_path}")
+            print(json.dumps(evidence, ensure_ascii=False, indent=2))
             browser.close()
     finally:
         if server is not None:
