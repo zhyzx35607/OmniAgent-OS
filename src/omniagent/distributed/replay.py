@@ -40,7 +40,7 @@ def replay_jsonl(path: str | Path) -> dict[str, Any]:
             expiry = payload.get("expires_at")
             if (state["status"] not in {"pending", "expired"} or not isinstance(fence, int)
                     or fence <= state["fence"] or attempt != state["attempt"] + 1
-                    or not isinstance(expiry, (int, float))):
+                    or not isinstance(expiry, int | float)):
                 raise ValueError(f"invalid lease claim on line {line_number}")
             state.update(status="leased", worker_id=worker_id, fence=fence,
                          attempt=attempt, expires_at=expiry)

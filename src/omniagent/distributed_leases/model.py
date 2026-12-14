@@ -14,7 +14,7 @@ def _text(value: str, name: str) -> None:
 
 
 def _time(value: float, name: str) -> None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
         raise ValueError(f"{name} must be a finite number")
 
 

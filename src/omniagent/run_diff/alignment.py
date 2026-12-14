@@ -56,7 +56,7 @@ def _event_references(action: NormalizedAction) -> set[str]:
     for source in sources:
         for field in stable_fields:
             value = source.get(field)
-            if isinstance(value, (str, int)) and not isinstance(value, bool):
+            if isinstance(value, str | int) and not isinstance(value, bool):
                 references.add(str(value))
     return references
 

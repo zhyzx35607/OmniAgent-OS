@@ -26,7 +26,7 @@ class TraceEvent:
                 raise ValueError(f"{field} must be a non-empty string")
         if isinstance(self.attempt, bool) or not isinstance(self.attempt, int) or self.attempt < 1:
             raise ValueError("attempt must be a positive integer")
-        if isinstance(self.timestamp, bool) or not isinstance(self.timestamp, (int, float)):
+        if isinstance(self.timestamp, bool) or not isinstance(self.timestamp, int | float):
             raise ValueError("timestamp must be finite and non-negative")
         if not math.isfinite(self.timestamp) or self.timestamp < 0:
             raise ValueError("timestamp must be finite and non-negative")

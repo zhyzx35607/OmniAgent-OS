@@ -68,7 +68,7 @@ class ExecutionRequest:
     version: int = PROTOCOL_VERSION
 
     def __post_init__(self) -> None:
-        if not isinstance(self.command, (tuple, list)) or not self.command or any(
+        if not isinstance(self.command, tuple | list) or not self.command or any(
             not isinstance(part, str) or not part for part in self.command
         ):
             raise ValueError("command must be a non-empty sequence of strings")

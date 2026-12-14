@@ -100,7 +100,7 @@ class Capability:
             raise ValueError("kind must be filesystem, process, or network") from exc
         object.__setattr__(self, "kind", kind)
         object.__setattr__(self, "resource", _valid_resource(self.resource, kind, pattern=True))
-        if not isinstance(self.operations, (tuple, list)) or not 1 <= len(self.operations) <= 64:
+        if not isinstance(self.operations, tuple | list) or not 1 <= len(self.operations) <= 64:
             raise ValueError("operations must contain 1 to 64 operation names")
         operations = tuple(
             "*" if item == "*" else _valid_name(item, "operation") for item in self.operations
@@ -248,7 +248,7 @@ class Policy:
     max_rules: int = _MAX_RULES
 
     def __post_init__(self) -> None:
-        if not isinstance(self.rules, (tuple, list)):
+        if not isinstance(self.rules, tuple | list):
             raise ValueError("rules must be a tuple or list of PolicyRule values")
         rules = tuple(self.rules)
         if (

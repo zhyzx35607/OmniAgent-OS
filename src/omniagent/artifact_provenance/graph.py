@@ -198,12 +198,12 @@ class GraphBuilder:
         if not isinstance(event, dict):
             raise ValueError("run event must be an object")
         payload = event.get("payload")
-        if payload is not None and not isinstance(payload, (str, bytes)):
+        if payload is not None and not isinstance(payload, str | bytes):
             raise ValueError("payload must be a string or bytes")
         if isinstance(payload, str):
             payload = payload.encode("utf-8")
         parents = event.get("parents", ())
-        if not isinstance(parents, (list, tuple)):
+        if not isinstance(parents, list | tuple):
             raise ValueError("parents must be a list of artifact identities")
         kind, run_id, key = event.get("kind"), event.get("run_id"), event.get("key")
         if not isinstance(kind, str) or not isinstance(run_id, str) or not isinstance(key, str):
@@ -220,7 +220,7 @@ class GraphBuilder:
             parents = (*parents, self._resolve(run_id, related))
         for field in ("inputs", "tool_calls", "outputs"):
             references = event.get(field, ())
-            if not isinstance(references, (list, tuple)) or any(
+            if not isinstance(references, list | tuple) or any(
                 not isinstance(reference, str) for reference in references
             ):
                 raise ValueError(f"{field} must be a list of artifact keys")

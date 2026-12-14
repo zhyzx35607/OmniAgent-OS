@@ -153,7 +153,7 @@ async def bounded_drain(
     emit: Callable[[dict[str, object]], None] | None = None,
 ) -> DrainResult:
     """Signal cancellation, allow cooperative cleanup, then cancel remaining tasks."""
-    if not isinstance(grace_seconds, (int, float)) or isinstance(grace_seconds, bool):
+    if not isinstance(grace_seconds, int | float) or isinstance(grace_seconds, bool):
         raise ValueError("grace_seconds must be finite and non-negative")
     if not math.isfinite(grace_seconds) or grace_seconds < 0:
         raise ValueError("grace_seconds must be finite and non-negative")

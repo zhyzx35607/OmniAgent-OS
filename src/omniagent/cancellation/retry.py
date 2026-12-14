@@ -30,7 +30,7 @@ class RetryPolicy:
         for name, value in (("initial_delay_seconds", self.initial_delay_seconds),
                             ("maximum_delay_seconds", self.maximum_delay_seconds),
                             ("multiplier", self.multiplier)):
-            if (not isinstance(value, (int, float)) or isinstance(value, bool)
+            if (not isinstance(value, int | float) or isinstance(value, bool)
                     or not math.isfinite(value) or value < 0):
                 raise ValueError(f"{name} must be finite and non-negative")
         if self.multiplier < 1:
@@ -40,7 +40,7 @@ class RetryPolicy:
                cancellation: CancellationToken | None = None) -> RetryDecision:
         if attempt < 1:
             raise ValueError("attempt must be positive")
-        if isinstance(error, (CancellationRequested, asyncio.CancelledError)):
+        if isinstance(error, CancellationRequested | asyncio.CancelledError):
             return RetryDecision(False, 0.0, "cancelled")
         if cancellation is not None:
             try:

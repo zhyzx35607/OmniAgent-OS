@@ -26,7 +26,7 @@ class SchedulerSnapshot:
         if not isinstance(event, dict) or event.get("version") != EVENT_VERSION:
             raise ValueError("unsupported event version")
         kind, data, at = event.get("type"), event.get("data"), event.get("at")
-        if not isinstance(data, dict) or isinstance(at, bool) or not isinstance(at, (int, float)):
+        if not isinstance(data, dict) or isinstance(at, bool) or not isinstance(at, int | float):
             raise ValueError("malformed event")
         if not math.isfinite(at) or at < self.last_time:
             raise ValueError("event time must be finite and monotonic")
@@ -132,7 +132,7 @@ class Scheduler:
     def __init__(self, lease_seconds: float = 30.0, *, max_attempts: int | None = None):
         if (
             isinstance(lease_seconds, bool)
-            or not isinstance(lease_seconds, (int, float))
+            or not isinstance(lease_seconds, int | float)
             or not math.isfinite(lease_seconds)
             or lease_seconds <= 0
         ):
@@ -155,7 +155,7 @@ class Scheduler:
 
     @staticmethod
     def _now(now: float) -> float:
-        if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
+        if isinstance(now, bool) or not isinstance(now, int | float) or not math.isfinite(now):
             raise ValueError("time must be finite")
         return now
 

@@ -143,7 +143,7 @@ def _parse_inputs(inputs: dict[str, Any]) -> dict[str, Any]:
     resources = inputs.get("resources", {})
     if not isinstance(resources, dict) or set(resources) - {"cpu", "memory_mb", "timeout"}:
         raise ValueError("inputs.resources has unsupported fields")
-    if any(not isinstance(value, (int, float)) or isinstance(value, bool)
+    if any(not isinstance(value, int | float) or isinstance(value, bool)
            or not math.isfinite(value) or value < 0 for value in resources.values()):
         raise ValueError("inputs.resources values must be finite nonnegative numbers")
     filesystem = inputs.get("filesystem", [])

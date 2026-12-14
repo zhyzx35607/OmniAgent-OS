@@ -31,7 +31,7 @@ class TraceRecord:
         for name, value in (("timestamp", self.timestamp), ("end_time", self.end_time)):
             if value is not None and (
                 isinstance(value, bool)
-                or not isinstance(value, (int, float))
+                or not isinstance(value, int | float)
                 or not math.isfinite(value)
                 or value < 0
             ):

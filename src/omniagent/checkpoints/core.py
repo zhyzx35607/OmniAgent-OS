@@ -105,7 +105,7 @@ class Checkpoint:
                 not isinstance(key, str)
                 or not key
                 or isinstance(value, bool)
-                or not isinstance(value, (int, float))
+                or not isinstance(value, int | float)
                 or value < 0
                 for key, value in self.budget_counters.items()
             ):

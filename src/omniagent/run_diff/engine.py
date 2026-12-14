@@ -69,7 +69,7 @@ def _references(action: NormalizedAction) -> set[str]:
         "task_step",
     ):
         value = fields.get(field)
-        if isinstance(value, (str, int)) and not isinstance(value, bool):
+        if isinstance(value, str | int) and not isinstance(value, bool):
             references.add(str(value))
     return references
 

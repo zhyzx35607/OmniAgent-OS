@@ -57,7 +57,7 @@ class CapabilityLease:
             raise ValueError("scopes must contain ResourceScope values")
         if (
             isinstance(self.expires_at, bool)
-            or not isinstance(self.expires_at, (int, float))
+            or not isinstance(self.expires_at, int | float)
             or not math.isfinite(self.expires_at)
         ):
             raise ValueError("expires_at must be finite")

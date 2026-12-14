@@ -28,7 +28,7 @@ def canonical_digest(value: Any) -> str:
 
 
 def _validate_json(value: Any, path: str) -> None:
-    if value is None or isinstance(value, (str, bool)):
+    if value is None or isinstance(value, str | bool):
         return
     if isinstance(value, int):
         return
@@ -36,7 +36,7 @@ def _validate_json(value: Any, path: str) -> None:
         if math.isfinite(value):
             return
         raise ValueError(f"{path} contains a non-finite number")
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, list | tuple):
         for index, item in enumerate(value):
             _validate_json(item, f"{path}[{index}]")
         return

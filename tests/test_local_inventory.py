@@ -6,7 +6,6 @@ import os
 import subprocess
 import sys
 import zipfile
-from datetime import datetime, timezone
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread

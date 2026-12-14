@@ -27,13 +27,13 @@ def canonical_json(value: Any) -> str:
 def _plain_json(value: Any) -> Any:
     if isinstance(value, Mapping):
         return {key: _plain_json(item) for key, item in value.items()}
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, list | tuple):
         return [_plain_json(item) for item in value]
     return value
 
 
 def _validate_json(value: Any, path: str) -> None:
-    if value is None or isinstance(value, (str, bool)):
+    if value is None or isinstance(value, str | bool):
         return
     if isinstance(value, int):
         return
@@ -41,7 +41,7 @@ def _validate_json(value: Any, path: str) -> None:
         if not math.isfinite(value):
             raise ValueError(f"{path} contains a non-finite number")
         return
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, list | tuple):
         for index, item in enumerate(value):
             _validate_json(item, f"{path}[{index}]")
         return

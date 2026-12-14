@@ -103,7 +103,7 @@ class PrivacyFilter:
             if self._sensitive.search(key) or key.lower() in self.sensitive_fields:
                 self.redactions += 1
                 continue
-            if isinstance(value, (str, bool, int, float)):
+            if isinstance(value, str | bool | int | float):
                 safe[key] = value
         return safe
 

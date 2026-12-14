@@ -41,7 +41,7 @@ class WorkflowTemplate:
             raise ValueError("模板必须包含一个工作流定义。")
         if self.schema_version != TEMPLATE_VERSION:
             raise ValueError("不支持此模板文件版本。")
-        if isinstance(self.tags, (str, bytes)) or not isinstance(self.tags, tuple):
+        if isinstance(self.tags, str | bytes) or not isinstance(self.tags, tuple):
             raise ValueError("模板标签必须是文本列表。")
         if any(not isinstance(tag, str) or not tag.strip() for tag in self.tags):
             raise ValueError("模板标签不能为空。")
@@ -67,7 +67,7 @@ class WorkflowTemplate:
         template_id: str | None = None,
     ) -> WorkflowTemplate:
         """从已保存的工作流创建模板，默认沿用其可编辑输入的当前值。"""
-        if isinstance(tags, (str, bytes)) or not isinstance(tags, Sequence):
+        if isinstance(tags, str | bytes) or not isinstance(tags, Sequence):
             raise ValueError("模板标签必须是文本列表。")
         normalized_tags = []
         for tag in tags:

@@ -75,7 +75,7 @@ def _status_label(status: str) -> str:
 
 def _format_timestamp(value: Any) -> str:
     try:
-        if isinstance(value, (int, float)):
+        if isinstance(value, int | float):
             timestamp = datetime.fromtimestamp(value, tz=UTC)
         elif isinstance(value, str):
             timestamp = datetime.fromisoformat(value.replace("Z", "+00:00"))

@@ -97,7 +97,7 @@ class RestoreCoordinator:
                     counters = states["budget_counters"]
                     for name in ("tokens", "cost"):
                         amount = event.payload.get(name, 0)
-                        if isinstance(amount, (int, float)) and not isinstance(amount, bool):
+                        if isinstance(amount, int | float) and not isinstance(amount, bool):
                             counters[name] = counters.get(name, 0) + amount
             elif event.kind in {"tool.completed", "tool.succeeded"}:
                 key = event.payload.get("idempotency_key") or event.payload.get("invocation_id")

@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import csv
 import io
-import json
 import math
 import os
 import stat
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
@@ -72,7 +71,7 @@ def scan_directory(input_dir: str | Path) -> list[dict[str, Any]]:
             if not stat.S_ISREG(metadata.st_mode):
                 continue
             modified_at = datetime.fromtimestamp(
-                metadata.st_mtime, tz=timezone.utc
+                metadata.st_mtime, tz=UTC
             ).isoformat(timespec="seconds").replace("+00:00", "Z")
             entries.append({
                 "path": path.relative_to(root).as_posix(),

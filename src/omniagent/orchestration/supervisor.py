@@ -139,7 +139,7 @@ class Supervisor:
         plan.validate()
         self.plan, self.agents, self.ledger, self.policy = plan, agents, EventLedger(store), policy
         self.cancellation = cancellation or CancellationToken()
-        if (not isinstance(drain_grace_seconds, (int, float))
+        if (not isinstance(drain_grace_seconds, int | float)
                 or isinstance(drain_grace_seconds, bool)
                 or not math.isfinite(drain_grace_seconds) or drain_grace_seconds < 0):
             raise ValueError("drain_grace_seconds must be finite and non-negative")
@@ -197,7 +197,7 @@ class Supervisor:
         spent_tokens = counters.get("tokens", 0)
         spent_cost = counters.get("cost", 0)
         if (isinstance(spent_tokens, bool) or not isinstance(spent_tokens, int) or spent_tokens < 0
-                or isinstance(spent_cost, bool) or not isinstance(spent_cost, (int, float))
+                or isinstance(spent_cost, bool) or not isinstance(spent_cost, int | float)
                 or spent_cost < 0):
             raise ValueError("recovered budget counters are invalid")
         for event in events:

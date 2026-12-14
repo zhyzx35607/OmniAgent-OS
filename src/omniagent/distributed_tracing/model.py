@@ -31,7 +31,7 @@ class TraceSegment:
             raise ValueError("sequence must be a non-negative integer")
         if self.schema_version != ENVELOPE_VERSION:
             raise ValueError(f"unsupported segment schema version {self.schema_version}")
-        if not isinstance(self.events, (list, tuple)):
+        if not isinstance(self.events, list | tuple):
             raise ValueError("events must be an array")
         seen: set[str] = set()
         for event in self.events:

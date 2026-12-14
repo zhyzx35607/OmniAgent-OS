@@ -30,7 +30,7 @@ def validate_case(case: dict[str, Any]) -> None:
     if not isinstance(metrics, dict) or set(metrics) - METRICS:
         raise ValueError("case metrics contains an unsupported metric")
     for name, value in metrics.items():
-        if (not isinstance(value, (int, float)) or isinstance(value, bool)
+        if (not isinstance(value, int | float) or isinstance(value, bool)
                 or not math.isfinite(value)):
             raise ValueError(f"metric threshold for {name} must be finite numeric")
     provenance = case.get("provenance", {})

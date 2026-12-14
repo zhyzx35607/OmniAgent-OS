@@ -63,19 +63,19 @@ class TaskSpec:
     def __post_init__(self) -> None:
         if not isinstance(self.task_id, str) or not self.task_id.strip():
             raise ValueError("task_id must be a non-empty string")
-        if isinstance(self.depends_on, (str, bytes)) or not all(
+        if isinstance(self.depends_on, str | bytes) or not all(
             isinstance(item, str) and item.strip() for item in self.depends_on
         ):
             raise ValueError(f"task {self.task_id}: depends_on must contain non-empty strings")
         if len(set(self.depends_on)) != len(self.depends_on):
             raise ValueError(f"task {self.task_id}: duplicate dependencies")
-        if isinstance(self.required_capabilities, (str, bytes)) or not all(
+        if isinstance(self.required_capabilities, str | bytes) or not all(
             isinstance(item, str) and item.strip() for item in self.required_capabilities
         ):
             raise ValueError(f"task {self.task_id}: capabilities must be non-empty strings")
         if self.deadline_seconds is not None and (
             isinstance(self.deadline_seconds, bool)
-            or not isinstance(self.deadline_seconds, (int, float))
+            or not isinstance(self.deadline_seconds, int | float)
             or self.deadline_seconds <= 0
         ):
             raise ValueError(f"task {self.task_id}: deadline_seconds must be positive")

@@ -81,7 +81,7 @@ class Policy:
                 raise ValueError("tools, capabilities, and resources have invalid types")
             if any(key not in ("cpu", "memory_mb", "timeout") for key in resources):
                 raise ValueError("unknown resource limit")
-            if any(not isinstance(v, (int, float)) or isinstance(v, bool)
+            if any(not isinstance(v, int | float) or isinstance(v, bool)
                    or not math.isfinite(v) or v < 0 for v in resources.values()):
                 raise ValueError("resource limits must be finite nonnegative numbers")
             filesystem = _filesystem(raw.get("filesystem", []))
@@ -180,7 +180,7 @@ def evaluate(
     resources = resources or ResourceRequest()
     context = context or {}
     requested = asdict(resources)
-    if any(not isinstance(value, (int, float)) or isinstance(value, bool)
+    if any(not isinstance(value, int | float) or isinstance(value, bool)
            or not math.isfinite(value) or value < 0 for value in requested.values()):
         raise ValueError("resource requests must be finite nonnegative numbers")
     trace = []
