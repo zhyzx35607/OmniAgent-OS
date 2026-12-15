@@ -29,7 +29,16 @@ def test_comparison_report_downloads_and_query_validation(tmp_path):
                     "schema_version": 1,
                     "id": workflow_id,
                     "objective": f"Complete {workflow_id} release",
-                    "tasks": [{"id": "draft", "payload": {"operation": "copy", "input": value}}],
+                    "tasks": [{
+                        "id": "draft",
+                        "payload": {
+                            "operation": "copy",
+                            "input": value,
+                            "api_key": f"{workflow_id}-api-secret",
+                            "notes": "password=hunter2 and Bearer abc123",
+                            "token_count": 42,
+                        },
+                    }],
                 }
             ),
             encoding="utf-8",
@@ -71,6 +80,11 @@ def test_comparison_report_downloads_and_query_validation(tmp_path):
         assert "## 最终结果" in content
         assert "### 左侧运行最终结果" in content
         assert "Draft <script>alert(1)</script>" in content
+        assert "left-api-secret" not in content
+        assert "right-api-secret" not in content
+        assert "hunter2" not in content
+        assert "Bearer abc123" not in content
+        assert '"token_count": 42' in content
 
         status, _, body = get("/api/run-replay/compare/report.md")
         assert status == 400

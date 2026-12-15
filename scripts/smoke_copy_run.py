@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""从成功的工作流运行复制参数、修改输入并比较两次运行。"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+from smoke_run_rerun import request_json, start_server, stop_server
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / "examples" / "workflow_forms" / "file-summary.json"
+
+
+def _form_fields() -> list[dict[str, object]]:
+    return [
+        {
+            "variable": "document",
+            "label": "待整理内容",
+            "kind": "textarea",
+            "default": "",
+            "required": True,
+        },
+        {
+            "variable": "style",
+            "label": "摘要风格",
+            "kind": "text",
+            "default": "简洁摘要",
+            "required": True,
+        },
+        {
+            "variable": "count",
+            "label": "要点数量",
+            "kind": "number",
+            "default": "2",
+            "required": True,
+        },
+        {
+            "variable": "title",
+            "label": "成果标题",
+            "kind": "text",
+            "default": "文件摘要",
+            "required": True,
+        },
+    ]
+
+
+def _clean_provider_environment() -> dict[str, str]:
+    environment = os.environ.copy()
+    environment["PYTHONPATH"] = os.pathsep.join(
+        part for part in (str(ROOT / "src"), environment.get("PYTHONPATH", "")) if part
+    )
+    environment["OMNIAGENT_PROVIDER"] = "local-text"
+    for key in (
+        "OMNIAGENT_API_KEY",
+        "OPENAI_API_KEY",
+        "ANTHROPIC_API_KEY",
+        "GEMINI_API_KEY",
+    ):
+        environment.pop(key, None)
+    return environment
+
+
+def _run_id_from_link(href: str | None) -> str:
+    assert href, "运行详情链接缺失"
+    run_ids = parse_qs(urlsplit(href).query).get("run_id", [])
+    assert run_ids, href
+    return run_ids[0]
+
+
+def main() -> int:
+    try:
+        from playwright.sync_api import expect, sync_playwright
+    except ImportError as error:
+        raise SystemExit(
+            "真实浏览器冒烟需要预先准备 Playwright 与 Chromium；"
+            "已有 Chromium 可通过 PLAYWRIGHT_CHROMIUM_EXECUTABLE 指定路径。"
+        ) from error
+
+    temporary_root = Path(os.environ.get("TMPDIR") or tempfile.gettempdir()).expanduser()
+    temporary_root.mkdir(parents=True, exist_ok=True)
+    evidence_dir = Path(tempfile.mkdtemp(prefix="smoke-copy-run-evidence-", dir=temporary_root))
+    screenshot = evidence_dir / "comparison.png"
+    environment = _clean_provider_environment()
+    with tempfile.TemporaryDirectory(prefix="copy-run-", dir=temporary_root) as temporary_directory:
+        data_dir = Path(temporary_directory) / "workspace"
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "omniagent.cli",
+                "recipe",
+                "import",
+                str(WORKFLOW),
+                "--store",
+                str(data_dir / "task-recipes"),
+            ],
+            cwd=ROOT,
+            env=environment,
+            check=True,
+            stdout=subprocess.DEVNULL,
+        )
+
+        server, base = start_server(data_dir, environment)
+        try:
+            request_json(
+                base + "/api/workflow-forms/file-summary",
+                {"fields": _form_fields()},
+                method="PUT",
+            )
+            original_inputs = {
+                "document": "第一阶段交付已完成，测试环境正在更新。",
+                "style": "简洁摘要",
+                "count": "2",
+                "title": "项目周报",
+            }
+            copied_inputs = {
+                **original_inputs,
+                "document": "修订后的周报：第一阶段交付已完成，测试环境已经更新并开始第二阶段。",
+            }
+
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(
+                    executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE")
+                )
+                try:
+                    page = browser.new_page()
+                    page_errors: list[str] = []
+                    console_errors: list[str] = []
+                    server_errors: list[str] = []
+                    page.on("pageerror", lambda error: page_errors.append(str(error)))
+                    page.on(
+                        "console",
+                        lambda message: console_errors.append(message.text)
+                        if message.type == "error"
+                        else None,
+                    )
+                    page.on(
+                        "response",
+                        lambda response: server_errors.append(
+                            f"HTTP {response.status} {response.url}"
+                        )
+                        if response.status >= 500
+                        else None,
+                    )
+                    page.set_default_timeout(10000)
+
+                    page.goto(base + "/workflow-forms/file-summary")
+                    for name, value in original_inputs.items():
+                        page.locator(f'[name="{name}"]').fill(value)
+                    page.locator("#submit-form").click()
+                    page.locator("#approve-form-run").wait_for(state="visible")
+                    page.locator("#approve-form-run").click()
+                    page.locator("#run-link").wait_for(state="visible")
+                    original_id = _run_id_from_link(
+                        page.locator("#run-link").get_attribute("href")
+                    )
+
+                    original = request_json(base + f"/api/runs/{original_id}")
+                    assert original["status"] == "completed", original
+                    assert original["inputs"] == original_inputs, original["inputs"]
+
+                    page.goto(f"{base}/folder-tasks?run_id={original_id}")
+                    expect(page.locator("#run-state span:last-child")).to_have_text("已完成")
+                    rerun_link = page.get_by_role("link", name="使用原参数重跑")
+                    expect(rerun_link).to_be_visible()
+                    rerun_link.click()
+                    page.wait_for_url(f"**/workflow-forms/file-summary?source_run_id={original_id}")
+                    expect(page.locator("#source-run-link")).to_be_visible()
+                    expect(page.locator("#form-message")).to_contain_text("已载入原运行的输入")
+                    for name, value in original_inputs.items():
+                        assert page.locator(f'[name="{name}"]').input_value() == value, name
+
+                    page.locator('[name="document"]').fill(copied_inputs["document"])
+                    page.locator("#submit-form").click()
+                    page.locator("#approve-form-run").wait_for(state="visible")
+                    page.locator("#approve-form-run").click()
+                    page.locator("#run-link").wait_for(state="visible")
+                    new_id = _run_id_from_link(page.locator("#run-link").get_attribute("href"))
+                    assert new_id != original_id, "复制运行覆盖了原运行编号"
+                    expect(page.locator("#source-run-result-link")).to_be_visible()
+
+                    original = request_json(base + f"/api/runs/{original_id}")
+                    copied = request_json(base + f"/api/runs/{new_id}")
+                    assert original["status"] == copied["status"] == "completed"
+                    assert original["workflow_id"] == copied["workflow_id"] == "file-summary"
+                    assert original["inputs"] == original_inputs, original["inputs"]
+                    assert copied["inputs"] == copied_inputs, copied["inputs"]
+                    assert copied["source_run_id"] == original_id, copied
+
+                    listed = request_json(base + "/api/runs")["runs"]
+                    listed_by_id = {run["run_id"]: run for run in listed}
+                    assert listed_by_id[original_id]["inputs"] == original_inputs
+                    assert listed_by_id[new_id]["inputs"] == copied_inputs
+
+                    # Compare both saved runs through the same picker users use.
+                    page.goto(base + "/folder-tasks")
+                    left_select = page.locator("#compare-left")
+                    right_select = page.locator("#compare-right")
+                    expect(left_select.locator(f'option[value="{original_id}"]')).to_have_count(1)
+                    expect(right_select.locator(f'option[value="{new_id}"]')).to_have_count(1)
+                    left_select.select_option(value=original_id)
+                    right_select.select_option(value=new_id)
+                    page.locator("#compare-selected").click()
+                    comparison = page.locator("#comparison-view")
+                    expect(comparison).to_be_visible()
+                    expect(comparison).to_contain_text(original_id)
+                    expect(comparison).to_contain_text(new_id)
+                    expect(comparison).to_contain_text("已完成")
+                    input_differences = comparison.locator(".comparison-differences").nth(0)
+                    output_differences = comparison.locator(".comparison-differences").nth(1)
+                    expect(input_differences).to_contain_text("内容已变化")
+                    expect(input_differences.locator(".comparison-diff")).to_be_visible()
+                    expect(output_differences).to_contain_text("输出差异")
+                    expect(output_differences.locator(".comparison-diff")).to_be_visible()
+
+                    page.locator("#saved-comparisons").screenshot(path=str(screenshot))
+                    assert screenshot.is_file() and screenshot.stat().st_size > 0
+                    assert not page_errors, f"页面脚本报错：{page_errors}"
+                    assert not console_errors, f"浏览器控制台报错：{console_errors}"
+                    assert not server_errors, f"HTTP 5xx 响应：{server_errors}"
+
+                    print("通过：成功运行可从详情复制，修改后保留来源关系并显示输入与输出差异。")
+                    print(f"比较截图：{screenshot}")
+                    print(
+                        json.dumps(
+                            {
+                                "original_run_id": original_id,
+                                "original_status": original["status"],
+                                "original_inputs_unchanged": original["inputs"] == original_inputs,
+                                "copied_run_id": new_id,
+                                "copied_status": copied["status"],
+                                "source_run_id": copied["source_run_id"],
+                                "copied_inputs": copied["inputs"],
+                                "comparison_screenshot": str(screenshot),
+                            },
+                            ensure_ascii=False,
+                            indent=2,
+                        )
+                    )
+                finally:
+                    browser.close()
+        finally:
+            stop_server(server)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
