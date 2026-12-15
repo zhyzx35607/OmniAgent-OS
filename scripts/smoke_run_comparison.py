@@ -216,7 +216,7 @@ def wait_workflow(base: str, run_id: str, expected_status: str) -> dict:
 def run_from_form(
     page, base: str, workflow_id: str, expected_status: str, text: str | None = None
 ) -> dict:
-    from playwright.sync_api import expect
+    from playwright.sync_api import Error, expect
 
     page.goto(f"{base}/run-workflows/{workflow_id}")
     submit = page.locator("#execute-submit")
@@ -230,10 +230,20 @@ def run_from_form(
         lambda response: response.url == run_url and response.request.method == "POST"
     ) as started:
         submit.click()
-    assert started.value.status == 201, started.value.text()
-    result = started.value.json()
-    run_id = result.get("run", result)["run_id"]
-    expect(page).to_have_url(f"{base}/run-replay/{run_id}")
+    response = started.value
+    status = response.status
+    if status not in {201, 202}:
+        try:
+            response_body = response.text()
+        except Error as error:
+            response_body = f"<导航后无法读取响应正文：{error}>"
+        raise AssertionError(
+            f"启动工作流返回 HTTP {status}；响应正文：{response_body!r}"
+        )
+    page.wait_for_url(re.compile(rf"^{re.escape(base)}/run-replay/[a-f0-9]{{32}}$"))
+    run_match = re.search(r"/run-replay/([a-f0-9]{32})$", page.url)
+    assert run_match is not None, f"工作流提交后未导航到运行详情页：{page.url}"
+    run_id = run_match.group(1)
     return wait_workflow(base, run_id, expected_status)
 
 

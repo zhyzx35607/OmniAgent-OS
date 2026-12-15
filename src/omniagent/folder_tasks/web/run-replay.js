@@ -342,9 +342,13 @@ function renderCompareObjective(comparison) {
 function compareFinalResultMessage(status, outputs, missingOutputs) {
   if (status === "succeeded") {
     if (missingOutputs.length) return `运行已完成，但部分终端步骤未生成最终结果：输出记录缺失（${missingOutputs.join("、")}）。`;
-    return outputs.length
+    if (!outputs.length) return "运行已完成，但未生成最终结果：没有记录可展示的终端步骤输出。";
+    const hasTextOutput = outputs.some(([, output]) =>
+      typeof output === "string" && output.trim().length > 0
+    );
+    return hasTextOutput
       ? "运行已完成，以下为终端步骤的最终输出。"
-      : "运行已完成，但未生成最终结果：没有记录可展示的终端步骤输出。";
+      : "运行已完成，但无文本结果：终端步骤的最终输出为空。";
   }
   if (["failed", "timed_out"].includes(status)) return `运行${statusName(status)}，未生成最终结果；请查看失败步骤与错误信息。`;
   if (["cancelled", "rejected", "skipped"].includes(status)) return `运行${statusName(status)}，未生成最终结果。`;

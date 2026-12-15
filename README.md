@@ -134,6 +134,8 @@ python3 scripts/smoke_failed_run_recovery.py
 
 同一详情页会并排显示当前运行和所选运行的状态、任务目标和最终结果，并列出参数差异。“阶段状态、输入、输出与耗时”按阶段 ID 对齐两次运行，也可从各阶段打开对应的运行详情。比较和下载报告只读取已保存的运行记录及产物，不会启动新任务、覆盖原运行或修改原参数。
 
+真实网页入口分为两处。工作流运行的并排比较位于“运行记录”页面 `/run-replay`，进入任一运行详情后使用“运行对比”面板；CSV 和文件任务的结果比较位于工作区页面 `/folder-tasks`，在结果比较区域选择左右两条运行后开始比较。使用下方示例启动服务后，可直接打开 `http://127.0.0.1:8765/run-replay` 验收工作流运行比较，也可打开 `http://127.0.0.1:8765/folder-tasks` 查看 CSV 和文件任务的结果比较入口。
+
 某一侧缺少对应阶段时，该侧显示“此运行中没有对应阶段”。没有计时数据的阶段显示“暂无耗时记录”。运行失败或缺少最终输出时，“最终结果”显示“未生成最终结果”，已有阶段的状态和输出仍可查看。只有两侧都成功且最终输出完整时，才适合据此判断结果相同或不同；不能把两侧都没有最终输出当作结果相同。
 
 比较结果可通过“下载比较 Markdown 报告”保存。报告会按已有规则将密钥、密码等敏感字段及可识别的凭证替换为 `[redacted]`；自动规则不保证识别所有业务敏感内容。分享报告或网页截图前，请人工检查任务目标、参数和输出，不要仅凭报告的脱敏规则认定页面截图可直接公开。
@@ -190,14 +192,23 @@ omniagent folder-tasks web --host 127.0.0.1 --port 8765 --data-dir "$DEMO_DIR"
 
 ### 真实浏览器验收
 
-在仓库根目录运行以下命令，可启动真实应用并创建两次真实运行，通过 Chromium 验证从运行列表进入详情、选择对照运行、比较阶段、耗时及最终输出。随后脚本会在临时工作区中移除部分持久化数据，再次比较并断言缺失阶段、耗时和最终输出的中文提示。
+在仓库根目录运行以下命令，可启动真实应用并创建两条 CSV 运行和四条工作流运行，通过 Chromium 验证从运行列表进入详情、选择对照运行、比较参数、阶段、耗时及最终输出。脚本还会覆盖成功、等待填写和成功但无文本结果的比较，记录比较前后的工作区文件 SHA256，并检查浏览器错误和 HTTP 5xx 响应。
 
 ```sh
 python3 -m pip install -e '.[browser]'
 python3 scripts/smoke_run_comparison.py
 ```
 
-脚本会复用现有 Chromium，不会自动下载浏览器。用 `PLAYWRIGHT_BROWSERS_PATH` 指定浏览器缓存目录，或用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指定现有 Chromium 的可执行文件路径；可添加 `--evidence-dir "$TMPDIR/run-comparison-evidence"` 保存脱敏截图及运行前后文件校验和。冒烟脚本退出时会清理临时工作区。也可运行 `python3 scripts/smoke_workflow_run_diff.py`，验证成功与失败运行的参数、阶段状态、输出差异及失败阶段定位链接。
+脚本会复用现有 Chromium，不会自动下载浏览器。用 `PLAYWRIGHT_BROWSERS_PATH` 指定浏览器缓存目录，或用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指定现有 Chromium 的可执行文件路径。脚本默认在 `$TMPDIR`（未设置时使用系统临时目录）创建并打印新的 `run-comparison-evidence-*` 目录，保存日志、截图及运行前后文件校验和。也可显式指定一个位于该临时目录下且启动前尚不存在的目录：
+
+```sh
+TMP_ROOT="${TMPDIR:-$(python3 -c 'import tempfile; print(tempfile.gettempdir())')}"
+EVIDENCE_DIR="$TMP_ROOT/run-comparison-evidence-$$"
+while [ -e "$EVIDENCE_DIR" ]; do EVIDENCE_DIR="${EVIDENCE_DIR}-x"; done
+python3 scripts/smoke_run_comparison.py --evidence-dir "$EVIDENCE_DIR"
+```
+
+截图会遮挡运行编号、哈希值和部分本机路径等识别信息，但仍保留比较页面的验收内容。冒烟脚本退出时会清理临时工作区。也可运行 `python3 scripts/smoke_workflow_run_diff.py`，验证成功与失败运行的参数、阶段状态、输出差异及失败阶段定位链接。
 
 ## 收藏运行记录
 
