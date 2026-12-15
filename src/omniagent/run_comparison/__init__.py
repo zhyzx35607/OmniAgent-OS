@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import math
+from numbers import Real
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from ..artifact_store import FileArtifactStore
+from ..artifact_store import ArtifactStoreError, FileArtifactStore
 from ..run_replay.runner import (
     _graph_from_record,
     _read_json_artifact,
@@ -62,7 +64,18 @@ class RunComparisonStore:
                 differences = [
                     field
                     for field in ("status", "input", "output", "duration")
-                    if left_step[field] != right_step[field]
+                    if (
+                        (
+                            left_step[field],
+                            left_step.get(f"{field}_available"),
+                        )
+                        != (
+                            right_step[field],
+                            right_step.get(f"{field}_available"),
+                        )
+                        if field in {"input", "output"}
+                        else left_step[field] != right_step[field]
+                    )
                 ]
                 change = "changed" if differences else "unchanged"
             steps.append(
@@ -144,21 +157,23 @@ class RunComparisonStore:
         }
         steps = {}
         for step_id in graph.topological_order():
-            saved = saved_steps.get(step_id, {})
+            saved = saved_steps.get(step_id, {}) if isinstance(saved_steps, dict) else {}
+            if not isinstance(saved, dict):
+                saved = {}
+            input_value, input_available = self._read_artifact(
+                artifact_store, saved.get("input_ref"), allowed_scopes
+            )
+            output_value, output_available = self._read_artifact(
+                artifact_store, saved.get("output_ref"), allowed_scopes
+            )
             steps[step_id] = {
                 "step_id": step_id,
                 "status": saved.get("status", "missing"),
                 "error": errors.get(step_id),
-                "input": (
-                    _read_json_artifact(artifact_store, saved["input_ref"], allowed_scopes)
-                    if saved.get("input_ref")
-                    else None
-                ),
-                "output": (
-                    _read_json_artifact(artifact_store, saved["output_ref"], allowed_scopes)
-                    if saved.get("output_ref")
-                    else None
-                ),
+                "input": input_value,
+                "input_available": input_available,
+                "output": output_value,
+                "output_available": output_available,
                 "duration": self._duration_seconds(saved),
                 "detail_url": self._detail_url(run_id),
                 "step_url": self._step_url(run_id, step_id),
@@ -166,12 +181,27 @@ class RunComparisonStore:
         return record, list(graph.topological_order()), steps
 
     @staticmethod
+    def _read_artifact(
+        artifact_store: FileArtifactStore,
+        reference: Any,
+        allowed_scopes: list[str],
+    ) -> tuple[Any, bool]:
+        """Read one optional run artifact without aborting the comparison."""
+        if not reference:
+            return None, False
+        try:
+            return _read_json_artifact(artifact_store, reference, allowed_scopes), True
+        except (ArtifactStoreError, OSError, TypeError, ValueError, KeyError):
+            return None, False
+
+    @staticmethod
     def _objective(record: dict[str, Any]) -> Any:
         task = record.get("task", {})
+        workflow = record.get("workflow", {})
         for source, keys in (
             (record, ("objective", "task_goal", "goal", "description")),
             (task if isinstance(task, dict) else {}, ("objective", "goal", "description")),
-            (record["workflow"], ("objective", "goal", "description")),
+            (workflow if isinstance(workflow, dict) else {}, ("objective", "goal", "description")),
         ):
             for key in keys:
                 value = source.get(key)
@@ -183,18 +213,32 @@ class RunComparisonStore:
     def _final_result(record: dict[str, Any], steps: dict[str, dict[str, Any]]) -> dict[str, Any]:
         status = record.get("status", "unknown")
         outputs = {}
+        missing_outputs = []
         if status == "succeeded":
-            dependencies = {
-                dependency
-                for task in record["workflow"]["tasks"]
-                for dependency in task.get("depends_on", [])
-            }
-            outputs = {
-                step_id: step["output"]
-                for step_id, step in steps.items()
-                if step_id not in dependencies and step["status"] == "succeeded"
-            }
-        return {"status": status, "outputs": outputs}
+            workflow = record.get("workflow", {})
+            tasks = workflow.get("tasks", []) if isinstance(workflow, dict) else []
+            if not isinstance(tasks, list):
+                tasks = []
+            dependencies: set[str] = set()
+            for task in tasks:
+                if not isinstance(task, dict):
+                    continue
+                depends_on = task.get("depends_on", [])
+                if isinstance(depends_on, list):
+                    dependencies.update(
+                        dependency for dependency in depends_on if isinstance(dependency, str)
+                    )
+            for step_id, step in steps.items():
+                if step_id in dependencies:
+                    continue
+                if step["status"] == "succeeded" and step.get("output_available", False):
+                    outputs[step_id] = step["output"]
+                else:
+                    missing_outputs.append(step_id)
+        result = {"status": status, "outputs": outputs}
+        if missing_outputs:
+            result["missing_outputs"] = missing_outputs
+        return result
 
     @staticmethod
     def _parameters(record: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -270,12 +314,13 @@ class RunComparisonStore:
 
     @staticmethod
     def _duration_seconds(step: dict[str, Any]) -> float | int | None:
-        if step.get("duration") is not None:
-            return step["duration"]
-        if step.get("duration_seconds") is not None:
-            return step["duration_seconds"]
-        if step.get("duration_ms") is not None:
-            return step["duration_ms"] / 1000
+        for key, divisor in (("duration", 1), ("duration_seconds", 1), ("duration_ms", 1000)):
+            value = step.get(key)
+            if isinstance(value, bool) or not isinstance(value, Real):
+                continue
+            if not math.isfinite(value) or value < 0:
+                continue
+            return value / divisor
         return None
 
     @staticmethod

@@ -47,13 +47,14 @@
         <section id="run-compare-panel" class="card rt-panel rt-comparison" aria-labelledby="run-compare-title" hidden>
           <div class="panel-heading"><div><p class="eyebrow">运行对比</p><h2 id="run-compare-title">比较其他运行</h2></div></div>
           <div class="rt-compare-controls">
-            <label class="field-label" for="compare-run-select">选择要比较的运行
+            <label class="field-label" for="compare-run-select">选择另一条运行
               <select id="compare-run-select" class="rt-input">
                 <option value="">正在加载运行记录…</option>
               </select>
             </label>
             <button id="compare-run-button" class="text-button" type="button" disabled>比较运行</button>
           </div>
+          <p class="rt-copy">当前打开的运行会显示在左侧；请选择同一工作区中的另一条运行作为右侧对照。</p>
           <p id="compare-message" class="message" role="status" aria-live="polite" hidden></p>
           <div id="compare-results" class="rt-compare-results" hidden>
             <p id="compare-summary" class="rt-compare-summary"></p>
@@ -89,7 +90,7 @@
               <div id="compare-parameters" class="rt-compare-parameter-list"></div>
             </section>
             <section class="rt-compare-section" aria-labelledby="compare-steps-title">
-              <h3 id="compare-steps-title">步骤状态、输入与输出</h3>
+              <h3 id="compare-steps-title">阶段状态、输入、输出与耗时</h3>
               <div id="compare-steps" class="rt-compare-step-list"></div>
             </section>
           </div>

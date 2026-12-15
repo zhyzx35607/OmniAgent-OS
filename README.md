@@ -7,7 +7,8 @@ OmniAgent-OS 是一个轻量级 Python 智能体工作流框架。它提供可�
 - 通过浏览器创建和运行工作流，实时查看步骤进度、运行记录及生成的文件。
 - 在工作流中加入人工确认或人工输入步骤，暂停运行，等待用户审核或补充内容后继续。
 - 在模板库保存、浏览、导入和导出工作流模板，并从模板创建可编辑副本；也可将 CSV 行或目录中的文件提交给工作流批量处理。
-- 查看、预览、下载和打包运行成果；比较运行、查询事件记录，并从检查点恢复。
+- 查看、预览、下载和打包运行成果，查询事件记录，并从检查点恢复。
+- 从工作流运行详情选择基准运行，并排查看两次运行的阶段状态、耗时和最终输出。
 - 从运行详情页或 CLI 导出包含输入、步骤输出、状态、耗时和最终结果的 Markdown、HTML 报告。
 - 使用能力授权、JSON Schema 校验和超时控制约束工具调用；可连接支持的模型服务，也可使用无需模型的本地工作流操作。
 
@@ -108,9 +109,13 @@ python3 scripts/smoke_failed_run_recovery.py
 
 ## 并排比较工作流运行
 
-已有两条运行记录时，使用保存它们的同一个 `--data-dir` 启动工作区，打开第一条运行的详情页，在“比较其他运行”面板中选择第二条已有运行，再点击“比较运行”。对比页会并排显示两次运行的任务目标、参数、步骤状态与输出，以及最终结果；失败运行可能没有最终结果。
+在工作区的“运行记录”中找到要检查的工作流运行，点击“查看运行详情”。详情页的“运行对比”面板会将当前运行放在左侧；选择同一工作区中的另一条运行作为右侧对照，再点击“比较运行”。
 
-下面的命令使用仓库提供的确定性本地工作流，创建两次成功运行；第二次修改任务目标、输入和前缀，使目标与最终结果的差异清晰可见。无需模型服务或密钥，在仓库根目录复制运行：
+同一详情页会并排显示当前运行和所选运行的状态、任务目标和最终结果，并列出参数差异。“阶段状态、输入、输出与耗时”按阶段 ID 对齐两次运行，也可从各阶段打开对应的运行详情。
+
+某一侧缺少对应阶段时，该侧显示“此运行中没有对应阶段”。没有计时数据的阶段显示“暂无耗时记录”。运行缺少最终输出时，“最终结果”显示“未生成最终结果”，已有阶段的状态和输出仍可查看。
+
+在仓库根目录复制运行以下命令，即可用本地工作流创建两次成功运行并启动工作区。修订运行修改了任务目标、输入和前缀，可直接查看这些改动如何影响输出。示例无需模型服务或密钥。
 
 ```sh
 set -eu
@@ -144,21 +149,21 @@ RUN2_JSON=$(omniagent run-replay create \
   --workflow "$UPDATED_WORKFLOW" \
   --runs "$RUNS" --artifacts "$ARTIFACTS")
 RUN2_ID=$(printf '%s' "$RUN2_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
-printf '首次运行：http://127.0.0.1:8765/run-replay/%s\n修订运行：http://127.0.0.1:8765/run-replay/%s\n' "$RUN1_ID" "$RUN2_ID"
+printf '运行记录：http://127.0.0.1:8765/run-replay\n首次运行编号：%s\n修订运行编号：%s\n' "$RUN1_ID" "$RUN2_ID"
 
 omniagent folder-tasks web --host 127.0.0.1 --port 8765 --data-dir "$DEMO_DIR"
 ```
 
-服务启动后，打开上方打印的首次运行详情地址，在“比较其他运行”面板选择修订运行并点击“比较运行”。“任务目标”会显示原简报目标与修订目标；“最终结果”会显示 `publish` 输出从 `Launch update: The launch is scheduled for 18 June. [ready]` 变为 `Revised launch: The launch moves to 25 June. [ready]`，两个运行的步骤均成功。点击“下载比较 Markdown 报告”可导出对比；运行详情页的“下载 Markdown 报告”则导出单次运行报告。
+服务启动后，打开命令打印的运行记录地址。按编号打开首次运行详情，从“选择另一条运行”选定修订运行，点击“比较运行”。“最终结果”会并排列出 `publish` 的两份输出，分别是 `Launch update: The launch is scheduled for 18 June. [ready]` 和 `Revised launch: The launch moves to 25 June. [ready]`。需要保存这次对比时，点击“下载比较 Markdown 报告”。
 
-在仓库根目录运行端到端冒烟脚本，可通过真实本地服务和 Chromium 验证运行比较流程：
+在仓库根目录运行以下命令，可启动真实应用并创建两次真实运行，通过 Chromium 验证从运行列表进入详情、选择对照运行、比较阶段、耗时及最终输出。随后脚本会在临时工作区中移除部分持久化数据，再次比较并断言缺失阶段、耗时和最终输出的中文提示。
 
 ```sh
 python3 -m pip install -e '.[browser]'
 python scripts/smoke_compare_runs.py
 ```
 
-脚本复用已安装的 Chromium，不会下载浏览器，临时数据保存在 `$TMPDIR`（未设置时为 `/tmp`）下。若浏览器不在默认缓存位置，可设置 `PLAYWRIGHT_BROWSERS_PATH` 或 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指向已有 Chromium。另可运行 `python scripts/smoke_workflow_run_diff.py`，验证成功与失败运行的参数、步骤状态、输出差异及失败步骤定位链接。
+脚本会复用现有 Chromium，不会自动下载浏览器。用 `PLAYWRIGHT_BROWSERS_PATH` 指定浏览器缓存目录，或用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指定现有 Chromium 的可执行文件路径。冒烟脚本退出时会清理临时工作区。也可运行 `python scripts/smoke_workflow_run_diff.py`，验证成功与失败运行的参数、阶段状态、输出差异及失败阶段定位链接。
 
 ## 收藏运行记录
 
@@ -235,11 +240,10 @@ python3 -m pytest tests/test_run_reports.py -q
 
 ```sh
 python3 -m pip install -e '.[browser]'
-python3 -m playwright install chromium
 python scripts/smoke_run_report_export.py
 ```
 
-已有 Chromium 时可省略安装浏览器的命令，或设置 `PLAYWRIGHT_BROWSERS_PATH` / `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指向现有浏览器；脚本不会自行下载或跳过浏览器验证。
+脚本会复用现有 Chromium，不会自动下载或跳过浏览器验证。可设置 `PLAYWRIGHT_BROWSERS_PATH` 或 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指向现有浏览器。
 
 示例报告：[合成数据 Markdown 示例](examples/run-reports/synthetic-workflow-report.md) · [Markdown](examples/run-reports/launch-brief.md) · [HTML](examples/run-reports/launch-brief.html)
 

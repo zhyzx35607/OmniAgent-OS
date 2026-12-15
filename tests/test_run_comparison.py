@@ -443,3 +443,154 @@ def test_comparison_includes_persisted_failure_details_and_replay_inputs(tmp_pat
         }
     ]
     assert comparison["summary"]["failures"] == 1
+
+
+def test_comparison_tracks_artifact_availability_and_missing_terminal_outputs(tmp_path):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow = tmp_path / "availability.json"
+    workflow.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "availability",
+                "tasks": [
+                    {"id": "source", "payload": {"operation": "copy", "input": "value"}},
+                    {"id": "nullable", "payload": {"operation": "copy", "input": None}},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    valid = create_run(workflow, runs=runs, artifacts=artifacts)
+    missing = create_run(workflow, runs=runs, artifacts=artifacts)
+    missing_path = runs / f"{missing['run_id']}.json"
+    missing_record = json.loads(missing_path.read_text(encoding="utf-8"))
+    missing_record["steps"].pop("source")
+    missing_record["steps"]["nullable"]["output_ref"] = None
+    for key in ("duration", "duration_seconds", "duration_ms"):
+        missing_record["steps"]["nullable"].pop(key, None)
+    missing_path.write_text(json.dumps(missing_record), encoding="utf-8")
+
+    store = RunComparisonStore(runs, artifacts)
+    valid_comparison = store.compare(valid["run_id"], valid["run_id"])
+    valid_steps = {step["step_id"]: step for step in valid_comparison["steps"]}
+    assert valid_steps["nullable"]["left"]["output"] is None
+    assert valid_steps["nullable"]["left"]["output_available"] is True
+    assert valid_comparison["final_result"]["left"] == {
+        "status": "succeeded",
+        "outputs": {"source": "value", "nullable": None},
+    }
+
+    comparison = store.compare(valid["run_id"], missing["run_id"])
+    steps = {step["step_id"]: step for step in comparison["steps"]}
+    assert steps["source"]["right"]["status"] == "missing"
+    assert steps["source"]["right"]["duration"] is None
+    assert steps["source"]["right"]["input_available"] is False
+    assert steps["source"]["right"]["output_available"] is False
+    assert {"input", "output"} <= set(steps["source"]["differences"])
+    assert steps["nullable"]["right"]["output"] is None
+    assert steps["nullable"]["right"]["output_available"] is False
+    assert steps["nullable"]["right"]["duration"] is None
+    assert steps["nullable"]["change"] == "changed"
+    assert "output" in steps["nullable"]["differences"]
+    assert comparison["final_result"]["right"] == {
+        "status": "succeeded",
+        "outputs": {},
+        "missing_outputs": ["nullable", "source"],
+    }
+
+    corrupt_workflow = tmp_path / "corrupt.json"
+    corrupt_workflow.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "corrupt",
+                "tasks": [
+                    {"id": "source", "payload": {"operation": "copy", "input": "corrupt"}},
+                    {"id": "nullable", "payload": {"operation": "copy", "input": None}},
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    corrupt = create_run(corrupt_workflow, runs=runs, artifacts=artifacts)
+    corrupt_path = runs / f"{corrupt['run_id']}.json"
+    corrupt_record = json.loads(corrupt_path.read_text(encoding="utf-8"))
+    corrupt_ref = corrupt_record["steps"]["source"]["output_ref"]
+    corrupt_object = (
+        artifacts
+        / "objects"
+        / corrupt_ref["digest"][7:9]
+        / corrupt_ref["digest"][9:]
+    )
+    corrupt_object.write_bytes(b"not valid json")
+
+    corrupt_comparison = store.compare(corrupt["run_id"], corrupt["run_id"])
+    corrupt_steps = {step["step_id"]: step for step in corrupt_comparison["steps"]}
+    assert corrupt_steps["source"]["left"]["output"] is None
+    assert corrupt_steps["source"]["left"]["output_available"] is False
+    assert corrupt_comparison["final_result"]["left"] == {
+        "status": "succeeded",
+        "outputs": {"nullable": None},
+        "missing_outputs": ["source"],
+    }
+
+
+def test_duration_compatibility_falls_back_to_legacy_numeric_fields(tmp_path):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow = tmp_path / "duration.json"
+    workflow.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "duration",
+                "tasks": [{"id": "result", "payload": {"operation": "copy", "input": "same"}}],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    left = create_run(workflow, runs=runs, artifacts=artifacts)
+    right = create_run(workflow, runs=runs, artifacts=artifacts)
+    left_path = runs / f"{left['run_id']}.json"
+    right_path = runs / f"{right['run_id']}.json"
+    left_record = json.loads(left_path.read_text(encoding="utf-8"))
+    right_record = json.loads(right_path.read_text(encoding="utf-8"))
+    left_record["steps"]["result"].update(
+        {"duration": 1.25, "duration_seconds": 2.5, "duration_ms": 3000}
+    )
+    right_record["steps"]["result"].update(
+        {"duration": "bad", "duration_seconds": 2.5, "duration_ms": 3000}
+    )
+    left_path.write_text(json.dumps(left_record), encoding="utf-8")
+    right_path.write_text(json.dumps(right_record), encoding="utf-8")
+
+    store = RunComparisonStore(runs, artifacts)
+    comparison = store.compare(left["run_id"], right["run_id"])
+    step = comparison["steps"][0]
+    assert step["left"]["duration"] == 1.25
+    assert step["right"]["duration"] == 2.5
+    assert step["differences"] == ["duration"]
+
+    right_record["steps"]["result"]["duration_seconds"] = -1
+    right_path.write_text(json.dumps(right_record), encoding="utf-8")
+    comparison = store.compare(left["run_id"], right["run_id"])
+    assert comparison["steps"][0]["right"]["duration"] == 3.0
+
+    right_record["steps"]["result"].update(
+        {"duration": True, "duration_ms": "bad"}
+    )
+    right_path.write_text(json.dumps(right_record), encoding="utf-8")
+    comparison = store.compare(left["run_id"], right["run_id"])
+    assert comparison["steps"][0]["right"]["duration"] is None
+
+    for duration_fields, expected in (({}, None), ({"duration": None}, None), ({"duration": 0}, 0)):
+        for key in ("duration", "duration_seconds", "duration_ms"):
+            right_record["steps"]["result"].pop(key, None)
+        right_record["steps"]["result"].update(duration_fields)
+        right_path.write_text(json.dumps(right_record), encoding="utf-8")
+        comparison = store.compare(left["run_id"], right["run_id"])
+        assert comparison["steps"][0]["right"]["duration"] == expected

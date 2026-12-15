@@ -74,6 +74,7 @@ const statusNames = {
   pending: "等待执行",
   queued: "等待执行",
   skipped: "已跳过",
+  missing: "阶段缺失",
   cancelled: "已取消",
   awaiting_approval: "等待人工确认",
   awaiting_input: "等待填写",
@@ -276,8 +277,8 @@ function appendCompareSide(parent, label, run, runId, stepId) {
     heading.append(state);
   }
   side.append(heading);
-  if (!run) {
-    side.append(el("p", "rt-compare-missing", "此运行中没有对应步骤。"));
+  if (!run || run.status === "missing") {
+    side.append(el("p", "rt-compare-missing", "此运行中没有对应阶段。"));
     return side;
   }
   const link = el("a", "rt-compare-step-link", "打开此运行中的步骤");
@@ -294,7 +295,7 @@ function appendCompareSide(parent, label, run, runId, stepId) {
     const field = el("div", `rt-compare-value rt-compare-${key}`);
     field.append(el("strong", "", title));
     const content = key === "status" ? String(value) : key === "duration"
-      ? (value === undefined ? "未提供" : String(value))
+      ? (value === null || value === undefined ? "暂无耗时记录" : String(value))
       : formatJson(value);
     field.append(el("pre", "", content));
     side.append(field);
