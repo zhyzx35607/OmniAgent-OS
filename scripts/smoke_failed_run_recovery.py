@@ -235,6 +235,11 @@ def main() -> int:
 
             page.goto(f"{base}/folder-tasks?run_id={rerun_id}")
             expect(page.locator("#run-state span:last-child")).to_have_text("已完成")
+            result_preview = page.locator(
+                "#document-detail .result-preview .preview-content"
+            )
+            expect(result_preview).to_be_visible()
+            expect(result_preview).to_contain_text("第一阶段交付已完成")
             success_detail_screenshot = workspace / "02-successful-rerun-detail.png"
             page.screenshot(path=str(success_detail_screenshot), full_page=True)
             assert not page_errors, f"页面脚本报错：{page_errors}"
@@ -259,6 +264,10 @@ def main() -> int:
                     "status": rerun["status"],
                     "source_run_id": rerun["source_run_id"],
                     "inputs": _redacted_inputs(corrected_inputs),
+                },
+                "final_result": {
+                    "visible_in_run_detail": True,
+                    "expected_content_verified": True,
                 },
                 "service_restart": {
                     "stopped_after_failed_run": True,
