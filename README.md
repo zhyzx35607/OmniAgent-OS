@@ -122,13 +122,17 @@ python3 scripts/smoke_run_rerun.py
 
 Playwright 默认从浏览器缓存中查找 Chromium；若无法发现已安装的浏览器，可将 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 设置为现有 Chromium 可执行文件路径后重试。
 
-要验证失败运行在服务重启后仍可恢复，可运行专用冒烟脚本。它会通过真实浏览器界面提交一项本地任务，创建失败记录，重启服务，再从历史详情载入原输入、修正后重新运行，并核对新运行的完成状态及详情页中的最终结果内容；两次运行都会保留在临时历史中。首次运行需要 Python 3.12 或更高版本、pip、Playwright Python 包，以及预先可用的 Chromium。安装开发与浏览器依赖后，运行以下命令：
+要验证失败运行在服务重启后仍可恢复，可运行专用冒烟脚本。它会通过真实浏览器界面提交一项本地任务，创建失败记录，重启服务，再从历史详情载入原输入、修正后重新运行，并核对新运行的完成状态及详情页中的最终结果内容；两次运行都会保留在临时历史中。首次运行需要带 `venv` 模块的 Python 3.12 或更高版本、pip，以及可访问 Python 包索引和 Playwright 浏览器下载源的网络。在 Debian/Ubuntu 上，安装 Chromium 系统依赖还需要 `apt` 和 root 或 `sudo` 权限；其他系统需按其平台准备 Chromium 的系统依赖。在仓库根目录复制执行以下命令，可创建隔离环境、安装开发与浏览器依赖并启动冒烟测试：
 
 ```sh
-python3 -m pip install -e '.[dev,browser]' && python3 scripts/smoke_failed_run_recovery.py
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -e '.[dev,browser]'
+python -m playwright install --with-deps chromium
+python scripts/smoke_failed_run_recovery.py
 ```
 
-脚本不会自动安装或下载浏览器；Playwright 默认从浏览器缓存中查找 Chromium。若未能发现现有浏览器，可将 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 设置为其可执行文件路径。工作区保留在 `$TMPDIR`（未设置时使用系统临时目录）下，脚本会打印路径，并输出脱敏后的运行状态与结果核验信息。
+Playwright 默认从浏览器缓存中查找 Chromium；如已自行安装浏览器，也可将 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 设置为其可执行文件路径。工作区保留在 `$TMPDIR`（未设置时使用系统临时目录）下，脚本会打印路径，并输出脱敏后的运行状态与结果核验信息。
 
 ## 并排比较工作流运行
 
