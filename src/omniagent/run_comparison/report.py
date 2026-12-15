@@ -9,12 +9,27 @@ from string import punctuation
 from typing import Any
 from urllib.parse import quote, urlsplit
 
+from ..run_reports import _sanitize
+
 
 def render_run_comparison_report(comparison: Mapping[str, Any]) -> str:
     """Render a workflow run comparison as Markdown."""
     if not isinstance(comparison, Mapping):
         raise ValueError("运行比较必须是对象。")
-    return _render_markdown(comparison)
+    sanitized = _sanitize(comparison)
+    parameters = sanitized.get("parameters")
+    if isinstance(parameters, dict):
+        differences = parameters.get("differences")
+        if isinstance(differences, list):
+            for difference in differences:
+                if not isinstance(difference, dict):
+                    continue
+                field = difference.get("field")
+                if isinstance(field, str):
+                    for side in ("left", "right"):
+                        if side in difference:
+                            difference[side] = _sanitize(difference[side], field)
+    return _render_markdown(sanitized)
 
 
 def _mapping(value: object) -> Mapping[str, Any]:
