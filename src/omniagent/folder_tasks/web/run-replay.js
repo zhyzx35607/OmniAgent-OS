@@ -33,11 +33,13 @@ const compareReportPreviewMessage = document.querySelector("#compare-report-prev
 const compareReportPreviewContent = document.querySelector("#compare-report-preview-content");
 const compareReportMarkdownLink = document.querySelector("#compare-report-markdown");
 const compareSummary = document.querySelector("#compare-summary");
+const compareRuns = document.querySelector("#compare-runs");
 const compareFailuresPanel = document.querySelector("#compare-failures-panel");
 const compareFailures = document.querySelector("#compare-failures");
 const compareObjective = document.querySelector("#compare-objective");
 const compareFinalResult = document.querySelector("#compare-final-result");
 const compareParameters = document.querySelector("#compare-parameters");
+const compareParameterSnapshots = document.querySelector("#compare-parameter-snapshots");
 const compareSteps = document.querySelector("#compare-steps");
 const humanInputPanel = document.querySelector("#human-input-panel");
 const humanInputStatus = document.querySelector("#human-input-status");
@@ -81,6 +83,8 @@ const statusNames = {
   rejected: "已拒绝",
 };
 const approvalStatusNames = { pending: "等待确认", approved: "已确认", rejected: "已拒绝" };
+const changeNames = { changed: "已变化", added: "新增", removed: "已移除", unchanged: "无变化" };
+const differenceFieldNames = { status: "状态", error: "错误信息", input: "输入", output: "输出", duration: "耗时" };
 let currentRun = null;
 let currentRunId = null;
 let currentRunFavorite = false;
@@ -217,9 +221,18 @@ function scrollToRunStepFromHash() {
 }
 
 function runLabel(runId) {
-  if (runId === currentRunId) return currentRun?.workflow?.name || runId;
+  if (runId === currentRunId) {
+    const workflowName = typeof currentRun?.workflow === "string" ? currentRun.workflow : currentRun?.workflow?.name;
+    if (workflowName) return workflowName;
+  }
   const option = [...compareRunSelect.options].find((item) => item.value === runId);
-  return option?.textContent || runId;
+  return option?.dataset.runName || runId;
+}
+
+function compareChangeBadge(change) {
+  const badge = el("span", "rt-compare-change", changeNames[change] || String(change));
+  badge.dataset.changed = String(change !== "unchanged");
+  return badge;
 }
 
 function valueAtPath(value, path) {
@@ -241,6 +254,7 @@ function renderCompareRuns(items) {
     const workflowName = typeof run.workflow === "string" ? run.workflow : run.workflow?.name;
     const option = el("option", "", `${workflowName || run.run_id} · ${statusName(run.status)} · ${run.run_id}`);
     option.value = run.run_id;
+    option.dataset.runName = workflowName || run.run_id;
     compareRunSelect.append(option);
   }
   const hasOtherRuns = compareRunSelect.options.length > 1;
@@ -325,6 +339,21 @@ function renderCompareObjective(comparison) {
   }
 }
 
+function compareFinalResultMessage(status, outputs, missingOutputs) {
+  if (status === "succeeded") {
+    if (missingOutputs.length) return `运行已完成，但部分终端步骤未生成最终结果：输出记录缺失（${missingOutputs.join("、")}）。`;
+    return outputs.length
+      ? "运行已完成，以下为终端步骤的最终输出。"
+      : "运行已完成，但未生成最终结果：没有记录可展示的终端步骤输出。";
+  }
+  if (["failed", "timed_out"].includes(status)) return `运行${statusName(status)}，未生成最终结果；请查看失败步骤与错误信息。`;
+  if (["cancelled", "rejected", "skipped"].includes(status)) return `运行${statusName(status)}，未生成最终结果。`;
+  if (["running", "pending", "queued", "awaiting_input", "awaiting_approval"].includes(status)) {
+    return `运行尚未完成（${statusName(status)}），未生成最终结果。`;
+  }
+  return `未生成最终结果：无法确认运行状态（${statusName(status)}）。`;
+}
+
 function renderCompareFinalResult(comparison) {
   const finalResult = comparison.final_result || {};
   const change = compareFinalResult.querySelector(".rt-compare-change");
@@ -347,7 +376,8 @@ function renderCompareFinalResult(comparison) {
     const outputs = status === "succeeded" && result.outputs && typeof result.outputs === "object" && !Array.isArray(result.outputs)
       ? Object.entries(result.outputs)
       : [];
-    if (!outputs.length) side.append(el("p", "rt-compare-missing", "未生成最终结果"));
+    const missingOutputs = Array.isArray(result.missing_outputs) ? result.missing_outputs : [];
+    side.append(el("p", "rt-compare-result-message", compareFinalResultMessage(status, outputs, missingOutputs)));
     for (const [stepId, output] of outputs) {
       const field = el("div", "rt-compare-value rt-compare-terminal-output");
       field.dataset.stepId = stepId;
@@ -360,7 +390,18 @@ function renderCompareFinalResult(comparison) {
 
 function renderCompareParameters(comparison) {
   compareParameters.replaceChildren();
+  compareParameterSnapshots.replaceChildren();
   const parameters = comparison.parameters || {};
+  for (const [key, label] of [["left", "当前运行"], ["right", "所选运行"]]) {
+    const side = el("div", "rt-compare-side");
+    side.dataset.side = key;
+    const runId = comparison[key]?.run_id || (key === "left" ? currentRunId : compareRunSelect.value);
+    side.append(el("strong", "rt-compare-side-heading", `${label} · ${runLabel(runId)}`));
+    const snapshot = el("pre", "", formatJson(parameters[key]));
+    snapshot.tabIndex = 0;
+    side.append(snapshot);
+    compareParameterSnapshots.append(side);
+  }
   const differences = Array.isArray(parameters.differences)
     ? parameters.differences
     : (Array.isArray(comparison.steps) ? comparison.steps : [])
@@ -380,7 +421,7 @@ function renderCompareParameters(comparison) {
     const row = el("article", "rt-compare-parameter");
     const heading = el("div", "rt-compare-diff-heading");
     heading.append(el("strong", "", difference.name || difference.field || difference.path || "参数"));
-    if (difference.change) heading.append(el("span", "rt-compare-change", String(difference.change)));
+    if (difference.change) heading.append(compareChangeBadge(difference.change));
     row.append(heading);
     const sides = el("div", "rt-compare-columns");
     for (const [key, label] of [["left", "当前运行"], ["right", "所选运行"]]) {
@@ -425,14 +466,14 @@ function renderCompareSteps(comparison) {
     if (hasFailure) card.dataset.status = "failed";
     const heading = el("div", "rt-compare-diff-heading");
     heading.append(el("h4", "", step.step_id || "未知步骤"));
-    if (step.change) heading.append(el("span", "rt-compare-change", String(step.change)));
+    if (step.change) heading.append(compareChangeBadge(step.change));
     card.append(heading);
     const differences = Array.isArray(step.differences) ? step.differences : [];
     if (differences.length) {
       const labels = differences.map((difference) => typeof difference === "string"
         ? difference
         : difference.name || difference.field || difference.path || "差异");
-      card.append(el("p", "rt-compare-difference-labels", `差异字段：${labels.join("、")}`));
+      card.append(el("p", "rt-compare-difference-labels", `差异字段：${labels.map((label) => differenceFieldNames[label] || label).join("、")}`));
     }
     const columns = el("div", "rt-compare-columns");
     columns.append(appendCompareSide(card, `当前运行 · ${runLabel(leftRunId)}`, step.left, leftRunId, step.step_id));
@@ -447,6 +488,21 @@ function renderComparison(comparison) {
   const left = comparison.left || {};
   const right = comparison.right || {};
   compareSummary.textContent = `${runLabel(left.run_id || currentRunId)}（${statusName(left.status)}） ↔ ${runLabel(right.run_id || compareRunSelect.value)}（${statusName(right.status)}）`;
+  compareRuns.replaceChildren();
+  for (const [key, label] of [["left", "当前运行（左侧）"], ["right", "所选运行（右侧）"]]) {
+    const run = comparison[key] || {};
+    const runId = run.run_id || (key === "left" ? currentRunId : compareRunSelect.value);
+    const side = el("article", "rt-compare-side rt-compare-run");
+    side.dataset.side = key;
+    const heading = el("div", "rt-compare-side-heading");
+    const state = el("span", "rt-step-state", statusName(run.status));
+    state.dataset.status = String(run.status || "").toLowerCase();
+    heading.append(el("strong", "", label), state);
+    const link = el("a", "rt-compare-step-link", "打开运行详情");
+    link.href = runDetailUrl(runId);
+    side.append(heading, el("h3", "rt-compare-run-name", runLabel(runId)), el("code", "rt-compare-run-id", runId), link);
+    compareRuns.append(side);
+  }
   const failures = Array.isArray(comparison.failures)
     ? comparison.failures
     : (Array.isArray(comparison.steps) ? comparison.steps : []).flatMap((step) =>

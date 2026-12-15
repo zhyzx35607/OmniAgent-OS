@@ -58,6 +58,7 @@
           <p id="compare-message" class="message" role="status" aria-live="polite" hidden></p>
           <div id="compare-results" class="rt-compare-results" hidden>
             <p id="compare-summary" class="rt-compare-summary"></p>
+            <div id="compare-runs" class="rt-compare-columns" aria-label="左右运行信息"></div>
             <div id="compare-report-links" class="rt-actions" hidden>
               <button id="compare-report-preview-button" class="text-button" type="button" aria-expanded="false" aria-controls="compare-report-preview">预览比较 Markdown</button>
               <a id="compare-report-markdown" class="text-button" href="#" download>下载比较 Markdown 报告</a>
@@ -82,12 +83,16 @@
                 <h3 id="compare-final-result-title">最终结果</h3>
                 <span class="rt-compare-change"></span>
               </div>
-              <p class="rt-copy">仅展示完整成功运行的终端步骤输出，不包含中间步骤输出。</p>
+              <p class="rt-copy">仅展示已完成运行的终端步骤输出，不包含中间步骤输出；运行中、失败或输出缺失会单独说明。</p>
               <div class="rt-compare-columns"></div>
             </section>
             <section class="rt-compare-section" aria-labelledby="compare-parameters-title">
-              <h3 id="compare-parameters-title">参数差异</h3>
+              <h3 id="compare-parameters-title">参数差异与完整快照</h3>
               <div id="compare-parameters" class="rt-compare-parameter-list"></div>
+              <details class="rt-compare-snapshots">
+                <summary>查看左右完整参数快照</summary>
+                <div id="compare-parameter-snapshots" class="rt-compare-columns"></div>
+              </details>
             </section>
             <section class="rt-compare-section" aria-labelledby="compare-steps-title">
               <h3 id="compare-steps-title">阶段状态、输入、输出与耗时</h3>

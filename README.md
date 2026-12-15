@@ -132,9 +132,13 @@ python3 scripts/smoke_failed_run_recovery.py
 
 在工作区的“运行记录”中找到要检查的工作流运行，点击“查看运行详情”。详情页的“运行对比”面板会将当前运行放在左侧；选择同一工作区中的另一条运行作为右侧对照，再点击“比较运行”。
 
-同一详情页会并排显示当前运行和所选运行的状态、任务目标和最终结果，并列出参数差异。“阶段状态、输入、输出与耗时”按阶段 ID 对齐两次运行，也可从各阶段打开对应的运行详情。
+同一详情页会并排显示当前运行和所选运行的状态、任务目标和最终结果，并列出参数差异。“阶段状态、输入、输出与耗时”按阶段 ID 对齐两次运行，也可从各阶段打开对应的运行详情。比较和下载报告只读取已保存的运行记录及产物，不会启动新任务、覆盖原运行或修改原参数。
 
-某一侧缺少对应阶段时，该侧显示“此运行中没有对应阶段”。没有计时数据的阶段显示“暂无耗时记录”。运行缺少最终输出时，“最终结果”显示“未生成最终结果”，已有阶段的状态和输出仍可查看。
+某一侧缺少对应阶段时，该侧显示“此运行中没有对应阶段”。没有计时数据的阶段显示“暂无耗时记录”。运行失败或缺少最终输出时，“最终结果”显示“未生成最终结果”，已有阶段的状态和输出仍可查看。只有两侧都成功且最终输出完整时，才适合据此判断结果相同或不同；不能把两侧都没有最终输出当作结果相同。
+
+比较结果可通过“下载比较 Markdown 报告”保存。报告会按已有规则将密钥、密码等敏感字段及可识别的凭证替换为 `[redacted]`；自动规则不保证识别所有业务敏感内容。分享报告或网页截图前，请人工检查任务目标、参数和输出，不要仅凭报告的脱敏规则认定页面截图可直接公开。
+
+### 复制即跑示例
 
 在仓库根目录复制运行以下命令，即可用本地工作流创建两次成功运行并启动工作区。修订运行修改了任务目标、输入和前缀，可直接查看这些改动如何影响输出。示例无需模型服务或密钥。
 
@@ -170,21 +174,30 @@ RUN2_JSON=$(omniagent run-replay create \
   --workflow "$UPDATED_WORKFLOW" \
   --runs "$RUNS" --artifacts "$ARTIFACTS")
 RUN2_ID=$(printf '%s' "$RUN2_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
-printf '运行记录：http://127.0.0.1:8765/run-replay\n首次运行编号：%s\n修订运行编号：%s\n' "$RUN1_ID" "$RUN2_ID"
+printf '工作区：%s\n运行记录：http://127.0.0.1:8765/run-replay\n首次运行编号：%s\n修订运行编号：%s\n' "$DEMO_DIR" "$RUN1_ID" "$RUN2_ID"
 
 omniagent folder-tasks web --host 127.0.0.1 --port 8765 --data-dir "$DEMO_DIR"
 ```
 
-服务启动后，打开命令打印的运行记录地址。按编号打开首次运行详情，从“选择另一条运行”选定修订运行，点击“比较运行”。“最终结果”会并排列出 `publish` 的两份输出，分别是 `Launch update: The launch is scheduled for 18 June. [ready]` 和 `Revised launch: The launch moves to 25 June. [ready]`。需要保存这次对比时，点击“下载比较 Markdown 报告”。
+服务启动后，打开命令打印的运行记录地址，按以下路径验收：
+
+1. 按编号打开首次运行详情，从“选择另一条运行”选定修订运行，点击“比较运行”；左侧应为首次运行，右侧应为修订运行。
+2. 检查任务目标已变化，参数差异中包含 `research` 的 `input` 和 `draft` 的 `prefix`；阶段区域按 ID 并列显示 `research`、`draft`、`publish`。
+3. 检查“最终结果”中 `publish` 的两份输出：左侧为 `Launch update: The launch is scheduled for 18 June. [ready]`，右侧为 `Revised launch: The launch moves to 25 June. [ready]`。
+4. 点击“下载比较 Markdown 报告”，核对报告中包含两次运行编号、参数差异和最终结果。刷新详情页后，两条原运行仍应保留。
+
+按 `Ctrl+C` 停止服务不会删除此示例工作区；原始记录和产物保留在命令打印的目录中，确认不再需要后可自行清理。
+
+### 真实浏览器验收
 
 在仓库根目录运行以下命令，可启动真实应用并创建两次真实运行，通过 Chromium 验证从运行列表进入详情、选择对照运行、比较阶段、耗时及最终输出。随后脚本会在临时工作区中移除部分持久化数据，再次比较并断言缺失阶段、耗时和最终输出的中文提示。
 
 ```sh
 python3 -m pip install -e '.[browser]'
-python scripts/smoke_compare_runs.py
+python3 scripts/smoke_compare_runs.py
 ```
 
-脚本会复用现有 Chromium，不会自动下载浏览器。用 `PLAYWRIGHT_BROWSERS_PATH` 指定浏览器缓存目录，或用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指定现有 Chromium 的可执行文件路径。冒烟脚本退出时会清理临时工作区。也可运行 `python scripts/smoke_workflow_run_diff.py`，验证成功与失败运行的参数、阶段状态、输出差异及失败阶段定位链接。
+脚本会复用现有 Chromium，不会自动下载浏览器。用 `PLAYWRIGHT_BROWSERS_PATH` 指定浏览器缓存目录，或用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指定现有 Chromium 的可执行文件路径。冒烟脚本退出时会清理临时工作区。也可运行 `python3 scripts/smoke_workflow_run_diff.py`，验证成功与失败运行的参数、阶段状态、输出差异及失败阶段定位链接。
 
 ## 收藏运行记录
 
