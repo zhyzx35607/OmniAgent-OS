@@ -469,6 +469,8 @@ def test_comparison_tracks_artifact_availability_and_missing_terminal_outputs(tm
     missing_record = json.loads(missing_path.read_text(encoding="utf-8"))
     missing_record["steps"].pop("source")
     missing_record["steps"]["nullable"]["output_ref"] = None
+    for key in ("duration", "duration_seconds", "duration_ms"):
+        missing_record["steps"]["nullable"].pop(key, None)
     missing_path.write_text(json.dumps(missing_record), encoding="utf-8")
 
     store = RunComparisonStore(runs, artifacts)
@@ -484,11 +486,13 @@ def test_comparison_tracks_artifact_availability_and_missing_terminal_outputs(tm
     comparison = store.compare(valid["run_id"], missing["run_id"])
     steps = {step["step_id"]: step for step in comparison["steps"]}
     assert steps["source"]["right"]["status"] == "missing"
+    assert steps["source"]["right"]["duration"] is None
     assert steps["source"]["right"]["input_available"] is False
     assert steps["source"]["right"]["output_available"] is False
     assert {"input", "output"} <= set(steps["source"]["differences"])
     assert steps["nullable"]["right"]["output"] is None
     assert steps["nullable"]["right"]["output_available"] is False
+    assert steps["nullable"]["right"]["duration"] is None
     assert steps["nullable"]["change"] == "changed"
     assert "output" in steps["nullable"]["differences"]
     assert comparison["final_result"]["right"] == {
@@ -582,3 +586,11 @@ def test_duration_compatibility_falls_back_to_legacy_numeric_fields(tmp_path):
     right_path.write_text(json.dumps(right_record), encoding="utf-8")
     comparison = store.compare(left["run_id"], right["run_id"])
     assert comparison["steps"][0]["right"]["duration"] is None
+
+    for duration_fields, expected in (({}, None), ({"duration": None}, None), ({"duration": 0}, 0)):
+        for key in ("duration", "duration_seconds", "duration_ms"):
+            right_record["steps"]["result"].pop(key, None)
+        right_record["steps"]["result"].update(duration_fields)
+        right_path.write_text(json.dumps(right_record), encoding="utf-8")
+        comparison = store.compare(left["run_id"], right["run_id"])
+        assert comparison["steps"][0]["right"]["duration"] == expected
