@@ -397,7 +397,9 @@ def main() -> int:
             f"HTTP {response.status}: {response.url}"
         ) if response.status >= 500 else None)
 
-    with tempfile.TemporaryDirectory(prefix="run-comparison-workspace-", dir=temporary_root) as work:
+    with tempfile.TemporaryDirectory(
+        prefix="run-comparison-workspace-", dir=temporary_root
+    ) as work:
         data_dir = Path(work) / "workspace"
         process, base = start_app(data_dir, environment, evidence_dir / "server.log")
         try:
@@ -440,9 +442,15 @@ def main() -> int:
                     page.set_default_timeout(10000)
                     check_csv_browser(page, base, csv_left, csv_right)
                     runs = {
-                        "left": run_from_form(page, base, text_workflow["id"], "succeeded", LEFT_TEXT),
-                        "right": run_from_form(page, base, text_workflow["id"], "succeeded", RIGHT_TEXT),
-                        "pending": run_from_form(page, base, human_workflow["id"], "awaiting_input"),
+                        "left": run_from_form(
+                            page, base, text_workflow["id"], "succeeded", LEFT_TEXT
+                        ),
+                        "right": run_from_form(
+                            page, base, text_workflow["id"], "succeeded", RIGHT_TEXT
+                        ),
+                        "pending": run_from_form(
+                            page, base, human_workflow["id"], "awaiting_input"
+                        ),
                         "empty": run_from_form(page, base, empty_workflow["id"], "succeeded"),
                     }
                     assert runs["left"]["run_id"] != runs["right"]["run_id"]
@@ -466,7 +474,9 @@ def main() -> int:
                         "browser_errors": browser_errors,
                         "screenshots_sha256": screenshots,
                     })
-                    print(f"通过：CSV/API 与真实工作流比较；{len(before)} 个工作区文件 SHA256 不变。")
+                    print(
+                        f"通过：CSV/API 与真实工作流比较；{len(before)} 个工作区文件 SHA256 不变。"
+                    )
                     print("浏览器检查：console.error=0，pageerror=0，HTTP 5xx=0。")
                     for name, digest in screenshots.items():
                         print(f"SHA256 {digest}  {evidence_dir / name}")

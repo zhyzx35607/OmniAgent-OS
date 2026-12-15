@@ -194,10 +194,10 @@ omniagent folder-tasks web --host 127.0.0.1 --port 8765 --data-dir "$DEMO_DIR"
 
 ```sh
 python3 -m pip install -e '.[browser]'
-python3 scripts/smoke_compare_runs.py
+python3 scripts/smoke_run_comparison.py
 ```
 
-脚本会复用现有 Chromium，不会自动下载浏览器。用 `PLAYWRIGHT_BROWSERS_PATH` 指定浏览器缓存目录，或用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指定现有 Chromium 的可执行文件路径。冒烟脚本退出时会清理临时工作区。也可运行 `python3 scripts/smoke_workflow_run_diff.py`，验证成功与失败运行的参数、阶段状态、输出差异及失败阶段定位链接。
+脚本会复用现有 Chromium，不会自动下载浏览器。用 `PLAYWRIGHT_BROWSERS_PATH` 指定浏览器缓存目录，或用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指定现有 Chromium 的可执行文件路径；可添加 `--evidence-dir "$TMPDIR/run-comparison-evidence"` 保存脱敏截图及运行前后文件校验和。冒烟脚本退出时会清理临时工作区。也可运行 `python3 scripts/smoke_workflow_run_diff.py`，验证成功与失败运行的参数、阶段状态、输出差异及失败阶段定位链接。
 
 ## 收藏运行记录
 
