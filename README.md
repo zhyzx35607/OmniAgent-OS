@@ -14,7 +14,7 @@ OmniAgent-OS 是一个轻量级 Python 智能体工作流框架。它提供可�
 
 ## 环境与安装
 
-需要 Python 3.12 或更高版本。在仓库根目录安装命令行工具：
+需要 Python 3.12 或更高版本和 pip；首次安装依赖时需要能访问 Python 包索引的网络。建议先创建并激活虚拟环境，再在仓库根目录安装命令行工具：
 
 ```sh
 python3 -m pip install -e .
@@ -122,11 +122,14 @@ python3 scripts/smoke_run_rerun.py
 
 Playwright 默认从浏览器缓存中查找 Chromium；若无法发现已安装的浏览器，可将 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 设置为现有 Chromium 可执行文件路径后重试。
 
-要验证失败运行在服务重启后仍可恢复，可运行专用冒烟脚本。它会创建失败记录、重启服务、从历史详情载入原输入、移除失败标记后重新运行，并核对两次运行仍分别保存在历史中。工作区会保留在 `$TMPDIR`（未设置时使用系统临时目录）下，脚本会打印具体路径以便检查：
+要验证失败运行在服务重启后仍可恢复，可运行专用冒烟脚本。它会通过真实浏览器界面提交一项本地任务，创建失败记录，重启服务，再从历史详情载入原输入、修正后重新运行，并核对新运行的完成状态和最终结果；两次运行都会保留在临时历史中。首次运行需要 Python 3.12 或更高版本、pip、Playwright Python 包，以及预先可用的 Chromium。安装开发与浏览器依赖后，运行以下命令：
 
 ```sh
+python3 -m pip install -e '.[dev,browser]'
 python3 scripts/smoke_failed_run_recovery.py
 ```
+
+脚本不会自动安装或下载浏览器；Playwright 默认从浏览器缓存中查找 Chromium。若未能发现现有浏览器，可将 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 设置为其可执行文件路径。工作区保留在 `$TMPDIR`（未设置时使用系统临时目录）下，脚本会打印路径，并输出脱敏后的运行状态与结果核验信息。
 
 ## 并排比较工作流运行
 
@@ -281,4 +284,4 @@ ruff check .
 pytest -q
 ```
 
-完整 CI（包括 Rust 检查）见 [工作流定义](.github/workflows/ci.yml)。
+完整 CI 在 Ubuntu 上运行；除 Python 开发依赖外，还需要 `bubblewrap` 和 Rust 工具链（包括 Cargo、Clippy）。具体步骤见 [工作流定义](.github/workflows/ci.yml)。
