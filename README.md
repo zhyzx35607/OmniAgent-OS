@@ -313,6 +313,12 @@ omniagent delivery export "$RUN_ID" "成果交付包.zip" \
 
 打开浏览器工作区的“运行记录”，进入某次运行详情页后，可点击“预览 Markdown 报告”在线查看，也可点击“下载 Markdown 报告”或“下载 HTML 报告”导出。HTML 文件可直接用浏览器预览；Markdown 文件可用 VS Code 等编辑器打开。命令行也可将 `run-replay` 保存的运行记录导出到指定路径。网页工作区和 `run-replay` 使用不同的运行数据目录，完整命令示例见[报告导出指南](docs/run-report-export.md)。
 
+本地文件任务可使用 `folder-tasks results report` 导出 Markdown 运行报告，报告包含运行状态、结果摘要和当前可读取成果的本地存储位置；没有可用结果时也会附上排查提示。`--data-dir` 应指向该运行使用的数据目录：
+
+```sh
+omniagent folder-tasks results report RUN_ID 报告.md --data-dir .folder_tasks
+```
+
 手动体验真实网页运行与导出，可在仓库根目录复制执行：
 
 ```sh

@@ -69,6 +69,108 @@ def test_module_cli_propagates_failure_exit_status(tmp_path):
     assert result.returncode != 0
 
 
+def test_cli_exports_saved_run_results_zip(tmp_path, monkeypatch):
+    import omniagent.folder_tasks.manager as manager_module
+    from omniagent.folder_tasks.cli import main as folder_tasks_main
+
+    def run_selected(documents, instruction, *, status_callback, **kwargs):
+        outcomes = {}
+        for document in documents:
+            status_callback(document.document_id, "running", None)
+            outcomes[document.document_id] = {
+                "status": "succeeded",
+                "text": f"Result for {document.path}",
+            }
+        return {"documents": outcomes}
+
+    monkeypatch.setattr(manager_module, "run_documents", run_selected)
+    data_dir = tmp_path / "data"
+    manager = FolderTaskManager(data_dir)
+    run = manager.start_run("summarize", [{"path": "report.md", "content": "Source"}])
+    manager.wait(run["run_id"])
+
+    output = tmp_path / "exports" / "results.zip"
+    assert folder_tasks_main([
+        "results", "export", run["run_id"], str(output), "--data-dir", str(data_dir)
+    ]) == 0
+
+    with zipfile.ZipFile(output) as bundle:
+        assert bundle.read("results/report.md.result.md").decode("utf-8") == "Result for report.md"
+        manifest = json.loads(bundle.read("manifest.json"))
+    assert manifest == [{
+        "result": "results/report.md.result.md",
+        "source": "report.md",
+        "status": "succeeded",
+    }]
+
+
+def test_cli_exports_saved_run_markdown_report(tmp_path, monkeypatch, capsys):
+    import omniagent.folder_tasks.manager as manager_module
+    from omniagent.folder_tasks.cli import main as folder_tasks_main
+
+    def run_selected(documents, instruction, *, status_callback, **kwargs):
+        outcomes = {}
+        for document in documents:
+            status_callback(document.document_id, "running", None)
+            outcomes[document.document_id] = {
+                "status": "succeeded",
+                "text": f"Saved result for {document.path}",
+            }
+        return {"documents": outcomes}
+
+    monkeypatch.setattr(manager_module, "run_documents", run_selected)
+    data_dir = tmp_path / "data"
+    manager = FolderTaskManager(data_dir)
+    run = manager.start_run("summarize", [{"path": "report.md", "content": "Source"}])
+    manager.wait(run["run_id"])
+
+    output = tmp_path / "exports" / "report.md"
+    assert folder_tasks_main([
+        "results", "report", run["run_id"], str(output), "--data-dir", str(data_dir)
+    ]) == 0
+
+    report = output.read_text(encoding="utf-8")
+    result_file = manager.get_run(run["run_id"])["documents"][0]["result_file"]
+    result_path = data_dir / "runs" / run["run_id"] / "results" / result_file
+    assert "运行状态：已完成" in report
+    assert "Saved result for report.md" in report
+    assert "results/report.md.result.md" in report
+    assert str(result_path.resolve()) in report
+    assert "任务结果报告已导出" in capsys.readouterr().out
+
+
+def test_cli_report_without_results_includes_actionable_guidance(tmp_path, monkeypatch, capsys):
+    import omniagent.folder_tasks.manager as manager_module
+    from omniagent.folder_tasks.cli import main as folder_tasks_main
+
+    def fail_run(documents, instruction, *, status_callback, **kwargs):
+        return {"documents": {
+            document.document_id: {
+                "status": "failed",
+                "error": {"type": "test_failure", "message": "expected failure"},
+            }
+            for document in documents
+        }}
+
+    monkeypatch.setattr(manager_module, "run_documents", fail_run)
+    data_dir = tmp_path / "data"
+    manager = FolderTaskManager(data_dir)
+    run = manager.start_run("summarize", [{"path": "report.md", "content": "Source"}])
+    manager.wait(run["run_id"])
+
+    output = tmp_path / "report.md"
+    assert folder_tasks_main([
+        "results", "report", run["run_id"], str(output), "--data-dir", str(data_dir)
+    ]) == 0
+
+    report = output.read_text(encoding="utf-8")
+    console = capsys.readouterr().out
+    assert "运行状态：失败" in report
+    assert "目前没有可读取的结果或产物。" in report
+    assert "排查建议" in report
+    assert "没有可读取的成果" in console
+
+
 def test_retry_keeps_completed_result_and_packages_current_outcomes(tmp_path, monkeypatch):
     import omniagent.folder_tasks.manager as manager_module
 
