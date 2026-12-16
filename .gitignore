@@ -1,6 +1,7 @@
 .cargo-target/
 __pycache__/
 *.py[cod]
+.ci-venv/
 .pytest_cache/
 .run-review-browser/
 .run-review-quickstart.py
