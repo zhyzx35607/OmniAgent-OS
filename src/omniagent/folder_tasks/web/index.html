@@ -57,6 +57,16 @@
           <span class="quiet-label"><span class="small-lock" aria-hidden="true">●</span> 文件保存在此工作区</span>
         </div>
 
+        <div class="model-selection">
+          <label class="field-label" for="model-selection">模型选择</label>
+          <select id="model-selection" class="execution-select" disabled aria-describedby="model-selection-status">
+            <option value="">正在加载模型列表…</option>
+          </select>
+          <p id="model-selection-status" class="field-hint" role="status" aria-live="polite">
+            正在加载模型列表…
+          </p>
+        </div>
+
         <div class="setup-grid">
           <div class="file-column">
             <label class="field-label" for="folder-input">源文件</label>

@@ -705,6 +705,12 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         parsed_url = urlsplit(self.path)
         path = parsed_url.path
+        if path == "/api/models":
+            try:
+                self._json(self.manager.get_model_catalog())
+            except (OSError, ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 409)
+            return
         if path == "/api/workflow-templates":
             try:
                 templates = [
@@ -2267,6 +2273,24 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
 
     def do_PATCH(self) -> None:
         path = urlsplit(self.path).path
+        if path == "/api/models/selection":
+            try:
+                request = self._body()
+                if not isinstance(request, dict) or set(request) != {"model_id"}:
+                    raise ValueError("请求必须只包含 model_id 字符串。")
+                model_id = request["model_id"]
+                if not isinstance(model_id, str) or not model_id.strip():
+                    raise ValueError("model_id 必须是非空字符串。")
+                self.manager.select_model(model_id)
+                catalog = self.manager.get_model_catalog()
+            except KeyError:
+                self._error("未找到此模型。", 404)
+                return
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            self._json(catalog)
+            return
         workflow_favorite_match = re.fullmatch(
             r"/api/run-replay/([a-f0-9]{32})/favorite", path
         )

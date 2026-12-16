@@ -250,6 +250,11 @@ h1 {
 .section-title-row .eyebrow, .run-title-line .eyebrow { margin-bottom: 6px; }
 .quiet-label { color: #8a97a7; font-size: 11px; }
 .small-lock { margin-right: 4px; color: #65a77e; font-size: 8px; }
+.model-selection { max-width: 480px; margin: -2px 0 18px; }
+.model-selection .field-label { margin-bottom: 6px; }
+.model-selection .field-hint { min-height: 14px; margin: 6px 0 0; }
+.model-selection .execution-select:disabled { color: #8b97a8; background: #f7f8fa; }
+.model-selection-status-error { color: #b24748; }
 .setup-grid { display: grid; grid-template-columns: .9fr 1.1fr; gap: 22px; }
 .field-label {
   display: block;
@@ -631,6 +636,8 @@ progress::-moz-progress-bar { border-radius: 8px; background: #5478e8; }
 .detail-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 15px; padding: 17px 18px 14px; border-bottom: 1px solid #edf0f4; }
 .detail-header h2 { overflow-wrap: anywhere; margin: 0; color: #263951; font-size: 14px; font-weight: 650; letter-spacing: -.025em; }
 .detail-path { margin: 5px 0 0; color: #8592a3; font-family: "IBM Plex Mono", "Consolas", monospace; font-size: 9px; overflow-wrap: anywhere; }
+.detail-model-info { margin: 7px 0 0; color: #62738a; font-size: 9px; line-height: 1.5; overflow-wrap: anywhere; }
+.detail-model-info.fallback { color: #9a6a1f; }
 .detail-state { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 20px; color: #77869a; background: #f1f3f6; font-size: 9px; font-weight: 700; text-transform: capitalize; }
 .detail-state.succeeded { color: var(--green); background: var(--green-pale); }
 .detail-state.failed { color: var(--red); background: var(--red-pale); }

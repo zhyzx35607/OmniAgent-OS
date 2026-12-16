@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import inspect
 import io
 import json
 import mimetypes
@@ -23,6 +24,7 @@ from ..file_tasks.attachments import FileAttachment, normalize_attachments
 from ..file_tasks.local_csv import GeneratedFile, combine_csv_files
 from ..file_tasks.runtime import attachment_document
 from ..policy import Decision, Policy, evaluate
+from ..router import configured_router_from_environment, model_catalog_from_environment
 from ..run_controls import RunControl
 from ..trace import EventLedger
 from .runner import FolderDocument, normalize_documents, run_documents
@@ -55,6 +57,53 @@ def _response_artifacts(response: str) -> list[GeneratedFile]:
     if len({item.path for item in artifacts}) != len(artifacts):
         raise ValueError("generated artifact paths must be unique, including result.md")
     return artifacts
+
+
+class _ResultCapturingRouter:
+    def __init__(self, router: Any, model_result: dict[str, Any]):
+        self.router = router
+        self.model_result = model_result
+
+    def generate(self, prompt: str, **options: Any) -> str:
+        generate_result = getattr(self.router, "generate_result", None)
+        if callable(generate_result):
+            result = generate_result(prompt, **options)
+            if not isinstance(result, dict) or not isinstance(result.get("output"), str):
+                raise TypeError("router.generate_result must return an output string")
+            actual_model = {
+                key: value
+                for key, value in (
+                    ("id", result.get("profile_id")),
+                    ("provider", result.get("provider")),
+                    ("model", result.get("model")),
+                )
+                if isinstance(value, str) and value
+            }
+            if actual_model:
+                self.model_result["actual_model"] = actual_model
+            fallback_reason = result.get("fallback_reason")
+            if isinstance(fallback_reason, str) and fallback_reason:
+                self.model_result["fallback_reason"] = fallback_reason
+            else:
+                self.model_result["fallback_reason"] = None
+            return result["output"]
+        return self.router.generate(prompt, **options)
+
+
+def _model_router_factory(model_id: str | None, model_result: dict[str, Any]):
+    def create_router() -> _ResultCapturingRouter:
+        return _ResultCapturingRouter(
+            configured_router_from_environment(model_id=model_id), model_result
+        )
+
+    return create_router
+
+
+def _accepts_router_factory(function: Any) -> bool:
+    try:
+        return "router_factory" in inspect.signature(function).parameters
+    except (TypeError, ValueError):
+        return False
 
 
 class FolderTaskManager:

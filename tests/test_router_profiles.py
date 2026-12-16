@@ -252,9 +252,18 @@ def test_http_provider_maps_token_limit_to_each_provider_option(monkeypatch):
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     provider_names = ["openai-responses", "openai-chat", "anthropic", "gemini"]
+    endpoint_paths = {
+        "openai-responses": "responses",
+        "openai-chat": "chat/completions",
+        "anthropic": "messages",
+        "gemini": "generateContent",
+    }
     for index, provider_name in enumerate(provider_names):
         provider = HTTPProvider(
-            f"http://provider.test/{provider_name}", "secret", provider_name, "model"
+            f"http://provider.test/{endpoint_paths[provider_name]}",
+            "secret",
+            provider_name,
+            "model",
         )
         assert provider.generate("prompt", max_output_tokens=256) == "answer"
         request, body = requests[index]
@@ -269,7 +278,9 @@ def test_http_provider_maps_token_limit_to_each_provider_option(monkeypatch):
             assert "max_output_tokens" not in body["generationConfig"]
         else:
             assert body[token_option] == 256
-            assert "max_output_tokens" not in body
+            assert not (
+                {"max_output_tokens", "max_tokens", "maxOutputTokens"} - {token_option}
+            ) & body.keys()
 
     assert len(requests) == len(provider_names)
 
@@ -357,11 +368,13 @@ def test_failed_http_error_does_not_leak_request_details(monkeypatch):
     assert prompt not in message
 
 
-def test_non_retryable_http_error_stops_without_fallback(monkeypatch):
+def test_non_retryable_http_client_error_stops_without_retry_or_fallback(monkeypatch):
+    requests = []
     backup_calls = []
 
     def fake_urlopen(request, *, timeout):
-        raise HTTPError(request.full_url, 500, "server error", {}, None)
+        requests.append(request)
+        raise HTTPError(request.full_url, 400, "bad request", {}, None)
 
     class Backup:
         def generate(self, prompt, **options):
@@ -379,6 +392,54 @@ def test_non_retryable_http_error_stops_without_fallback(monkeypatch):
         default_order=["primary", "backup"],
     )
 
-    with pytest.raises(RuntimeError, match="HTTPError status=500"):
+    with pytest.raises(RuntimeError, match="HTTPError status=400"):
         router.generate("prompt")
+    assert len(requests) == 1
     assert backup_calls == []
+
+
+def test_exhausted_503_retries_fall_back_to_next_profile(monkeypatch):
+    requests = []
+
+    def fake_urlopen(request, *, timeout):
+        requests.append(request)
+        if request.full_url.endswith("/primary"):
+            raise HTTPError(request.full_url, 503, "temporarily unavailable", {}, None)
+        return Response()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    router = LLMRouter(
+        {
+            "primary": HTTPProvider(
+                "http://provider.test/primary", "secret", "openai-chat", "primary-model"
+            ),
+            "backup": HTTPProvider(
+                "http://provider.test/backup", "secret", "openai-chat", "backup-model"
+            ),
+        },
+        retries=2,
+        backoff=0,
+        default_order=["primary", "backup"],
+        profiles={
+            "primary": {"provider": "openai-chat", "model": "primary-model"},
+            "backup": {"provider": "openai-chat", "model": "backup-model"},
+        },
+    )
+
+    result = router.generate_result("prompt")
+
+    assert len(requests) == 4
+    assert [request.full_url for request in requests[:3]] == [
+        "http://provider.test/primary",
+        "http://provider.test/primary",
+        "http://provider.test/primary",
+    ]
+    assert requests[-1].full_url == "http://provider.test/backup"
+    assert result == {
+        "output": "answer",
+        "profile_id": "backup",
+        "provider": "openai-chat",
+        "model": "backup-model",
+        "fallback_from": "primary",
+        "fallback_reason": "HTTP 503",
+    }

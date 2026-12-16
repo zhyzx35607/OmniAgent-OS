@@ -153,10 +153,19 @@ def test_restore_reconciles_committed_events_without_rerunning(tmp_path):
     from omniagent.trace import EventLedger
 
     plan = interrupted_plan()
-    ledger = EventLedger(tmp_path / "events.sqlite")
+    ledger = EventLedger(tmp_path / "events.sqlite", tmp_path / "events.jsonl")
     ledger.append(
-        "run", "task.completed", 0, {"task_id": "a", "output": {"x": 1}, "tokens": 2, "cost": 1}
+        "run", "task.completed", 0,
+        {"task_id": "a", "output": {"x": 1}, "tokens": 2, "tokens_count": 2,
+         "token_count": 2, "access_token": "credential-secret", "cost": 1},
     )
+    stored_event = ledger.events("run")[0]
+    assert stored_event.payload["tokens"] == 2
+    assert stored_event.payload["tokens_count"] == 2
+    assert stored_event.payload["token_count"] == 2
+    assert stored_event.payload["access_token"] == "[已脱敏]"
+    logged_event = json.loads((tmp_path / "events.jsonl").read_text(encoding="utf-8"))
+    assert logged_event["payload"] == stored_event.payload
     checkpoint = Checkpoint(
         FORMAT_VERSION,
         plan.run_id,

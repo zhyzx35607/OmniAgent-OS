@@ -65,7 +65,16 @@ PYTHONPATH=src python3 -m omniagent.cli folder-tasks web \
 
 ## WorkBuddy 模型配置与降级
 
-WorkBuddy 使用启动进程中的环境变量配置模型。`OMNIAGENT_PROVIDER` 支持 `openai-responses`、`openai-chat`、`anthropic`、`gemini` 和无需密钥的 `local-text`；`OMNIAGENT_MODEL` 指定主模型。对应凭据使用 `OPENAI_API_KEY`、`ANTHROPIC_API_KEY` 或 `GEMINI_API_KEY`，也可统一设置 `OMNIAGENT_API_KEY`。要切换当前模型，请更新启动环境并重启工作区；重启后提交的新运行会使用新配置。
+WorkBuddy 使用环境变量配置模型目录。`OMNIAGENT_PROVIDER` 支持 `openai-responses`、`openai-chat`、`anthropic`、`gemini` 和无需密钥的 `local-text`；`OMNIAGENT_MODEL` 指定默认模型。对应凭据使用 `OPENAI_API_KEY`、`ANTHROPIC_API_KEY` 或 `GEMINI_API_KEY`，也可统一设置 `OMNIAGENT_API_KEY`。`OMNIAGENT_MODEL_FALLBACKS` 中配置的模型也会列入目录；目录只显示已配置模型，不会暴露密钥。
+
+工作区启动后，可在 WorkBuddy 中直接查看目录并切换首选模型，无需重启。模型 ID 格式为 `服务商:模型 ID`；选择仅影响之后提交的新运行，不会改变已开始运行的模型。也可通过 API 查询目录并切换首选模型：
+
+```sh
+curl -sS http://127.0.0.1:8765/api/models
+curl -sS -X PATCH http://127.0.0.1:8765/api/models/selection \
+  -H 'Content-Type: application/json' \
+  -d '{"model_id":"openai-responses:你的模型 ID"}'
+```
 
 可用 `OMNIAGENT_MODEL_FALLBACKS` 按顺序配置后备模型。它是 JSON 数组；每项可用字符串指定同一服务商下的模型，也可用对象指定 `provider`、`model` 和可选的 `endpoint`。例如：
 
@@ -77,7 +86,7 @@ export OMNIAGENT_MODEL_FALLBACKS='[{"model":"你的后备模型 ID"}]'
 omniagent folder-tasks web --host 127.0.0.1 --port 8765 --data-dir .folder_tasks
 ```
 
-遇到 HTTP 429 或请求超时时，路由器会先重试；仍失败时按配置顺序尝试可用的后备模型。所有模型都失败时，该运行会失败，不会将失败伪装成成功。`OMNIAGENT_REQUEST_TIMEOUT` 可设置单次请求超时秒数，默认 `60`。
+遇到 HTTP 429、HTTP 5xx 或请求超时时，路由器会先重试；仍失败时按配置顺序尝试可用的后备模型。运行详情会记录实际使用的服务商与模型；若发生降级，也会显示原首选模型及降级原因。所有模型都失败时，该运行会失败，不会将失败伪装成成功。`OMNIAGENT_REQUEST_TIMEOUT` 可设置单次请求超时秒数，默认 `60`。
 
 也可通过 WorkBuddy 的本地运行入口提交真实模型任务。工作区启动后，在仓库根目录运行以下请求；响应会返回运行详情和 `run_id`，可在浏览器运行记录中查看进度与结果：
 
@@ -86,6 +95,14 @@ curl -sS -X POST http://127.0.0.1:8765/api/runs \
   -H 'Content-Type: application/json' \
   -d '{"instruction":"请用一句话总结这份文本。","documents":[{"path":"note.txt","content":"本地 WorkBuddy 模型路由验证。"}]}'
 ```
+
+也可运行本地回放脚本验证模型目录和降级行为：
+
+```sh
+python scripts/replay_workbuddy_models.py
+```
+
+脚本会真实启动本地 WorkBuddy HTTP 入口及本地 mock provider，并通过入口验证正常调用、切换首选模型、HTTP 429 和请求超时后的后备模型降级，以及敏感信息脱敏。整个回放不需要真实 API key，也不会调用真实模型服务。
 
 ## 创建并运行第一个工作流
 

@@ -342,7 +342,7 @@ def _is_timeout(exc: Exception) -> bool:
 
 def _is_http_retryable(exc: Exception) -> bool:
     if isinstance(exc, HTTPError):
-        return exc.code == 429
+        return exc.code == 429 or 500 <= exc.code < 600
     return _is_timeout(exc)
 
 

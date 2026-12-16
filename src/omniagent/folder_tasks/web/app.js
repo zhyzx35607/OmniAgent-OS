@@ -17,6 +17,8 @@ const runButton = document.querySelector("#run-button");
 const instructionHint = document.querySelector("#instruction-hint");
 const runNoteCopy = document.querySelector("#run-note-copy");
 const formMessage = document.querySelector("#form-message");
+const modelSelection = document.querySelector("#model-selection");
+const modelSelectionStatus = document.querySelector("#model-selection-status");
 const openRunForm = document.querySelector("#open-run-form");
 const openRunId = document.querySelector("#open-run-id");
 const runSection = document.querySelector("#run-section");
@@ -123,6 +125,8 @@ const recipeCreateSave = document.querySelector("#recipe-create-save");
 const state = {
   files: [],
   attachments: [],
+  models: [],
+  selectedModelId: "",
   executionManuallyChosen: false,
   run: null,
   selectedDocumentId: null,
@@ -273,6 +277,97 @@ async function apiRequest(url, options = {}) {
   if (response.status === 204) return {};
   const contentType = response.headers.get("content-type") || "";
   return contentType.includes("application/json") ? response.json() : {};
+}
+
+function renderModelCatalog(catalog) {
+  const models = Array.isArray(catalog?.models)
+    ? catalog.models.filter((model) => (
+      model && typeof model.id === "string" && typeof model.provider === "string"
+      && typeof model.model === "string"
+    ))
+    : [];
+  const selectedModelId = typeof catalog?.selected_model_id === "string"
+    ? catalog.selected_model_id
+    : "";
+  state.models = models;
+  state.selectedModelId = selectedModelId;
+  modelSelection.replaceChildren();
+  for (const model of models) {
+    const option = document.createElement("option");
+    option.value = model.id;
+    option.textContent = `${model.provider} · ${model.model}${model.available ? "" : "（当前不可用）"}`;
+    modelSelection.append(option);
+  }
+  if (!models.length) {
+    const option = document.createElement("option");
+    option.value = "";
+    option.textContent = "未配置模型";
+    modelSelection.append(option);
+  }
+  modelSelection.value = selectedModelId;
+  modelSelection.disabled = models.length === 0;
+}
+
+async function loadModelCatalog() {
+  try {
+    renderModelCatalog(await apiRequest("/api/models"));
+    modelSelectionStatus.classList.remove("model-selection-status-error");
+    modelSelectionStatus.textContent = state.models.length
+      ? "切换只影响新运行；历史运行会保留实际使用的模型。"
+      : "当前没有已配置的模型。";
+  } catch (error) {
+    modelSelection.disabled = true;
+    modelSelectionStatus.classList.add("model-selection-status-error");
+    modelSelectionStatus.textContent = `无法加载模型列表。${error.message}`;
+  }
+}
+
+async function selectModel() {
+  const modelId = modelSelection.value;
+  if (!modelId || modelId === state.selectedModelId) return;
+  const previousModelId = state.selectedModelId;
+  modelSelection.disabled = true;
+  modelSelectionStatus.classList.remove("model-selection-status-error");
+  modelSelectionStatus.textContent = "正在切换模型…";
+  try {
+    const catalog = await apiRequest("/api/models/selection", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model_id: modelId }),
+    });
+    renderModelCatalog(catalog);
+    modelSelectionStatus.textContent = "模型已切换；此设置只影响新运行。";
+  } catch (error) {
+    modelSelection.value = previousModelId;
+    modelSelectionStatus.classList.add("model-selection-status-error");
+    modelSelectionStatus.textContent = `无法切换模型。${error.message}`;
+    modelSelection.disabled = state.models.length === 0;
+  }
+}
+
+function actualModelLabel(actualModel) {
+  if (typeof actualModel === "string" && actualModel.trim()) return actualModel;
+  if (!actualModel || typeof actualModel !== "object" || Array.isArray(actualModel)) return "";
+  const provider = typeof actualModel.provider === "string" ? actualModel.provider : "";
+  const model = typeof actualModel.model === "string" ? actualModel.model : "";
+  if (provider && model) return `${provider} · ${model}`;
+  for (const key of ["id", "profile_id", "model"]) {
+    if (typeof actualModel[key] === "string" && actualModel[key].trim()) return actualModel[key];
+  }
+  return "";
+}
+
+function fallbackHint(reason) {
+  if (typeof reason !== "string" || !reason.trim()) return "";
+  const normalized = reason.trim().toLowerCase();
+  if (normalized === "unavailable") return "所选模型不可用，系统已切换至备用模型。";
+  if (normalized === "circuit open") return "所选模型暂时无法使用，系统已切换至备用模型。";
+  if (normalized === "timeout") return "所选模型请求超时，系统已切换至备用模型。";
+  if (normalized === "provider error") return "所选模型请求失败，系统已切换至备用模型。";
+  if (/^http\s+\d{3}$/i.test(reason.trim())) {
+    return `所选模型请求失败（${reason.trim().toUpperCase()}），系统已切换至备用模型。`;
+  }
+  return "所选模型未能完成请求，系统已切换至备用模型。";
 }
 
 function setMessage(message, kind = "error") {
@@ -1397,6 +1492,17 @@ function renderDocumentDetail() {
   path.className = "detail-path";
   path.textContent = item.path;
   heading.append(title, path);
+  const actualModel = actualModelLabel(item.actual_model);
+  const fallback = fallbackHint(item.fallback_reason);
+  if (actualModel || fallback) {
+    const modelInfo = document.createElement("p");
+    modelInfo.className = `detail-model-info${fallback ? " fallback" : ""}`;
+    modelInfo.textContent = [
+      actualModel ? `本次实际模型：${actualModel}` : "",
+      fallback,
+    ].filter(Boolean).join(" · ");
+    heading.append(modelInfo);
+  }
   const badge = document.createElement("span");
   badge.className = `detail-state ${status}`;
   badge.textContent = status === "succeeded" ? "结果已就绪"
@@ -2778,6 +2884,7 @@ instructionInput.addEventListener("input", () => {
   updateSubmitButton();
 });
 runButton.addEventListener("click", startRun);
+modelSelection.addEventListener("change", selectModel);
 renderAttachments();
 
 async function openRun(runId, documentId = null) {
@@ -2821,4 +2928,5 @@ async function restoreRunFromQuery() {
 }
 
 void restoreRunFromQuery();
+void loadModelCatalog();
 void loadRecipes();

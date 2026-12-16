@@ -16,7 +16,9 @@ from pathlib import Path
 from typing import Any
 
 _STORAGE_SENSITIVE_FIELD = re.compile(
-    r"prompt|request|payload|body|api.?key|token|authorization|secret|password", re.I
+    r"prompt|request|payload|body|api.?key|token(?!s(?:$|[_-]|count)|_?count)|"
+    r"authorization|secret|password",
+    re.I,
 )
 _STORAGE_SECRET_ASSIGNMENT = re.compile(
     r"((?:[\"']?)(?:api[_ -]?key|access[_ -]?token|authorization|secret|password|token)"
