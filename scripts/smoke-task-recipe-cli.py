@@ -134,9 +134,8 @@ def main() -> int:
             raise RuntimeError("recipe execution is missing its model completion event")
         if completion.payload.get("provider") != "local-text":
             raise RuntimeError("recipe execution did not use the deterministic local provider")
-        if replacement not in completion.payload.get("prompt", "") or sample in completion.payload.get(
-            "prompt", ""
-        ):
+        prompt = completion.payload.get("prompt", "")
+        if replacement not in prompt or sample in prompt:
             raise RuntimeError("recipe execution used stale or incorrect file content")
         if artifact != completion.payload.get("output") or "Cedar Valley" not in artifact:
             raise RuntimeError("published artifact does not match the replacement file output")

@@ -3,8 +3,8 @@ import json
 import pytest
 
 from omniagent.artifact_store import ArtifactRef, FileArtifactStore
-from omniagent.distributed_execution import EventLog
 from omniagent.cli import main as omniagent_cli
+from omniagent.distributed_execution import EventLog
 from omniagent.task_recipes import (
     RecipeField,
     TaskRecipe,
