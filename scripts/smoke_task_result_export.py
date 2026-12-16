@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from omniagent.folder_tasks.manager import FolderTaskManager
+from omniagent.folder_tasks.manager import FolderTaskManager  # noqa: E402
 
 
 def wait_for_run(manager: FolderTaskManager, run_id: str) -> dict:
