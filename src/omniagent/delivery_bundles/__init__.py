@@ -91,7 +91,12 @@ def _run_summary(manager: FolderTaskManager, run_id: str, artifact_count: int) -
     try:
         run = manager.get_run(run_id)
     except KeyError:
-        return "## 任务摘要\n\n- 运行编号：配方运行\n- 任务状态：未关联文件任务记录\n- 本包成果：已登记并可读取的文件"
+        return (
+            "## 任务摘要\n\n"
+            "- 运行编号：配方运行\n"
+            "- 任务状态：未关联文件任务记录\n"
+            "- 本包成果：已登记并可读取的文件"
+        )
 
     statuses = {
         "completed": "已完成",
