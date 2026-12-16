@@ -111,6 +111,30 @@ PYTHONPATH=src python3 -m omniagent.cli recipe run summarize-local-text \
 
 `show` 会同时列出配方定义和运行状态；`preview` 只渲染指令，不会提交任务。若要查看字段格式和更精简的运行示例，请参阅[本地文本配方示例](examples/task_recipes/README.md)。
 
+运行以下端到端冒烟脚本，可验证真实 `recipe` CLI 将示例配方写入本地临时配方库后，能在后续 CLI 调用中读取、预览并复用；脚本还会检查审批门控、批准后的任务运行、产物内容和运行历史。整个流程使用 `local-text` 提供方，不需要模型凭据：
+
+```sh
+python scripts/smoke_task_run_recipe.py
+```
+
+本地端到端验证应确认配方先写入本地配方库，再由后续独立的 CLI 调用从同一 `--store` 读取并运行；最后用 `show` 确认运行历史。以下命令使用临时目录，不依赖模型密钥：
+
+```sh
+WORK_DIR=$(mktemp -d)
+STORE="$WORK_DIR/recipes"
+TRACE="$WORK_DIR/runs.sqlite"
+SCHEDULER="$WORK_DIR/scheduler.jsonl"
+ARTIFACTS="$WORK_DIR/artifacts"
+PYTHONPATH=src python3 -m omniagent.cli recipe import examples/task_recipes/summarize-local-text.json --store "$STORE"
+PYTHONPATH=src python3 -m omniagent.cli recipe run summarize-local-text \
+  --file document=examples/task_recipes/example-report.txt --store "$STORE" \
+  --trace "$TRACE" --scheduler "$SCHEDULER" --artifacts "$ARTIFACTS" \
+  --offline --approve
+PYTHONPATH=src python3 -m omniagent.cli recipe show summarize-local-text --store "$STORE"
+```
+
+验证成功时三个命令的退出码均为 `0`；导入结果包含 `id: summarize-local-text`，运行结果包含 `status: completed` 和输出产物摘要，`show` 的 `history` 包含同一运行编号及 `completed` 状态。可在完成后删除临时目录。
+
 ## 从成功的 CLI 运行创建可重复任务
 
 `task-app` 可将一次成功 CLI 运行的提示词保存为可填写的任务表单。先按“环境与安装”配置模型提供方及凭据；创建时使用原运行对应的 `--trace`。`--field NAME=SOURCE` 中的 `SOURCE` 必须是原提示词里的准确文本片段，创建后该片段会成为表单字段。
@@ -456,7 +480,20 @@ python scripts/smoke_run_report_export.py
 
 - `omniagent: command not found`：确认已在当前 Python 环境执行 `python3 -m pip install -e .`；也可按上文使用 `PYTHONPATH=src python3 -m omniagent.cli ...` 从仓库根目录运行。
 - `ModuleNotFoundError: omniagent`：确认当前目录是仓库根目录，并使用 `PYTHONPATH=src` 源码运行方式，或在当前 Python 环境安装项目。
-- `ruff check .` 报错：保留仓库现有 Ruff 规则，根据输出中的文件、行号和规则修复代码或配置；不要通过忽略文件、禁用规则或跳过检查消除告警。修复后运行 `ruff check . && python -m pytest -q`，再运行 `python scripts/smoke_current_head_ci_recovery.py` 核对真实任务路径。
+- Ruff 历史故障记录：PR #64 的运行 `49897175822`（提交 `48d6803`）在归档的原始工作树执行 `ruff check .`，实际返回码为 `1`，输出两条诊断：
+
+  ```text
+  E501 Line too long (103 > 100)
+     --> scripts/smoke-task-recipe-cli.py:137:101
+  I001 [*] Import block is un-sorted or un-formatted
+    --> tests/test_task_recipes.py:1:1
+  Found 2 errors.
+  [*] 1 fixable with the `--fix` option.
+  ```
+
+  `E501` 对应的原始长行是检查替换内容是否出现在提示词中的条件；现脚本 `scripts/smoke_task_run_recipe.py:137-139` 先读取 `prompt` 局部变量再验证内容。`I001` 对应 `tests/test_task_recipes.py` 的导入块；现导入顺序按 Ruff 排序（`omniagent.cli` 位于 `omniagent.distributed_execution` 之前）。这些修复保留现有规则，没有忽略文件或关闭检查。验证命令为 `ruff check .`，成功输出 `All checks passed!`。
+- 配方 CLI 回归验证：`pytest -q tests/test_task_recipes.py tests/test_run_reports.py tests/test_run_replay_cli.py` 应显示 `35 passed`；`python scripts/smoke_task_run_recipe.py` 应输出 `"ok": true`、`"provider": "local-text"` 和 `"approval": "required before dispatch and explicitly approved"`。密钥脱敏回归可用 `pytest -q tests/test_task_recipes.py::test_recipe_persistence_drops_credentials_and_run_inputs tests/test_run_reports.py::test_report_redacts_secrets_without_redacting_token_metrics tests/test_run_replay_cli.py::test_cli_show_redacts_credentials_from_failure_details` 单独验证。
+- `ruff check .` 报错：保留仓库现有 Ruff 规则，根据输出中的文件、行号和规则修复代码或配置；不要通过忽略文件、禁用规则或跳过检查消除告警。修复后运行 `ruff check . && python -m pytest -q`，再运行 `python scripts/smoke_task_run_recipe.py` 核对本地配方 CLI 流程。
 - 任务回放冒烟失败：检查输出中的失败子命令和断言；脚本使用隔离临时数据，不依赖模型密钥或网络服务。确认 `TMPDIR` 可写后重试，并以输出中的 `head_sha` 对照需要验证的提交。
 - 浏览器无法连接或提示端口已占用：确认工作区进程仍在运行；启动时改用 `--port 8766`，并在浏览器访问 `http://127.0.0.1:8766/`。
 - 工作流失败：在运行详情查看失败步骤和错误信息。修复环境问题后可重试失败步骤；若需修改输入或工作流配置，使用“使用原参数重跑”创建新运行。模型服务相关任务还需配置对应服务商凭据；纯本地示例和 `--offline` 快速验证无需模型服务或密钥。
