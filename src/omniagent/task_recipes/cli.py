@@ -30,6 +30,25 @@ def add_recipe_parser(commands: argparse._SubParsersAction) -> None:
     imported.add_argument("file", metavar="文件", help="配方 JSON 定义文件")
     _add_store(imported)
 
+    save_from_run = actions.add_parser("save-from-run", help="从成功的文件任务运行创建配方")
+    _localize_parser(save_from_run)
+    save_from_run.add_argument("run_id", metavar="运行ID", help="文件任务运行 ID")
+    save_from_run.add_argument("document_id", metavar="文档ID", help="成功文档的 ID")
+    save_from_run.add_argument("--name", required=True, metavar="名称", help="配方名称")
+    save_from_run.add_argument("--description", default="", metavar="说明", help="配方说明")
+    save_from_run.add_argument(
+        "--variable", action="append", default=[], metavar="名称=指令文本",
+        help="将指令中的指定文本替换为运行时变量，可重复使用",
+    )
+    save_from_run.add_argument(
+        "--attachment", action="append", default=[], metavar="名称=标签",
+        help="在指令末尾添加文本附件字段，可重复使用",
+    )
+    save_from_run.add_argument(
+        "--data-dir", default=".folder_tasks", metavar="目录", help="文件任务数据目录",
+    )
+    _add_store(save_from_run)
+
     preview = actions.add_parser("preview", help="填入新值并预览完整指令")
     _localize_parser(preview)
     preview.add_argument("recipe_id", metavar="配方ID", help="配方 ID")
@@ -136,6 +155,41 @@ def run_recipe_command(args: argparse.Namespace) -> int:
 
     if args.recipe_command == "import":
         recipe = store.import_definition(args.file)
+        print(json.dumps(recipe.to_dict(), ensure_ascii=False, indent=2, sort_keys=True))
+        return 0
+
+    if args.recipe_command == "save-from-run":
+        from ..folder_tasks.manager import FolderTaskManager
+        from ..run_to_workflow import create_recipe_from_run
+
+        variables = _assignments(args.variable, "--variable")
+        attachments = _assignments(args.attachment, "--attachment")
+        duplicates = set(variables) & set(attachments)
+        if duplicates:
+            raise SystemExit(f"fields supplied more than once: {', '.join(sorted(duplicates))}")
+        try:
+            recipe = create_recipe_from_run(
+                FolderTaskManager(args.data_dir),
+                store,
+                run_id=args.run_id,
+                document_id=args.document_id,
+                name=args.name,
+                description=args.description,
+                variable_fields=[
+                    {
+                        "name": name,
+                        "source": source,
+                        "label": name.replace("_", " ").title(),
+                    }
+                    for name, source in variables.items()
+                ],
+                attachment_fields=[
+                    {"name": name, "label": label}
+                    for name, label in attachments.items()
+                ],
+            )
+        except (KeyError, OSError, UnicodeError, ValueError) as error:
+            raise SystemExit(str(error)) from error
         print(json.dumps(recipe.to_dict(), ensure_ascii=False, indent=2, sort_keys=True))
         return 0
 

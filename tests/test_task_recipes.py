@@ -3,6 +3,7 @@ import json
 import pytest
 
 from omniagent.artifact_store import ArtifactRef, FileArtifactStore
+from omniagent.cli import main as omniagent_cli
 from omniagent.distributed_execution import EventLog
 from omniagent.task_recipes import (
     RecipeField,
@@ -11,6 +12,37 @@ from omniagent.task_recipes import (
     submit_recipe,
 )
 from omniagent.task_recipes.cli import main as recipe_cli
+
+
+def _folder_task_run(tmp_path, monkeypatch, *, status="succeeded"):
+    import omniagent.folder_tasks.manager as manager_module
+    from omniagent.folder_tasks.manager import FolderTaskManager
+
+    def run_selected(documents, instruction, *, status_callback, **kwargs):
+        outcomes = {}
+        for document in documents:
+            status_callback(document.document_id, "running", None)
+            if status == "succeeded":
+                outcomes[document.document_id] = {
+                    "status": "succeeded",
+                    "text": "Private source summarized.",
+                }
+            else:
+                outcomes[document.document_id] = {
+                    "status": "failed",
+                    "error": {"type": "test_failure", "message": "expected failure"},
+                }
+        return {"documents": outcomes}
+
+    monkeypatch.setattr(manager_module, "run_documents", run_selected)
+    data_dir = tmp_path / "folder-data"
+    manager = FolderTaskManager(data_dir)
+    run = manager.start_run(
+        "Summarize this report for finance.",
+        [{"path": "private/report.txt", "content": "CONFIDENTIAL SOURCE CONTENT"}],
+    )
+    manager.wait(run["run_id"])
+    return data_dir, manager.get_run(run["run_id"])
 
 
 def test_selected_fields_render_and_require_explicit_values():
@@ -125,3 +157,111 @@ def test_recipe_cli_lists_and_runs_a_text_attachment(tmp_path, capsys):
     assert result["status"] == "completed"
     assert result["artifacts"]
     assert store.run_history(recipe.id)[0]["run_id"] == result["run_id"]
+
+
+def test_recipe_cli_saves_successful_folder_run_without_source_data(tmp_path, monkeypatch, capsys):
+    data_dir, source_run = _folder_task_run(tmp_path, monkeypatch)
+    document_id = source_run["documents"][0]["id"]
+    store = TaskRecipeStore(tmp_path / "recipes")
+
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "omniagent",
+            "recipe",
+            "save-from-run",
+            source_run["run_id"],
+            document_id,
+            "--name",
+            "Reusable report summary",
+            "--description",
+            "Summarize reports for a selected audience.",
+            "--variable",
+            "audience=finance",
+            "--attachment",
+            "document=Source document",
+            "--data-dir",
+            str(data_dir),
+            "--store",
+            str(store.root),
+        ],
+    )
+    with pytest.raises(SystemExit) as result:
+        omniagent_cli()
+    assert result.value.code == 0
+
+    saved = json.loads(capsys.readouterr().out)
+    recipe = store.get(saved["id"])
+    assert recipe.instruction_template == (
+        "Summarize this report for {{audience}}.\n\n"
+        "Source document:\n{{document}}"
+    )
+    assert [field.name for field in recipe.fields] == ["audience", "document"]
+    assert store.run_history(recipe.id) == []
+
+    definition_path = store.recipes_dir / f"{recipe.id}.json"
+    definition = definition_path.read_text(encoding="utf-8")
+    assert "CONFIDENTIAL SOURCE CONTENT" not in definition
+    assert "private/report.txt" not in definition
+    assert source_run["run_id"] not in json.dumps(store.run_history(recipe.id))
+
+    replacement_path = tmp_path / "replacement.txt"
+    replacement_path.write_text("A new confidential report.", encoding="utf-8")
+    assert recipe_cli([
+        "run",
+        recipe.id,
+        "--input",
+        "audience=engineering",
+        "--file",
+        f"document={replacement_path}",
+        "--offline",
+        "--approve",
+        "--store",
+        str(store.root),
+        "--trace",
+        str(tmp_path / "recipe-trace.sqlite"),
+        "--scheduler",
+        str(tmp_path / "recipe-scheduler.jsonl"),
+        "--artifacts",
+        str(tmp_path / "recipe-artifacts"),
+    ]) == 0
+    result = json.loads(capsys.readouterr().out)
+    history = store.run_history(recipe.id)
+    assert result["status"] == "completed"
+    assert len(history) == 1
+    assert history[0]["run_id"] == result["run_id"]
+    assert result["run_id"] != source_run["run_id"]
+
+
+def test_recipe_cli_rejects_unsuccessful_and_missing_folder_runs(
+    tmp_path, monkeypatch,
+):
+    data_dir, source_run = _folder_task_run(tmp_path, monkeypatch, status="failed")
+    store = TaskRecipeStore(tmp_path / "recipes")
+    common_args = [
+        "--name",
+        "Invalid source",
+        "--data-dir",
+        str(data_dir),
+        "--store",
+        str(store.root),
+    ]
+
+    with pytest.raises(SystemExit, match="only a successful document"):
+        recipe_cli([
+            "save-from-run",
+            source_run["run_id"],
+            source_run["documents"][0]["id"],
+            *common_args,
+        ])
+    with pytest.raises(SystemExit, match="not found"):
+        recipe_cli(["save-from-run", "missing-run", "missing-document", *common_args])
+    with pytest.raises(SystemExit):
+        recipe_cli([
+            "save-from-run",
+            source_run["run_id"],
+            "0" * 16,
+            *common_args,
+        ])
+
+    assert store.list() == []

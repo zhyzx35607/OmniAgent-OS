@@ -89,6 +89,65 @@ PYTHONPATH=src OMNIAGENT_PROVIDER=local-text python3 -m omniagent.cli folder-tas
 http://127.0.0.1:8765/workflow-forms/file-summary?source_run_id=RUN_ID
 ```
 
+## 使用 CLI 运行可重复使用的任务配方
+
+`recipe` 命令可导入配方定义、查看配方库和运行历史、预览填入字段后的完整指令，并提交一次新的任务运行。配方定义可携带变量字段或 UTF-8 文本附件字段；`--input NAME=VALUE` 用于填写普通字段，`--file NAME=PATH` 用于读取附件字段，两种选项都可重复使用。`--store` 指定配方库目录，省略时使用用户目录下的默认存储位置。
+
+以下从仓库根目录导入本地文本摘要配方，预览指令并离线运行。离线模式使用确定性模拟提供方，不需要模型凭据；`--approve` 明确批准提交受策略控制的任务。每次 `run` 都会创建独立运行，可用 `--trace`、`--scheduler` 和 `--artifacts` 指定运行数据位置：
+
+```sh
+STORE=.folder_tasks/task-recipes
+PYTHONPATH=src python3 -m omniagent.cli recipe import examples/task_recipes/summarize-local-text.json --store "$STORE"
+PYTHONPATH=src python3 -m omniagent.cli recipe list --store "$STORE"
+PYTHONPATH=src python3 -m omniagent.cli recipe show summarize-local-text --store "$STORE"
+PYTHONPATH=src python3 -m omniagent.cli recipe preview summarize-local-text \
+  --file document=examples/task_recipes/example-report.txt --store "$STORE"
+PYTHONPATH=src python3 -m omniagent.cli recipe run summarize-local-text \
+  --file document=examples/task_recipes/example-report.txt --store "$STORE" \
+  --trace .folder_tasks/task-recipe-traces.sqlite \
+  --scheduler .folder_tasks/task-recipe-scheduler.jsonl \
+  --artifacts .folder_tasks/task-recipe-artifacts --offline --approve
+```
+
+`show` 会同时列出配方定义和运行状态；`preview` 只渲染指令，不会提交任务。若要查看字段格式和更精简的运行示例，请参阅[本地文本配方示例](examples/task_recipes/README.md)。
+
+## 从成功的 CLI 运行创建可重复任务
+
+`task-app` 可将一次成功 CLI 运行的提示词保存为可填写的任务表单。先按“环境与安装”配置模型提供方及凭据；创建时使用原运行对应的 `--trace`。`--field NAME=SOURCE` 中的 `SOURCE` 必须是原提示词里的准确文本片段，创建后该片段会成为表单字段。
+
+以下示例先提交一次真实模型请求，再把其中的文本替换为 `text` 字段。命令会打印运行编号和任务表单编号；后续使用这两个编号即可预览、运行和查看历史：
+
+```sh
+set -eu
+TRACE=.folder_tasks/task-app-traces.sqlite
+SCHEDULER=.folder_tasks/task-app-scheduler.jsonl
+ARTIFACTS=.folder_tasks/task-app-artifacts
+STORE=.folder_tasks/task-apps
+mkdir -p .folder_tasks
+
+RUN_JSON=$(PYTHONPATH=src python3 -m omniagent.cli run \
+  '请用中文将这段内容压缩成一句话，保留关键事实：项目将在周五完成测试。' \
+  --trace "$TRACE" --scheduler "$SCHEDULER" --artifacts "$ARTIFACTS")
+printf '%s\n' "$RUN_JSON"
+RUN_ID=$(printf '%s\n' "$RUN_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
+
+APP_JSON=$(PYTHONPATH=src python3 -m omniagent.cli task-app create summarize-one-line \
+  --run-id "$RUN_ID" --trace "$TRACE" \
+  --field text='项目将在周五完成测试。' --label text='待总结文本' \
+  --store "$STORE")
+printf '%s\n' "$APP_JSON"
+APP_ID=$(printf '%s\n' "$APP_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["app"]["id"])')
+
+PYTHONPATH=src python3 -m omniagent.cli task-app preview "$APP_ID" \
+  --input text='本周三将发布候选版本。' --store "$STORE"
+PYTHONPATH=src python3 -m omniagent.cli task-app run "$APP_ID" \
+  --input text='本周三将发布候选版本。' --trace "$TRACE" \
+  --scheduler "$SCHEDULER" --artifacts "$ARTIFACTS" --approve --store "$STORE"
+PYTHONPATH=src python3 -m omniagent.cli task-app history "$APP_ID" --store "$STORE"
+```
+
+`preview` 只显示填入字段后的提示词，不会提交任务。`run` 会使用当前环境中的模型凭据创建新的运行编号、运行记录和产物，并将摘要追加到该任务表单的历史中；不会覆盖源运行。表单仅保存非敏感的提供方和模型设置，不会保存凭据。
+
 ## 重放已保存的任务运行
 
 CLI 可直接读取已保存运行中的工作流和输入，无需重新提供工作流文件。用 `history` 列出运行并取得编号，再用 `show` 查看记录；`replay` 可一条命令重新执行整个工作流。省略 `--input` 会沿用原输入，也可用 `TASK=JSON` 覆盖一个或多个步骤的输入。重放会创建独立的新运行，不会改写原记录。
