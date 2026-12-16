@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from omniagent.cli import main
 from omniagent.trace import (
+    EventLedger,
     OTLPExporter,
     Span,
     SpanContext,
@@ -72,6 +73,54 @@ def test_export_queue_is_bounded():
     exporter.export([Span(SpanContext("a" * 32, f"{i:016x}"), "x", 0, 0) for i in range(4)])
     report = exporter.shutdown()
     assert report["dropped_spans"] == 3
+
+
+def test_event_ledger_redacts_storage_without_mutating_event_or_payload(tmp_path):
+    payload = {
+        "request": {"body": "REQUEST_BODY_SENTINEL"},
+        "details": {
+            "body": ["BODY_SENTINEL"],
+            "message": (
+                "Contact person@example.com; Bearer bearer-secret; "
+                "api_key=assignment-secret; key sk-1234567890abcdef"
+            ),
+        },
+        "api_key": "FIELD_SECRET",
+    }
+    original_payload = {
+        "request": {"body": "REQUEST_BODY_SENTINEL"},
+        "details": {
+            "body": ["BODY_SENTINEL"],
+            "message": (
+                "Contact person@example.com; Bearer bearer-secret; "
+                "api_key=assignment-secret; key sk-1234567890abcdef"
+            ),
+        },
+        "api_key": "FIELD_SECRET",
+    }
+    jsonl_path = tmp_path / "events.jsonl"
+    ledger = EventLedger(tmp_path / "events.sqlite", jsonl_path)
+
+    event = ledger.append("run", "agent", 1.0, payload)
+
+    sqlite_event = ledger.events()[0]
+    jsonl_event = json.loads(jsonl_path.read_text(encoding="utf-8"))
+    assert event.payload is payload
+    assert event.payload == original_payload
+    assert payload == original_payload
+    assert sqlite_event.payload == {
+        "request": "[已脱敏]",
+        "details": {
+            "body": "[已脱敏]",
+            "message": "Contact [已脱敏]; [已脱敏]; api_key=[已脱敏]; key [已脱敏]",
+        },
+        "api_key": "[已脱敏]",
+    }
+    assert jsonl_event["payload"] == sqlite_event.payload
+    assert "SENTINEL" not in jsonl_path.read_text(encoding="utf-8")
+    assert "assignment-secret" not in jsonl_path.read_text(encoding="utf-8")
+    assert "bearer-secret" not in jsonl_path.read_text(encoding="utf-8")
+    assert "person@example.com" not in jsonl_path.read_text(encoding="utf-8")
 
 
 def test_export_cli_reports_counts_drops_redactions_and_failures(tmp_path, monkeypatch, capsys):

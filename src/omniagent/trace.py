@@ -15,6 +15,37 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+_STORAGE_SENSITIVE_FIELD = re.compile(
+    r"prompt|request|payload|body|api.?key|token|authorization|secret|password", re.I
+)
+_STORAGE_SECRET_ASSIGNMENT = re.compile(
+    r"((?:[\"']?)(?:api[_ -]?key|access[_ -]?token|authorization|secret|password|token)"
+    r"[\"']?\s*[:=]\s*)(?:\"[^\"]*\"|'[^']*'|[^\s,;]+)",
+    re.I,
+)
+_STORAGE_BEARER_SECRET = re.compile(r"\bBearer\s+[^\s,;]+", re.I)
+_STORAGE_API_KEY = re.compile(r"\b(?:sk|pk|rk)-[A-Za-z0-9_-]{4,}\b", re.I)
+_STORAGE_EMAIL = re.compile(r"\b[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}\b")
+_REDACTED = "[已脱敏]"
+
+
+def redact_for_storage(value: Any) -> Any:
+    """Return a recursively copied value with sensitive data redacted."""
+    if isinstance(value, dict):
+        return {
+            key: _REDACTED if isinstance(key, str) and _STORAGE_SENSITIVE_FIELD.search(key)
+            else redact_for_storage(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [redact_for_storage(item) for item in value]
+    if isinstance(value, str):
+        value = _STORAGE_SECRET_ASSIGNMENT.sub(r"\1" + _REDACTED, value)
+        value = _STORAGE_BEARER_SECRET.sub(_REDACTED, value)
+        value = _STORAGE_API_KEY.sub(_REDACTED, value)
+        return _STORAGE_EMAIL.sub(_REDACTED, value)
+    return value
+
 
 @dataclass(frozen=True)
 class Event:
@@ -227,14 +258,17 @@ class EventLedger:
         with self._connect() as db:
             row = db.execute("SELECT COALESCE(MAX(sequence), 0) + 1 FROM events").fetchone()
             event = Event(row[0], run_id, kind, timestamp, payload)
-            encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+            stored_payload = redact_for_storage(payload)
+            encoded = json.dumps(stored_payload, sort_keys=True, separators=(",", ":"))
             db.execute(
                 "INSERT INTO events VALUES (?, ?, ?, ?, ?)",
                 (event.sequence, run_id, kind, timestamp, encoded),
             )
         if self.jsonl_path:
+            stored_event = asdict(event)
+            stored_event["payload"] = stored_payload
             with self.jsonl_path.open("a", encoding="utf-8") as stream:
-                stream.write(json.dumps(asdict(event), sort_keys=True) + "\n")
+                stream.write(json.dumps(stored_event, sort_keys=True) + "\n")
         return event
 
     def events(self, run_id: str | None = None) -> list[Event]:

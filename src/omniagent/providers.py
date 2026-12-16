@@ -3,15 +3,51 @@
 from __future__ import annotations
 
 import json
+import math
 import urllib.request
 from typing import Any
 
 
+_TOKEN_LIMIT_OPTIONS = ("max_output_tokens", "max_tokens", "maxOutputTokens")
+_PROVIDER_TOKEN_OPTION = {
+    "openai-responses": "max_output_tokens",
+    "openai-chat": "max_tokens",
+    "anthropic": "max_tokens",
+    "gemini": "maxOutputTokens",
+}
+
+
+def _provider_options(provider: str, options: dict[str, Any]) -> dict[str, Any]:
+    normalized = dict(options)
+    target = _PROVIDER_TOKEN_OPTION[provider]
+    token_limit = next(
+        (normalized[key] for key in (target, *_TOKEN_LIMIT_OPTIONS) if key in normalized),
+        None,
+    )
+    if not any(key in normalized for key in _TOKEN_LIMIT_OPTIONS):
+        return normalized
+    for key in _TOKEN_LIMIT_OPTIONS:
+        normalized.pop(key, None)
+    normalized[target] = token_limit
+    return normalized
+
+
 class HTTPProvider:
-    def __init__(self, endpoint: str, api_key: str, provider: str, model: str):
+    def __init__(
+        self,
+        endpoint: str,
+        api_key: str,
+        provider: str,
+        model: str,
+        timeout: float = 60.0,
+    ):
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("timeout must be a positive number")
         self.endpoint, self.api_key, self.provider, self.model = endpoint, api_key, provider, model
+        self.timeout = timeout
 
     def generate(self, prompt: str, **options: Any) -> str:
+        options = _provider_options(self.provider, options)
         if self.provider == "openai-responses":
             body = {"model": self.model, "input": prompt, **options}
         elif self.provider == "openai-chat":
@@ -45,7 +81,7 @@ class HTTPProvider:
         request = urllib.request.Request(
             self.endpoint, data=json.dumps(body).encode(), headers=headers
         )
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with urllib.request.urlopen(request, timeout=self.timeout) as response:
             data = json.loads(response.read())
         if self.provider == "openai-responses":
             return "".join(

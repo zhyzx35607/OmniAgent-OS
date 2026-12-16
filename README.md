@@ -63,6 +63,30 @@ PYTHONPATH=src python3 -m omniagent.cli folder-tasks web \
 
 运行数据保存在 `.folder_tasks/`。打开 <http://127.0.0.1:8765/workflow-templates> 可浏览、导入和导出模板，并创建可编辑的工作流副本。
 
+## WorkBuddy 模型配置与降级
+
+WorkBuddy 使用启动进程中的环境变量配置模型。`OMNIAGENT_PROVIDER` 支持 `openai-responses`、`openai-chat`、`anthropic`、`gemini` 和无需密钥的 `local-text`；`OMNIAGENT_MODEL` 指定主模型。对应凭据使用 `OPENAI_API_KEY`、`ANTHROPIC_API_KEY` 或 `GEMINI_API_KEY`，也可统一设置 `OMNIAGENT_API_KEY`。要切换当前模型，请更新启动环境并重启工作区；重启后提交的新运行会使用新配置。
+
+可用 `OMNIAGENT_MODEL_FALLBACKS` 按顺序配置后备模型。它是 JSON 数组；每项可用字符串指定同一服务商下的模型，也可用对象指定 `provider`、`model` 和可选的 `endpoint`。例如：
+
+```sh
+export OPENAI_API_KEY='替换为你的密钥'
+export OMNIAGENT_PROVIDER=openai-responses
+export OMNIAGENT_MODEL='你的主模型 ID'
+export OMNIAGENT_MODEL_FALLBACKS='[{"model":"你的后备模型 ID"}]'
+omniagent folder-tasks web --host 127.0.0.1 --port 8765 --data-dir .folder_tasks
+```
+
+遇到 HTTP 429 或请求超时时，路由器会先重试；仍失败时按配置顺序尝试可用的后备模型。所有模型都失败时，该运行会失败，不会将失败伪装成成功。`OMNIAGENT_REQUEST_TIMEOUT` 可设置单次请求超时秒数，默认 `60`。
+
+也可通过 WorkBuddy 的本地运行入口提交真实模型任务。工作区启动后，在仓库根目录运行以下请求；响应会返回运行详情和 `run_id`，可在浏览器运行记录中查看进度与结果：
+
+```sh
+curl -sS -X POST http://127.0.0.1:8765/api/runs \
+  -H 'Content-Type: application/json' \
+  -d '{"instruction":"请用一句话总结这份文本。","documents":[{"path":"note.txt","content":"本地 WorkBuddy 模型路由验证。"}]}'
+```
+
 ## 创建并运行第一个工作流
 
 工作区会在模板库中提供“CSV 本地文本整理”模板。打开 <http://127.0.0.1:8765/workflow-templates>，点击该模板的“创建工作流副本”，再在工作流编辑器中点击“运行工作流”。“待整理文本”字段已预填示例内容，也可替换后运行；完成后会跳转到运行详情，查看各步骤输出。这个示例仅使用本地 `copy` 和 `prefix` 操作，无需模型服务或密钥。若模板库中没有该模板，可先导入 [`local-text-template.json`](examples/batch_workflow_runs/local-text-template.json)。
