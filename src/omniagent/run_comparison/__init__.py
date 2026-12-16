@@ -150,6 +150,16 @@ class RunComparisonStore:
         saved_steps = record.get("steps", {})
         outcomes = record.get("outcomes", {})
         outcome_rows = outcomes.get("outcomes", []) if isinstance(outcomes, dict) else []
+        conditional_run = bool(
+            outcomes.get("condition_results") if isinstance(outcomes, dict) else False
+        )
+        outcome_states = {
+            row["task_id"]: row["state"]
+            for row in outcome_rows
+            if isinstance(row, dict)
+            and isinstance(row.get("task_id"), str)
+            and isinstance(row.get("state"), str)
+        }
         errors = {
             row["task_id"]: row.get("error")
             for row in outcome_rows
@@ -168,7 +178,10 @@ class RunComparisonStore:
             )
             steps[step_id] = {
                 "step_id": step_id,
-                "status": saved.get("status", "missing"),
+                "status": saved.get(
+                    "status",
+                    outcome_states.get(step_id, "missing") if conditional_run else "missing",
+                ),
                 "error": errors.get(step_id),
                 "input": input_value,
                 "input_available": input_available,

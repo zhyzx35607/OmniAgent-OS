@@ -90,6 +90,33 @@ PYTHONPATH=src OMNIAGENT_PROVIDER=local-text python3 -m omniagent.cli folder-tas
 http://127.0.0.1:8765/workflow-forms/file-summary?source_run_id=RUN_ID
 ```
 
+## 重放已保存的任务运行
+
+CLI 可直接读取已保存运行中的工作流和输入，无需重新提供工作流文件。用 `history` 列出运行并取得编号，再用 `show` 查看记录；`replay` 可一条命令重新执行整个工作流。省略 `--input` 会沿用原输入，也可用 `TASK=JSON` 覆盖一个或多个步骤的输入。重放会创建独立的新运行，不会改写原记录。
+
+```sh
+RUNS=omniagent-runs
+ARTIFACTS=omniagent-artifacts
+SOURCE_RUN_ID=替换为已有运行编号
+
+omniagent run-replay history --runs "$RUNS"
+omniagent run-replay show "$SOURCE_RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
+REPLAY_JSON=$(omniagent run-replay replay "$SOURCE_RUN_ID" \
+  --input 'research="The launch moves to 25 June."' \
+  --runs "$RUNS" --artifacts "$ARTIFACTS")
+printf '%s\n' "$REPLAY_JSON"
+REPLAY_RUN_ID=$(printf '%s' "$REPLAY_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
+omniagent run-replay show "$REPLAY_RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
+omniagent run-replay compare "$SOURCE_RUN_ID" "$REPLAY_RUN_ID" \
+  --runs "$RUNS" --artifacts "$ARTIFACTS"
+```
+
+重放结果中的 `source_run_id` 指向原运行，`run_id` 是新运行编号；两条记录的 `linked_runs` 也会显示关联关系。`compare` 会对照历史与新运行的状态及各步骤输入、输出。示例中的 `research` 输入对应仓库示例工作流；使用其他工作流时，请换成该运行中的步骤 ID 和 JSON 输入，若沿用原输入则删除 `--input` 行。完整示例见[已保存运行重放说明](examples/run-replay/README.md)。在仓库根目录运行以下命令可执行任务重放冒烟验证：
+
+```sh
+uv run python scripts/smoke_task_replay.py
+```
+
 ### 修正失败运行的输入
 
 在运行详情检查失败步骤和错误信息，再点击“使用原参数重跑”。表单会载入该次运行实际使用的输入；修正字段并提交后，详情和运行记录会分别保留原运行与新运行。

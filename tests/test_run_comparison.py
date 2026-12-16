@@ -538,6 +538,49 @@ def test_comparison_tracks_artifact_availability_and_missing_terminal_outputs(tm
     }
 
 
+def test_comparison_reports_conditionally_skipped_steps(tmp_path):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow = tmp_path / "conditional.json"
+    workflow.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "conditional",
+                "tasks": [
+                    {"id": "source", "payload": {"operation": "copy", "input": "value"}},
+                    {
+                        "id": "success_branch",
+                        "depends_on": ["source"],
+                        "payload": {
+                            "operation": "copy",
+                            "input": "success",
+                            "condition": {"task": "source", "state": "succeeded"},
+                        },
+                    },
+                    {
+                        "id": "failure_branch",
+                        "depends_on": ["source"],
+                        "payload": {
+                            "operation": "copy",
+                            "input": "failure",
+                            "condition": {"task": "source", "state": "failed"},
+                        },
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    run = create_run(workflow, runs=runs, artifacts=artifacts)
+    comparison = RunComparisonStore(runs, artifacts).compare(run["run_id"], run["run_id"])
+    steps = {step["step_id"]: step for step in comparison["steps"]}
+
+    assert steps["failure_branch"]["left"]["status"] == "skipped"
+    assert steps["failure_branch"]["left"]["input_available"] is False
+
+
 def test_duration_compatibility_falls_back_to_legacy_numeric_fields(tmp_path):
     runs = tmp_path / "runs"
     artifacts = tmp_path / "artifacts"
