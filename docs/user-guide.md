@@ -69,6 +69,32 @@ omniagent folder-tasks web --data-dir .folder_tasks
 
 示例报告：[Markdown](../examples/run-reports/launch-brief.md) · [HTML](../examples/run-reports/launch-brief.html)
 
+## 从成功的文件任务运行保存 CLI 配方
+
+`recipe save-from-run` 可把成功的文件任务运行转换为可重复使用的 CLI 配方。命令需要原运行编号和成功文档编号；运行数据默认从 `.folder_tasks` 读取，可用 `--data-dir` 指定其他目录。配方定义保存在 `--store` 指定的目录中。
+
+配方默认保留原指令。使用 `--variable NAME=文本片段` 可将指令中选定的准确文本替换为每次运行时填写的字段；使用 `--attachment NAME=标签` 可在指令末尾追加每次运行时提供的文本附件字段。两项都可重复指定。原文件内容和路径不会复制到配方定义，保存操作也不会创建配方运行历史；之后执行 `recipe run` 才会提交新的独立运行。
+
+例如，把成功运行中“finance”这段指令文本改为可填写的受众字段，并添加报告附件字段：
+
+```sh
+STORE=.folder_tasks/task-recipes
+python3 -m omniagent.cli recipe save-from-run RUN_ID DOCUMENT_ID \
+  --name "Report summary" \
+  --description "Summarize reports for a selected audience." \
+  --variable audience=finance \
+  --attachment document="Source document" \
+  --data-dir .folder_tasks --store "$STORE"
+
+python3 -m omniagent.cli recipe preview RECIPE_ID \
+  --input audience=engineering --store "$STORE"
+python3 -m omniagent.cli recipe run RECIPE_ID \
+  --input audience=engineering --file document=report.txt \
+  --offline --approve --store "$STORE"
+```
+
+将 `RUN_ID`、`DOCUMENT_ID` 和 `RECIPE_ID` 替换为对应编号。只有成功的文件任务文档可用于创建配方；保存配方不会改写源运行。省略 `--offline` 时，运行会按当前环境配置调用模型服务。
+
 ## 配置工作流启动表单
 
 仓库提供无需模型密钥的本地文件摘要工作流。先将示例导入当前工作区，再启动界面：
