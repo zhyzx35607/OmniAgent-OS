@@ -356,7 +356,10 @@ def main() -> None:
     delivery = sub.add_parser(
         "delivery",
         help="选择本次运行的成果并制作交付包",
-        description="从运行登记中列出成果，预览选择后导出带中文清单的 ZIP 交付包。",
+        description=(
+            "从运行登记中列出成果并导出 ZIP 交付包。运行成功或失败都可导出已登记且仍可读取的成果；"
+            "交付包包含运行摘要、所选文件、中文交付说明和文件清单。"
+        ),
         add_help=False,
     )
     delivery._positionals.title = "位置参数"
@@ -366,7 +369,10 @@ def main() -> None:
     delivery_list = delivery_actions.add_parser(
         "list",
         help="列出本次运行已登记的成果",
-        description="列出指定运行中实际存在、可以交付的成果文件。",
+        description=(
+            "列出指定运行中已登记且仍可读取的成果文件。即使运行失败，"
+            "此前已生成并登记的成果仍可供导出。"
+        ),
         add_help=False,
     )
     delivery_list._positionals.title = "位置参数"
@@ -378,8 +384,11 @@ def main() -> None:
     )
     delivery_export = delivery_actions.add_parser(
         "export",
-        help="导出所选成果为 ZIP 交付包",
-        description="按成果编号打包文件，并写入中文交付说明和文件清单。",
+        help="导出所选成果和运行摘要为 ZIP 交付包",
+        description=(
+            "按成果编号打包所选文件，并附上运行摘要、中文交付说明和文件清单。"
+            "运行失败时，也可导出此前已登记且仍可读取的成果。"
+        ),
         add_help=False,
     )
     delivery_export._positionals.title = "位置参数"
@@ -392,13 +401,15 @@ def main() -> None:
         action="append",
         required=True,
         metavar="成果编号",
-        help="要交付的成果编号，可重复指定",
+        help="要交付的成果编号，可重复指定；先用 delivery list 查询",
     )
     delivery_export.add_argument(
         "--package-name", default="任务成果包", metavar="包名", help="包内说明所用的交付包名称"
     )
     delivery_note = delivery_export.add_mutually_exclusive_group()
-    delivery_note.add_argument("--note", metavar="说明", help="填写简体中文交付说明")
+    delivery_note.add_argument(
+        "--note", metavar="说明", help="填写简体中文交付说明，写入交付说明.md"
+    )
     delivery_note.add_argument(
         "--note-file", metavar="说明文件", help="从 UTF-8 文本文件读取交付说明"
     )

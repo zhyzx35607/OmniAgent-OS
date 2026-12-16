@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import re
 import zipfile
+from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -63,7 +64,10 @@ def create_delivery_bundle(
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr("交付说明.md", _delivery_note(package_name, note))
+        archive.writestr(
+            "交付说明.md",
+            _delivery_note(package_name, note, _run_summary(manager, run_id, len(selected))),
+        )
         archive.writestr("文件清单.md", _file_list(selected))
         for row in selected:
             # ArtifactViewer only returns normalized relative paths and reads blobs
@@ -76,10 +80,55 @@ def bundle_filename(package_name: str | None) -> str:
     return f"{safe_bundle_name(package_name)}.zip"
 
 
-def _delivery_note(package_name: str, note: str) -> str:
+def _delivery_note(package_name: str, note: str, summary: str) -> str:
     title = safe_bundle_name(package_name)
     body = note.strip()
-    return f"# {title}\n\n{body}\n" if body else f"# {title}\n\n请在此补充交付说明。\n"
+    introduction = body or "请在此补充交付说明。"
+    return f"# {title}\n\n{introduction}\n\n{summary}"
+
+
+def _run_summary(manager: FolderTaskManager, run_id: str, artifact_count: int) -> str:
+    try:
+        run = manager.get_run(run_id)
+    except KeyError:
+        return (
+            "## 任务摘要\n\n"
+            "- 运行编号：配方运行\n"
+            "- 任务状态：未关联文件任务记录\n"
+            "- 本包成果：已登记并可读取的文件"
+        )
+
+    statuses = {
+        "completed": "已完成",
+        "failed": "失败",
+        "cancelled": "已取消",
+        "running": "运行中",
+        "queued": "排队中",
+        "paused": "已暂停",
+        "awaiting_answer": "等待补充信息",
+        "awaiting_approval": "等待审批",
+        "cancelling": "正在取消",
+    }
+    executions = {"local": "本地执行", "agent": "代理执行"}
+    lines = [
+        "## 任务摘要",
+        "",
+        f"- 运行编号：`{run_id}`",
+        f"- 运行状态：{statuses.get(run.get('status'), '未知')}",
+        f"- 执行方式：{executions.get(run.get('execution'), '未记录')}",
+        f"- 创建时间：{_format_timestamp(run.get('created_at'))}",
+        f"- 完成时间：{_format_timestamp(run.get('completed_at'))}",
+        f"- 本包成果：{artifact_count} 个已登记且可读取的文件",
+    ]
+    if run.get("status") == "failed":
+        lines.append("- 说明：任务运行失败，但本包仍包含运行过程中已生成并登记的成果。")
+    return "\n".join(lines)
+
+
+def _format_timestamp(value: Any) -> str:
+    if not isinstance(value, (int, float)):
+        return "未记录"
+    return datetime.fromtimestamp(value, UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
 def _file_list(artifacts: list[dict[str, Any]]) -> str:
