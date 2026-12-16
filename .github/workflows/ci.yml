@@ -11,7 +11,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y bubblewrap
+      - name: Install bubblewrap with bounded apt retries
+        run: |
+          for attempt in 1 2 3 4 5; do
+            echo "apt-get attempt ${attempt}/5"
+            if sudo apt-get -o Acquire::Retries=3 -o DPkg::Lock::Timeout=120 update \
+              && sudo apt-get -o Acquire::Retries=3 -o DPkg::Lock::Timeout=120 install -y bubblewrap; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 5 ]; then
+              exit 1
+            fi
+            sleep "$((5 * 2 ** (attempt - 1)))"
+          done
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
