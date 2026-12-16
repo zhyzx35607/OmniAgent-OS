@@ -248,6 +248,21 @@ python scripts/smoke_run_bookmarks.py
 python3 -m pytest tests/test_table_runs_acceptance.py -q
 ```
 
+## 导出成果交付包
+
+CLI 可将一次运行中已登记且当前可读取的成果打包为 ZIP。即使运行最终失败，只要其中已有成果仍已登记且可读取，也可导出；此操作不会重新运行工作流。先列出成果，再将目标成果的 `artifact_id` 传给导出命令：
+
+```sh
+RUN_ID=替换为运行编号
+DATA_DIR=.folder_tasks
+omniagent delivery list "$RUN_ID" --data-dir "$DATA_DIR"
+omniagent delivery export "$RUN_ID" "成果交付包.zip" \
+  --artifact-id ARTIFACT_ID --package-name "成果交付包" \
+  --note "请核对本次交付内容。" --data-dir "$DATA_DIR"
+```
+
+可重复指定 `--artifact-id` 选择多个文件。ZIP 包含中文 `交付说明.md`、`文件清单.md` 和所选成果，并保留成果的相对路径；未选中的成果以及未登记或已不可读取的文件不会打包。也可用 `--note-file` 从 UTF-8 文件读取交付说明。完整示例见[可下载交付包说明](examples/delivery_bundles/README.zh-CN.md)。
+
 ## 导出运行报告
 
 打开浏览器工作区的“运行记录”，进入某次运行详情页后，可点击“预览 Markdown 报告”在线查看，也可点击“下载 Markdown 报告”或“下载 HTML 报告”导出。HTML 文件可直接用浏览器预览；Markdown 文件可用 VS Code 等编辑器打开。命令行也可将 `run-replay` 保存的运行记录导出到指定路径。网页工作区和 `run-replay` 使用不同的运行数据目录，完整命令示例见[报告导出指南](docs/run-report-export.md)。

@@ -43,6 +43,68 @@ def test_bundle_contains_only_selected_registered_files_with_chinese_docs(tmp_pa
         assert "报告/总结.md" in archive.read("文件清单.md").decode()
 
 
+def test_bundle_delivery_note_includes_task_summary(tmp_path):
+    manager = FolderTaskManager(tmp_path / "runs")
+    run_id = "e" * 16
+    (manager.root / "runs" / run_id / "artifacts").mkdir(parents=True)
+    manager._runs[run_id] = {
+        "run_id": run_id,
+        "status": "completed",
+        "execution": "local",
+        "created_at": 1_700_000_000,
+        "completed_at": 1_700_000_060,
+        "documents": [],
+        "artifacts": [],
+    }
+    manager._store_file_artifacts(run_id, [
+        GeneratedFile("结果.md", "text/markdown", "处理结果".encode()),
+    ])
+    artifact = list_delivery_artifacts(manager, run_id)[0]
+
+    packet = create_delivery_bundle(manager, run_id, [artifact["artifact_id"]])
+
+    with zipfile.ZipFile(io.BytesIO(packet)) as archive:
+        note = archive.read("交付说明.md").decode()
+        assert "## 任务摘要" in note
+        assert f"运行编号：`{run_id}`" in note
+        assert "运行状态：已完成" in note
+        assert "执行方式：本地执行" in note
+        assert "本包成果：1 个已登记且可读取的文件" in note
+
+
+def test_failed_run_can_export_registered_artifact(tmp_path):
+    manager = FolderTaskManager(tmp_path / "runs")
+    run_id = "f" * 16
+    (manager.root / "runs" / run_id / "artifacts").mkdir(parents=True)
+    manager._runs[run_id] = {
+        "run_id": run_id,
+        "status": "failed",
+        "execution": "agent",
+        "documents": [{
+            "id": "failed-document",
+            "path": "input.txt",
+            "status": "failed",
+            "error": {"type": "processing_error", "message": "failed"},
+            "clarification_ids": [],
+        }],
+        "artifacts": [],
+    }
+    content = b"Saved before the run failed"
+    manager._store_file_artifacts(run_id, [
+        GeneratedFile("partial.txt", "text/plain", content),
+    ])
+    listed = list_delivery_artifacts(manager, run_id)
+    assert len(listed) == 1
+
+    packet = create_delivery_bundle(manager, run_id, [listed[0]["artifact_id"]])
+
+    with zipfile.ZipFile(io.BytesIO(packet)) as archive:
+        assert archive.read("partial.txt") == content
+        note = archive.read("交付说明.md").decode()
+        assert "运行状态：失败" in note
+        assert "本包仍包含运行过程中已生成并登记的成果" in note
+
+
 def test_bundle_rejects_file_directory_conflicts_with_selected_and_reserved_paths(tmp_path):
     manager = FolderTaskManager(tmp_path / "runs")
     run_id = "b" * 16
