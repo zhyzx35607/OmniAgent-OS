@@ -800,6 +800,7 @@ class FolderTaskManager:
 
     def _reconcile_approvals(self, run_id: str) -> None:
         approved_documents = []
+        state_changed = False
         with self._lock:
             state = self._runs.get(run_id)
             if state is None:
@@ -834,8 +835,10 @@ class FolderTaskManager:
                         "type": error_type,
                         "message": item.note or f"Approval was {item.status.replace('_', ' ')}.",
                     }
-            self._refresh_run_status(state)
-            self._save(state)
+                state_changed = True
+            if state_changed:
+                self._refresh_run_status(state)
+                self._save(state)
         if approved_documents:
             self._launch(run_id, approved_documents)
 
