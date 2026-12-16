@@ -28,8 +28,10 @@ def policy(**limits):
 
 
 def test_tool_inherits_tightest_run_limits_and_caps_output():
-    tool = policy(output_bytes=12).for_tool("tool-1", BudgetLimits(50, 2_000_000, 4, 200))
-    assert tool.limits == BudgetLimits(50, 1_000_000, 4, 100)
+    tool = policy(output_bytes=12, wall_time_ms=10_000).for_tool(
+        "tool-1", BudgetLimits(50, 2_000_000, 4, 5_000)
+    )
+    assert tool.limits == BudgetLimits(50, 1_000_000, 4, 5_000)
     with pytest.raises(BudgetExhausted) as caught:
         execute_tool(tool, lambda write: write(b"12345"))
     assert caught.value.reason is TerminationReason.OUTPUT_LIMIT
