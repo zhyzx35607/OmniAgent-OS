@@ -7,7 +7,6 @@ import math
 import urllib.request
 from typing import Any
 
-
 _TOKEN_LIMIT_OPTIONS = ("max_output_tokens", "max_tokens", "maxOutputTokens")
 _PROVIDER_TOKEN_OPTION = {
     "openai-responses": "max_output_tokens",

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import time
 import urllib.request
 from urllib.error import HTTPError, URLError
 
@@ -187,7 +186,10 @@ def test_exhausted_429_opens_circuit_and_falls_back(monkeypatch):
     router = LLMRouter(
         {
             "primary": HTTPProvider(
-                "http://primary.test/responses", "primary-secret", "openai-responses", "primary-model"
+                "http://primary.test/responses",
+                "primary-secret",
+                "openai-responses",
+                "primary-model",
             ),
             "backup": HTTPProvider(
                 "http://backup.test/messages", "backup-secret", "anthropic", "backup-model"
@@ -251,7 +253,9 @@ def test_http_provider_maps_token_limit_to_each_provider_option(monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     provider_names = ["openai-responses", "openai-chat", "anthropic", "gemini"]
     for index, provider_name in enumerate(provider_names):
-        provider = HTTPProvider(f"http://provider.test/{provider_name}", "secret", provider_name, "model")
+        provider = HTTPProvider(
+            f"http://provider.test/{provider_name}", "secret", provider_name, "model"
+        )
         assert provider.generate("prompt", max_output_tokens=256) == "answer"
         request, body = requests[index]
         token_option = {
