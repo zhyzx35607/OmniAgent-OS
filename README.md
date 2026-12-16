@@ -268,6 +268,13 @@ python scripts/smoke_run_report_export.py
 
 示例报告：[合成数据 Markdown 示例](examples/run-reports/synthetic-workflow-report.md) · [Markdown](examples/run-reports/launch-brief.md) · [HTML](examples/run-reports/launch-brief.html)
 
+## 故障排查
+
+- `omniagent: command not found`：确认已在当前 Python 环境执行 `python3 -m pip install -e .`；也可按上文使用 `PYTHONPATH=src python3 -m omniagent.cli ...` 从仓库根目录运行。
+- `ModuleNotFoundError: omniagent`：确认当前目录是仓库根目录，并使用 `PYTHONPATH=src` 源码运行方式，或在当前 Python 环境安装项目。
+- 浏览器无法连接或提示端口已占用：确认工作区进程仍在运行；启动时改用 `--port 8766`，并在浏览器访问 `http://127.0.0.1:8766/`。
+- 工作流失败：在运行详情查看失败步骤和错误信息。修复环境问题后可重试失败步骤；若需修改输入或工作流配置，使用“使用原参数重跑”创建新运行。模型服务相关任务还需配置对应服务商凭据；纯本地示例和 `--offline` 快速验证无需模型服务或密钥。
+
 ## 文档与开发
 
 - [完整使用指南](docs/user-guide.md)：工作区、工作流、文件处理、CLI 与 Python 示例。
