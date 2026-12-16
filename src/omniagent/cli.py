@@ -291,6 +291,17 @@ def _run_report_command(args: argparse.Namespace) -> None:
 
 
 def main() -> None:
+    argv = sys.argv[1:]
+    compare_argv = None
+    if argv and argv[0] == "compare":
+        compare_argv = argv[1:]
+    elif len(argv) >= 3 and argv[0] == "--data-dir" and argv[2] == "compare":
+        compare_argv = ["--data-dir", argv[1], *argv[3:]]
+    if compare_argv is not None:
+        from .result_compare.cli import main as compare_main
+
+        raise SystemExit(compare_main(compare_argv))
+
     from .cli_help import ChineseArgumentParser
 
     parser = ChineseArgumentParser(
@@ -768,10 +779,6 @@ def main() -> None:
         from .file_tasks.cli import main as file_tasks_main
 
         raise SystemExit(file_tasks_main(args.args))
-    elif args.command == "compare":
-        from .result_compare.cli import main as compare_main
-
-        raise SystemExit(compare_main(args.args))
     elif args.command == "task-app":
         _task_app_command(args)
     elif args.command == "recipe":
@@ -864,8 +871,6 @@ def main() -> None:
                 )
             )
     elif args.command == "eval-trace":
-        import sys
-
         from .evaluation.harness import canonical_jsonl, evaluate_jsonl, read_jsonl
 
         reports = evaluate_jsonl(read_jsonl(args.events))
@@ -936,7 +941,6 @@ def main() -> None:
             raise SystemExit(1)
     elif args.command == "sandbox":
         if args.sandbox_command == "jsonl":
-            import sys
             import threading
 
             from .sandbox import (
@@ -990,7 +994,6 @@ def main() -> None:
                 if source is not sys.stdin:
                     source.close()
             return
-        import sys
         import tempfile
 
         from .sandbox import ExecutionRequest, FilesystemGrant, LocalExecutionBackend, SandboxPolicy
@@ -1031,8 +1034,6 @@ def main() -> None:
                 record["scenario"] = label
                 print(json.dumps(record, sort_keys=True))
     elif args.command == "sandbox-policy":
-        import sys
-
         from .sandbox_policy import Policy, PolicyError, compile_policy, evaluate
 
         try:

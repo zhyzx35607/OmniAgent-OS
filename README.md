@@ -225,6 +225,21 @@ python3 scripts/smoke_failed_run_recovery.py
 
 某一侧缺少对应阶段时，该侧显示“此运行中没有对应阶段”。没有计时数据的阶段显示“暂无耗时记录”。运行缺少最终输出时，“最终结果”显示“未生成最终结果”，已有阶段的状态和输出仍可查看。
 
+CLI 也可直接比较文件任务工作区中保存的两次运行，不会重新执行任务或修改原运行。使用已有的运行编号，即可查看运行状态、摘要和按路径匹配的成果文件差异：
+
+```sh
+LEFT_RUN_ID=替换为基准运行编号
+RIGHT_RUN_ID=替换为对照运行编号
+
+omniagent compare "$LEFT_RUN_ID" "$RIGHT_RUN_ID" --data-dir .folder_tasks
+omniagent compare "$LEFT_RUN_ID" "$RIGHT_RUN_ID" --data-dir .folder_tasks \
+  --format text --html comparison.html --notes '新版增加一条记录' --prefer right
+```
+
+`--data-dir` 指向创建这些运行时使用的文件任务数据目录，默认值为 `.folder_tasks`。`--format` 支持 `json`（默认，适合脚本处理）和 `text`（适合终端阅读）；`--html` 可另存便携式 HTML 报告，`--notes` 保存备注，`--prefer` 可选择 `left`、`right` 或对应运行编号。
+
+比较会区分内容新增、删除、变化、未变化以及产物文件缺失；文本产物会显示行级差异。整个运行记录不存在时命令会报错，请检查运行编号和数据目录是否正确。
+
 在仓库根目录复制运行以下命令，即可用本地工作流创建两次成功运行并启动工作区。修订运行修改了任务目标、输入和前缀，可直接查看这些改动如何影响输出。示例无需模型服务或密钥。
 
 ```sh
