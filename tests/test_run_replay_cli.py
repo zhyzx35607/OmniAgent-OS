@@ -112,6 +112,206 @@ def test_cli_replays_historical_saved_workflow_and_compares_outputs(
     assert "Launch update: The launch moves to 25 June." in comparison
 
 
+def test_cli_show_summarizes_failures_and_generated_file_paths(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow = tmp_path / "workflow.json"
+    workflow.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "show-summary",
+                "max_concurrency": 2,
+                "tasks": [
+                    {
+                        "id": "unavailable",
+                        "required_capabilities": ["unavailable-capability"],
+                        "payload": {"operation": "copy", "input": "unused"},
+                    },
+                    {
+                        "id": "publish",
+                        "payload": {
+                            "operation": "write_file",
+                            "filename": "result.txt",
+                            "input": "Generated content",
+                        },
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def invoke(*arguments):
+        monkeypatch.setattr(sys, "argv", ["omniagent", "run-replay", *arguments])
+        main()
+        return json.loads(capsys.readouterr().out)
+
+    created = invoke(
+        "create",
+        "--workflow",
+        str(workflow),
+        "--runs",
+        str(runs),
+        "--artifacts",
+        str(artifacts),
+    )
+    shown = invoke(
+        "show",
+        created["run_id"],
+        "--runs",
+        str(runs),
+        "--artifacts",
+        str(artifacts),
+    )
+
+    assert shown["失败步骤"] == [
+        {
+            "步骤ID": "unavailable",
+            "状态": "失败",
+            "错误": "missing capabilities: unavailable-capability",
+        }
+    ]
+    assert shown["错误摘要"] == (
+        "步骤 unavailable 失败：missing capabilities: unavailable-capability"
+    )
+    assert shown["已生成成果路径"] == [
+        str(tmp_path / "workflow-output" / created["run_id"] / "result.txt")
+    ]
+
+    (tmp_path / "workflow-output" / created["run_id"] / "result.txt").unlink()
+    shown_after_removal = invoke(
+        "show",
+        created["run_id"],
+        "--runs",
+        str(runs),
+        "--artifacts",
+        str(artifacts),
+    )
+    assert shown_after_removal["已生成成果路径"] == []
+
+
+def test_cli_show_marks_missing_legacy_failure_error_as_unrecorded(
+    tmp_path, monkeypatch, capsys
+):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow = tmp_path / "workflow.json"
+    workflow.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "legacy-failure",
+                "tasks": [
+                    {
+                        "id": "unavailable",
+                        "required_capabilities": ["unavailable-capability"],
+                        "payload": {"operation": "copy", "input": "unused"},
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def invoke(*arguments):
+        monkeypatch.setattr(sys, "argv", ["omniagent", "run-replay", *arguments])
+        main()
+        return json.loads(capsys.readouterr().out)
+
+    created = invoke(
+        "create",
+        "--workflow",
+        str(workflow),
+        "--runs",
+        str(runs),
+        "--artifacts",
+        str(artifacts),
+    )
+    record_path = runs / f"{created['run_id']}.json"
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    record["outcomes"]["outcomes"][0].pop("error")
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+
+    shown = invoke(
+        "show",
+        created["run_id"],
+        "--runs",
+        str(runs),
+        "--artifacts",
+        str(artifacts),
+    )
+
+    assert shown["失败步骤"][0]["错误"] == "历史运行记录未保存错误信息"
+    assert shown["错误摘要"] == "步骤 unavailable 失败：历史运行记录未保存错误信息"
+
+
+def test_cli_show_redacts_credentials_from_failure_details(
+    tmp_path, monkeypatch, capsys
+):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow = tmp_path / "workflow.json"
+    workflow.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "credential-redaction",
+                "tasks": [
+                    {
+                        "id": "unavailable",
+                        "required_capabilities": ["unavailable-capability"],
+                        "payload": {"operation": "copy", "input": "unused"},
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def invoke(*arguments):
+        monkeypatch.setattr(sys, "argv", ["omniagent", "run-replay", *arguments])
+        main()
+        return json.loads(capsys.readouterr().out)
+
+    created = invoke(
+        "create",
+        "--workflow",
+        str(workflow),
+        "--runs",
+        str(runs),
+        "--artifacts",
+        str(artifacts),
+    )
+    record_path = runs / f"{created['run_id']}.json"
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    record["outcomes"]["outcomes"][0]["error"] = (
+        "request failed with api_key=top-secret and Bearer bearer-secret"
+    )
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+
+    shown = invoke(
+        "show",
+        created["run_id"],
+        "--runs",
+        str(runs),
+        "--artifacts",
+        str(artifacts),
+    )
+
+    safe_error = (
+        "request failed with api_key=[redacted] and Bearer [redacted]"
+    )
+    assert shown["steps"][0]["error"] == safe_error
+    assert shown["失败步骤"][0]["错误"] == safe_error
+    assert shown["错误摘要"] == f"步骤 unavailable 失败：{safe_error}"
+    assert "top-secret" not in json.dumps(shown)
+    assert "bearer-secret" not in json.dumps(shown)
+
+
 def test_cli_exports_saved_run_as_markdown_and_html(tmp_path, monkeypatch, capsys):
     runs = tmp_path / "runs"
     artifacts = tmp_path / "artifacts"
