@@ -18,6 +18,7 @@ from typing import Any
 
 from ..artifact_store import ArtifactRef, FileArtifactStore
 from ..execution_engine import ExecutionEngine, TaskGraph, TaskSpec, TaskState
+from ..task_recipes import redact_credentials
 
 SCHEMA_VERSION = 1
 _RUN_ID = re.compile(r"^[0-9a-f]{32}$")
@@ -803,7 +804,9 @@ def create_run(
 ) -> dict[str, Any]:
     workflow, graph, concurrency = _read_workflow(workflow_path)
     run_id = uuid.uuid4().hex
-    outcomes, approval_step, executed_steps = _execute_workflow(graph, concurrency)
+    outcomes, approval_step, executed_steps = _execute_workflow(
+        graph, concurrency, run_id=run_id
+    )
     saved_steps = _save_step_artifacts(
         FileArtifactStore(artifacts), graph, run_id, outcomes,
         source_run_id=None, boundary_step=None,
@@ -901,8 +904,10 @@ def replay_saved_run(
     source = _read_record(runs, run_id)
     _, graph, concurrency = _read_workflow_document(source.get("workflow", {}))
     replay_graph, overrides = _with_input_overrides(graph, input_overrides)
-    outcomes, approval_step, executed_steps = _execute_workflow(replay_graph, concurrency)
     replay_id = uuid.uuid4().hex
+    outcomes, approval_step, executed_steps = _execute_workflow(
+        replay_graph, concurrency, run_id=replay_id
+    )
     replay_steps = _save_step_artifacts(
         FileArtifactStore(artifacts),
         replay_graph,
@@ -987,6 +992,17 @@ def _read_workflow_document(document: dict[str, Any]) -> tuple[dict[str, Any], T
     return document, graph, concurrency
 
 
+def _is_openable_file(path: str) -> bool:
+    try:
+        target = Path(path)
+        if not target.is_file():
+            return False
+        with target.open("rb"):
+            return True
+    except (OSError, ValueError):
+        return False
+
+
 def show_run(
     run_id: str,
     *,
@@ -1020,14 +1036,54 @@ def show_run(
             "status": step.get("status", "missing"),
             "input": input_document,
             "output": output,
-            "error": outcome_by_id.get(task_id, {}).get("error"),
+            "error": (
+                redact_credentials(error)
+                if isinstance(error := outcome_by_id.get(task_id, {}).get("error"), str)
+                else error
+            ),
             "duration_ms": step.get("duration_ms"),
             "input_artifact": step.get("input_ref"),
             "output_artifact": step.get("output_ref"),
         })
     approval = _current_approval(record, graph, details)
+    failures = []
+    error_messages = []
+    for step in details:
+        status = step["status"]
+        if status not in {"failed", "timed_out"}:
+            continue
+        localized_status = "超时" if status == "timed_out" else "失败"
+        error = step.get("error")
+        error_text = (
+            error.strip()
+            if isinstance(error, str) and error.strip()
+            else "历史运行记录未保存错误信息"
+        )
+        failures.append({
+            "步骤ID": step["step_id"],
+            "状态": localized_status,
+            "错误": error_text,
+        })
+        error_messages.append(f"步骤 {step['step_id']} {localized_status}：{error_text}")
+
+    task_by_id = {task.task_id: task for task in graph.tasks}
+    artifact_paths = [
+        step["output"]["path"]
+        for step in details
+        if (
+            step["status"] == "succeeded"
+            and task_by_id[step["step_id"]].payload.get("operation") == "write_file"
+            and isinstance(step.get("output"), dict)
+            and isinstance(step["output"].get("path"), str)
+            and step["output"]["path"]
+            and _is_openable_file(step["output"]["path"])
+        )
+    ]
     return {
         **_summary(record),
+        "失败步骤": failures,
+        "错误摘要": "\n".join(error_messages) if error_messages else "没有失败或超时步骤",
+        "已生成成果路径": artifact_paths,
         "workflow": record.get("workflow", {}),
         "linked_runs": _linked_runs(runs, record),
         "replay_action": {
@@ -1311,7 +1367,9 @@ def decide_approval(
             reused_steps[task.task_id] = dict(step)
         reused_steps[step_id]["status"] = "succeeded"
 
-        outcomes, _, executed = _execute_workflow(graph, concurrency, cached=cached)
+        outcomes, _, executed = _execute_workflow(
+            graph, concurrency, cached=cached, run_id=run_id
+        )
         previous_outcomes = record.get("outcomes", {})
         previous_by_id = {
             row["task_id"]: row for row in previous_outcomes.get("outcomes", [])
@@ -1379,13 +1437,14 @@ def replay_run(
         for task in graph.tasks
     )
     replay_graph = TaskGraph(graph.graph_id, replay_tasks, graph.schema_version, graph.max_tasks)
+    replay_id = uuid.uuid4().hex
     outcomes, _, executed_steps = _execute_workflow(
         replay_graph,
         source["workflow"].get("max_concurrency", 1),
         cached=previous_outputs,
         execute_steps=affected,
+        run_id=replay_id,
     )
-    replay_id = uuid.uuid4().hex
     reused = {task_id: source_steps[task_id] for task_id in task_by_id if task_id not in affected}
     replay_steps = _save_step_artifacts(
         artifact_store,

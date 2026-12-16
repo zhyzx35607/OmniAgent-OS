@@ -117,6 +117,14 @@ omniagent run-replay compare "$SOURCE_RUN_ID" "$REPLAY_RUN_ID" \
 uv run python scripts/smoke_task_replay.py
 ```
 
+检查失败运行时，先从历史记录中找到运行编号，再用 `show` 查看详情。输出中的 `失败步骤` 列出失败或超时的步骤 ID、状态和错误，`错误摘要` 汇总这些错误，`已生成成果路径` 列出成功 `write_file` 步骤生成且可读取的文件路径：
+
+```sh
+FAILED_RUN_ID=替换为失败运行编号
+omniagent run-replay history --runs "$RUNS"
+omniagent run-replay show "$FAILED_RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
+```
+
 ### 修正失败运行的输入
 
 在运行详情检查失败步骤和错误信息，再点击“使用原参数重跑”。表单会载入该次运行实际使用的输入；修正字段并提交后，详情和运行记录会分别保留原运行与新运行。
