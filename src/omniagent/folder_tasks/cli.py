@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import time
 import zipfile
+from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
 
 from ..clarifications import ClarificationStore
@@ -15,6 +17,146 @@ from ..run_output_gallery import ArtifactViewer
 from .manager import FolderTaskManager
 from .runner import load_policy, scan_documents
 from .webapp import serve
+
+
+def _results_report(manager: FolderTaskManager, run_id: str) -> tuple[str, bool]:
+    state = manager.get_run(run_id)
+    viewer = ArtifactViewer(manager)
+    artifacts = viewer.list_artifacts(run_id)
+    run_dir = manager._run_dir(run_id)
+    locations = {
+        artifact["id"]: run_dir / "artifacts" / f"{artifact['id']}.blob"
+        for artifact in state.get("artifacts", [])
+        if artifact.get("status") == "completed"
+    }
+    for document in state.get("documents", []):
+        result_file = document.get("result_file")
+        if document.get("status") != "succeeded" or not isinstance(result_file, str):
+            continue
+        artifact_id = hashlib.sha256(
+            f"document-result:{run_id}:{document.get('id')}:{result_file}".encode()
+        ).hexdigest()[:16]
+        locations[artifact_id] = run_dir / "results" / result_file
+
+    status_labels = {
+        "completed": "已完成",
+        "failed": "失败",
+        "cancelled": "已取消",
+        "paused": "已暂停",
+        "queued": "排队中",
+        "running": "运行中",
+        "awaiting_answer": "等待答复",
+        "awaiting_approval": "等待审批",
+        "cancelling": "正在取消",
+        "succeeded": "成功",
+    }
+    execution_labels = {
+        "local": "本地执行",
+        "agent": "模型代理",
+        "task-recipe": "工作流模板",
+    }
+    documents = state.get("documents", [])
+    document_counts: dict[str, int] = {}
+    for document in documents:
+        status = status_labels.get(document.get("status", "未知"), document.get("status", "未知"))
+        document_counts[status] = document_counts.get(status, 0) + 1
+    status_summary = "、".join(
+        f"{status} {count} 项" for status, count in sorted(document_counts.items())
+    ) or "无文档记录"
+    created_at = state.get("created_at")
+    created = (
+        datetime.fromtimestamp(created_at, UTC).isoformat(timespec="seconds")
+        if isinstance(created_at, (int, float))
+        else "未记录"
+    )
+    run_status = status_labels.get(state.get("status", "未知"), state.get("status", "未知"))
+    lines = [
+        "# 任务执行结果报告",
+        "",
+        f"- 运行编号：`{run_id}`",
+        f"- 运行状态：{run_status}",
+        f"- 执行方式：{execution_labels.get(state.get('execution'), '未知')}",
+        f"- 创建时间（UTC）：{created}",
+        f"- 文档处理情况：{status_summary}",
+        "",
+        "## 结果摘要",
+        "",
+    ]
+
+    summary_artifact = next(
+        (item for item in artifacts if item["name"].casefold() == "summary.md"), None
+    )
+    has_summary = False
+    if summary_artifact is not None:
+        try:
+            summary = viewer.read_artifact(run_id, summary_artifact["artifact_id"])[0].decode(
+                "utf-8"
+            )
+        except (KeyError, UnicodeDecodeError):
+            summary = ""
+        if summary.strip():
+            lines.extend([summary.strip(), ""])
+            has_summary = True
+    if not has_summary:
+        saved_summary = state.get("summary")
+        if isinstance(saved_summary, str) and saved_summary.strip():
+            lines.extend([saved_summary.strip(), ""])
+        else:
+            result_artifact = next(
+                (item for item in artifacts if item["kind"] == "markdown"), None
+            )
+            if result_artifact is not None:
+                try:
+                    summary = viewer.read_artifact(
+                        run_id, result_artifact["artifact_id"]
+                    )[0].decode("utf-8")
+                except (KeyError, UnicodeDecodeError):
+                    summary = ""
+                if summary.strip():
+                    excerpt = summary.strip()[:2000]
+                    if len(summary.strip()) > 2000:
+                        excerpt += "\n\n（摘要已截取；完整内容见下方成果文件。）"
+                    lines.extend([excerpt, ""])
+                else:
+                    lines.extend(["暂无可读取的摘要内容。", ""])
+            else:
+                lines.extend(["暂无可读取的摘要内容。", ""])
+
+    existing_artifacts = []
+    for artifact in artifacts:
+        location = locations.get(artifact["artifact_id"])
+        if location is not None and location.is_file():
+            existing_artifacts.append((artifact, location.resolve()))
+    lines.extend(["## 实际存在的成果", ""])
+    if existing_artifacts:
+        lines.extend([
+            "| 成果 | 类型 | 大小 | 本地存储位置 |",
+            "| --- | --- | ---: | --- |",
+        ])
+        kind_labels = {
+            "markdown": "Markdown",
+            "csv": "CSV",
+            "text": "文本",
+            "image": "图片",
+            "other": "其他",
+        }
+        for artifact, location in existing_artifacts:
+            name = artifact["path"].replace("|", "\\|").replace("`", "\\`")
+            lines.append(
+                f"| `{name}` | {kind_labels.get(artifact['kind'], '其他')} "
+                f"| {artifact['size']} 字节 | `{location}` |"
+            )
+    else:
+        lines.extend([
+            "目前没有可读取的结果或产物。",
+            "",
+            "## 排查建议",
+            "",
+            "- 检查上方运行状态和文档失败原因；如任务仍在等待答复或审批，请先完成对应操作。",
+            "- 请确认使用正确的 `--data-dir`；若产物缺失，可重新运行任务。",
+        ])
+    lines.append("")
+    return "\n".join(lines), bool(existing_artifacts)
 
 
 def run_folder(input_dir: str, instruction_file: str, out_dir: str,
@@ -148,6 +290,30 @@ def main(argv: list[str] | None = None) -> int:
     answer.add_argument("question_id")
     answer.add_argument("answer")
     answer.add_argument("--data-dir", default=".folder_tasks", help="运行数据目录")
+    results = commands.add_parser("results", help="导出运行结果报告或 ZIP")
+    result_actions = results.add_subparsers(dest="results_command", required=True)
+    result_report = result_actions.add_parser(
+        "report",
+        help="导出可读的 Markdown 运行报告",
+        description="将运行状态、结果摘要和当前实际存在的成果位置导出为 Markdown 报告。",
+    )
+    result_report.add_argument("run_id", metavar="运行编号", help="要导出的运行编号")
+    result_report.add_argument(
+        "output", metavar="报告路径", type=Path, help="Markdown 报告保存路径"
+    )
+    result_report.add_argument(
+        "--data-dir", default=".folder_tasks", metavar="数据目录", help="运行数据目录"
+    )
+    result_export = result_actions.add_parser(
+        "export",
+        help="导出文档结果或成果文件为 ZIP",
+        description="将指定运行的已完成文档结果和运行清单导出为 ZIP 文件。",
+    )
+    result_export.add_argument("run_id", metavar="运行编号", help="要导出的运行编号")
+    result_export.add_argument("output", metavar="ZIP路径", type=Path, help="ZIP 保存路径")
+    result_export.add_argument(
+        "--data-dir", default=".folder_tasks", metavar="数据目录", help="运行数据目录"
+    )
     artifacts = commands.add_parser(
         "artifacts",
         help="查看或导出本次运行的成果",
@@ -221,6 +387,30 @@ def main(argv: list[str] | None = None) -> int:
         except (KeyError, ValueError) as error:
             raise SystemExit(str(error)) from error
         print(json.dumps(record, ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "results":
+        manager = FolderTaskManager(args.data_dir)
+        try:
+            if args.results_command == "report":
+                report, has_artifacts = _results_report(manager, args.run_id)
+                output = args.output.expanduser()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(report, encoding="utf-8")
+                print(f"任务结果报告已导出：{output}")
+                if not has_artifacts:
+                    print("提示：没有可读取的成果，请查看报告中的排查建议。")
+                return 0
+            content = manager.results_zip(args.run_id)
+            output = args.output.expanduser()
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_bytes(content)
+        except KeyError as error:
+            raise SystemExit(f"未找到运行记录：{args.run_id}") from error
+        except OSError as error:
+            raise SystemExit("无法读取运行结果或写入 ZIP，请检查数据目录和输出路径。") from error
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
+        print(f"运行结果已导出：{output}")
         return 0
     if args.command == "artifacts":
         try:
