@@ -163,6 +163,14 @@ omniagent run-replay compare "$SOURCE_RUN_ID" "$REPLAY_RUN_ID" \
 uv run python scripts/smoke_task_replay.py
 ```
 
+要验证当前提交上的真实任务执行主路径，可运行专用回归冒烟脚本。脚本通过实际 CLI 创建三步工作流，执行完整输入覆盖重放和从 `decorate` 步骤开始的边界重放，再读取运行记录与文件成果；临时数据会在 `$TMPDIR` 中创建并于退出时清理。输出会包含验证时的 `head_sha`：
+
+```sh
+uv run python scripts/smoke_current_head_ci_recovery.py
+```
+
+完整重放会重新执行全部三步；边界重放复用成功的上游 `source` 步骤，仅执行 `decorate` 和 `publish`。脚本同时确认重放结果与源运行记录、成果文件相互隔离。
+
 检查失败运行时，先从历史记录中找到运行编号，再用 `show` 查看详情。输出中的 `失败步骤` 列出失败或超时的步骤 ID、状态和错误，`错误摘要` 汇总这些错误，`已生成成果路径` 列出成功 `write_file` 步骤生成且可读取的文件路径：
 
 ```sh
@@ -374,6 +382,8 @@ python scripts/smoke_run_report_export.py
 
 - `omniagent: command not found`：确认已在当前 Python 环境执行 `python3 -m pip install -e .`；也可按上文使用 `PYTHONPATH=src python3 -m omniagent.cli ...` 从仓库根目录运行。
 - `ModuleNotFoundError: omniagent`：确认当前目录是仓库根目录，并使用 `PYTHONPATH=src` 源码运行方式，或在当前 Python 环境安装项目。
+- `ruff check .` 报错：保留仓库现有 Ruff 规则，根据输出中的文件、行号和规则修复代码或配置；不要通过忽略文件、禁用规则或跳过检查消除告警。修复后运行 `ruff check . && python -m pytest -q`，再运行 `python scripts/smoke_current_head_ci_recovery.py` 核对真实任务路径。
+- 任务回放冒烟失败：检查输出中的失败子命令和断言；脚本使用隔离临时数据，不依赖模型密钥或网络服务。确认 `TMPDIR` 可写后重试，并以输出中的 `head_sha` 对照需要验证的提交。
 - 浏览器无法连接或提示端口已占用：确认工作区进程仍在运行；启动时改用 `--port 8766`，并在浏览器访问 `http://127.0.0.1:8766/`。
 - 工作流失败：在运行详情查看失败步骤和错误信息。修复环境问题后可重试失败步骤；若需修改输入或工作流配置，使用“使用原参数重跑”创建新运行。模型服务相关任务还需配置对应服务商凭据；纯本地示例和 `--offline` 快速验证无需模型服务或密钥。
 

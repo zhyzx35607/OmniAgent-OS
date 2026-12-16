@@ -5,7 +5,9 @@ from pathlib import Path
 
 
 def test_ci_head_recovery_smoke_runs_real_cli_and_cleans_workspace(tmp_path: Path) -> None:
-    script = Path(__file__).resolve().parents[1] / "scripts" / "smoke_ci_head_recovery.py"
+    script = (
+        Path(__file__).resolve().parents[1] / "scripts" / "smoke_current_head_ci_recovery.py"
+    )
     environment = os.environ.copy()
     environment["TMPDIR"] = str(tmp_path)
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
@@ -21,8 +23,10 @@ def test_ci_head_recovery_smoke_runs_real_cli_and_cleans_workspace(tmp_path: Pat
     )
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert (
-        "真实 CLI 冒烟通过：源运行与输入覆盖回放均完成，3 个步骤及成果内容验证通过，"
-        "源文件未被覆盖。"
-    ) in completed.stdout.splitlines()
+    assert any(
+        line.startswith("真实任务回放通过：head_sha=")
+        and "完整重放 3 步、单步边界重放 2 步" in line
+        and "成果读取与源数据保护验证通过。" in line
+        for line in completed.stdout.splitlines()
+    )
     assert list(tmp_path.iterdir()) == []
