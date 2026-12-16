@@ -14,19 +14,18 @@ OmniAgent-OS 是一个轻量级 Python 智能体工作流框架。它提供可�
 
 ## 环境与安装
 
-需要 Python 3.12 或更高版本。在仓库根目录安装命令行工具：
+需要 Python 3.12 或更高版本，以及 `uv`。若尚未安装 `uv`，可运行 `python3 -m pip install uv`。在仓库根目录设置临时环境与缓存目录，并安装项目及开发依赖：
 
 ```sh
-python3 -m pip install -e .
+export TMPDIR="${TMPDIR:-/tmp}"
+mkdir -p "$TMPDIR"
+export UV_PROJECT_ENVIRONMENT="$TMPDIR/omniagent-venv"
+export UV_CACHE_DIR="$TMPDIR/omniagent-uv-cache"
+uv sync --extra dev
+uv run omniagent --help
 ```
 
-如需运行测试和代码检查，再安装开发依赖：
-
-```sh
-python3 -m pip install -e '.[dev]'
-```
-
-安装后可通过 `omniagent --help` 查看命令；不安装项目时，也可使用 `PYTHONPATH=src python3 -m omniagent.cli ...` 从源码运行。
+在同一终端中可直接使用 `uv run omniagent ...`；新终端请重新导出上述变量。也可使用 `PYTHONPATH=src python3 -m omniagent.cli ...` 从源码运行。
 
 ## 快速开始
 
@@ -93,6 +92,53 @@ http://127.0.0.1:8765/workflow-forms/file-summary?source_run_id=RUN_ID
 ## 重放已保存的任务运行
 
 CLI 可直接读取已保存运行中的工作流和输入，无需重新提供工作流文件。用 `history` 列出运行并取得编号，再用 `show` 查看记录；`replay` 可一条命令重新执行整个工作流。省略 `--input` 会沿用原输入，也可用 `TASK=JSON` 覆盖一个或多个步骤的输入。重放会创建独立的新运行，不会改写原记录。
+
+以下从头执行一个本地三步工作流：生成文本、加前缀并写入成果文件；随后查看运行历史、重放时覆盖输入，并核对两次运行各自的文件内容。所有工作流 fixture、运行记录、产物和成果文件均写在 `$TMPDIR` 下，无需模型密钥：
+
+```sh
+set -eu
+REPO_ROOT="$PWD"
+DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/omniagent-cli-replay.XXXXXX")
+mkdir -p "$DEMO_DIR/fixtures"
+WORKFLOW="$DEMO_DIR/fixtures/workflow.json"
+RUNS="$DEMO_DIR/runs"
+ARTIFACTS="$DEMO_DIR/artifacts"
+cat > "$WORKFLOW" <<'JSON'
+{
+  "schema_version": 1,
+  "id": "local-file-replay",
+  "tasks": [
+    {"id": "source", "payload": {"operation": "copy", "input": "原始内容"}},
+    {"id": "decorate", "depends_on": ["source"], "payload": {"operation": "prefix", "prefix": "处理结果："}},
+    {"id": "publish", "depends_on": ["decorate"], "payload": {"operation": "write_file", "filename": "result.txt"}}
+  ]
+}
+JSON
+
+cd "$DEMO_DIR"
+SOURCE_JSON=$(PYTHONPATH="$REPO_ROOT/src" python3 -m omniagent.cli run-replay create \
+  --workflow "$WORKFLOW" --runs "$RUNS" --artifacts "$ARTIFACTS")
+SOURCE_RUN_ID=$(printf '%s' "$SOURCE_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
+PYTHONPATH="$REPO_ROOT/src" python3 -m omniagent.cli run-replay history --runs "$RUNS"
+SOURCE_SHOW=$(PYTHONPATH="$REPO_ROOT/src" python3 -m omniagent.cli run-replay show "$SOURCE_RUN_ID" \
+  --runs "$RUNS" --artifacts "$ARTIFACTS")
+SOURCE_FILE=$(printf '%s' "$SOURCE_SHOW" | python3 -c 'import json, sys; print(json.load(sys.stdin)["steps"][-1]["output"]["path"])')
+printf '原始成果：%s\n' "$SOURCE_FILE"
+cat "$SOURCE_FILE"
+
+REPLAY_JSON=$(PYTHONPATH="$REPO_ROOT/src" python3 -m omniagent.cli run-replay replay "$SOURCE_RUN_ID" \
+  --input 'source="覆盖后的内容"' --runs "$RUNS" --artifacts "$ARTIFACTS")
+REPLAY_RUN_ID=$(printf '%s' "$REPLAY_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
+PYTHONPATH="$REPO_ROOT/src" python3 -m omniagent.cli run-replay history --runs "$RUNS"
+REPLAY_SHOW=$(PYTHONPATH="$REPO_ROOT/src" python3 -m omniagent.cli run-replay show "$REPLAY_RUN_ID" \
+  --runs "$RUNS" --artifacts "$ARTIFACTS")
+REPLAY_FILE=$(printf '%s' "$REPLAY_SHOW" | python3 -c 'import json, sys; print(json.load(sys.stdin)["steps"][-1]["output"]["path"])')
+printf '回放成果：%s\n' "$REPLAY_FILE"
+cat "$REPLAY_FILE"
+test "$SOURCE_FILE" != "$REPLAY_FILE"
+```
+
+`show` 的 `已生成成果路径` 和最后一步 `output.path` 可用于定位成果；这里用 `cat` 核对重放文件内容，并确认它与原运行文件路径不同。
 
 ```sh
 RUNS=omniagent-runs
@@ -331,11 +377,10 @@ python scripts/smoke_run_report_export.py
 - [报告导出指南](docs/run-report-export.md)：网页下载、CLI 导出和报告内容说明。
 - [架构边界与冷启动审计](docs/architecture-audit.md)：架构/API/CLI 边界、风险与验证。
 
-运行基础开发检查：
+在仓库根目录、并已按“环境与安装”设置临时 `uv` 环境的终端中运行基础开发检查：
 
 ```sh
-ruff check .
-pytest -q
+uv run ruff check . && uv run pytest -q
 ```
 
 完整 CI（包括 Rust 检查）见 [工作流定义](.github/workflows/ci.yml)。
