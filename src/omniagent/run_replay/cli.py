@@ -163,6 +163,23 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
     )
     _stores(replay)
 
+    rerun = commands.add_parser(
+        "rerun",
+        help="沿用历史运行的原始参数创建一次新运行",
+        description="从历史记录读取工作流和原始输入，完整重跑并创建关联的新运行；不修改来源记录。",
+        epilog=(
+            "示例（先从历史记录取得运行 ID）：\n"
+            "  omniagent run-replay history --status failed --format text\n"
+            "  omniagent run-replay history --status succeeded --format text\n"
+            "  omniagent run-replay rerun <运行ID> --runs omniagent-runs "
+            "--artifacts omniagent-artifacts"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    _localize_groups(rerun)
+    rerun.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
+    _stores(rerun)
+
     resume = commands.add_parser(
         "resume",
         help="从已保存的进度恢复工作流运行",
@@ -303,6 +320,18 @@ def run_command(args: argparse.Namespace) -> None:
             result = show_run(args.run_id, runs=args.runs, artifacts=args.artifacts)
             _print_run_summary(result, args.output)
             return
+        elif args.run_replay_command == "rerun":
+            source = show_run(args.run_id, runs=args.runs, artifacts=args.artifacts)
+            replay = replay_saved_run(
+                args.run_id,
+                runs=args.runs,
+                artifacts=args.artifacts,
+            )
+            rerun = show_run(
+                replay["replay_run_id"], runs=args.runs, artifacts=args.artifacts
+            )
+            print(_render_rerun_summary(source, rerun))
+            return
         elif args.run_replay_command == "resume":
             if args.preview:
                 result = preview_resume_run(
@@ -349,6 +378,43 @@ def _print_run_summary(run: dict[str, Any], output: Path | None = None) -> None:
         except (OSError, ValueError) as error:
             raise ValueError(f"无法保存运行摘要到 {output}：{error}") from error
     print(summary, end="")
+
+
+def _render_rerun_summary(source: dict[str, Any], rerun: dict[str, Any]) -> str:
+    lines = ["工作流重跑摘要"]
+    for label, run in (("来源", source), ("新运行", rerun)):
+        status = str(run.get("status", "unknown"))
+        status_label = _HISTORY_STATUS_LABELS.get(status, status)
+        lines.extend((
+            f"{label}运行 ID：{run.get('run_id', '未知')}",
+            f"{label}运行状态：{status_label}（{status}）",
+            f"{label}运行关键输出：",
+        ))
+        summary_lines = render_run_summary(run).splitlines()
+        output_start = summary_lines.index("关键输出：") + 1
+        output_end = next(
+            (index for index in range(output_start, len(summary_lines))
+             if summary_lines[index].startswith("失败步骤：")),
+            len(summary_lines),
+        )
+        lines.extend(summary_lines[output_start:output_end] or ["- 暂无已完成输出"])
+
+        artifact_paths = run.get("已生成成果路径", [])
+        if artifact_paths:
+            lines.append(f"{label}运行生成成果路径：")
+            lines.extend(f"- {path}" for path in artifact_paths)
+        else:
+            artifact_refs = [
+                step.get("output_artifact")
+                for step in run.get("steps", [])
+                if step.get("output_artifact")
+            ]
+            if artifact_refs:
+                lines.append(f"{label}运行产物引用位置：")
+                lines.extend(f"- {artifact_ref}" for artifact_ref in artifact_refs)
+            else:
+                lines.append(f"{label}运行产物目录：无可读取的文件产物")
+    return "\n".join(lines)
 
 
 def _render_resume_progress(step: dict[str, Any]) -> None:

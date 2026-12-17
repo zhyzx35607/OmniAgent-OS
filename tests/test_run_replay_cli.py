@@ -35,6 +35,101 @@ def test_cli_reviews_and_replays_saved_run_with_an_input_override(tmp_path, monk
     )
 
 
+def test_cli_rerun_reports_source_and_new_run_statuses_and_output_paths(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow = tmp_path / "workflow.json"
+    workflow.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "rerun-output-locations",
+                "tasks": [
+                    {
+                        "id": "publish",
+                        "payload": {
+                            "operation": "write_file",
+                            "filename": "result.txt",
+                            "input": "Generated content",
+                        },
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def invoke(*arguments):
+        monkeypatch.setattr(sys, "argv", ["omniagent", "run-replay", *arguments])
+        main()
+        return capsys.readouterr().out
+
+    source = json.loads(
+        invoke(
+            "create",
+            "--workflow",
+            str(workflow),
+            "--runs",
+            str(runs),
+            "--artifacts",
+            str(artifacts),
+        )
+    )
+    assert source["status"] == "succeeded"
+
+    rerun_output = invoke(
+        "rerun",
+        source["run_id"],
+        "--runs",
+        str(runs),
+        "--artifacts",
+        str(artifacts),
+    )
+    source_output_path = str(
+        tmp_path / "workflow-output" / source["run_id"] / "result.txt"
+    )
+    assert source_output_path in rerun_output
+    assert source["run_id"] in rerun_output
+    source_output_file = tmp_path / "workflow-output" / source["run_id"] / "result.txt"
+    assert source_output_file.is_file()
+
+    rerun_records = [
+        json.loads(path.read_text(encoding="utf-8"))
+        for path in runs.glob("*.json")
+    ]
+    rerun_details = next(
+        record
+        for record in rerun_records
+        if record.get("source_run_id") == source["run_id"]
+    )
+    new_output_path = str(
+        tmp_path / "workflow-output" / rerun_details["run_id"] / "result.txt"
+    )
+    assert rerun_details["run_id"] != source["run_id"]
+    assert rerun_details["status"] == "succeeded"
+    assert rerun_details["source_run_id"] == source["run_id"]
+    rerun_show = json.loads(
+        invoke(
+            "show",
+            rerun_details["run_id"],
+            "--runs",
+            str(runs),
+            "--artifacts",
+            str(artifacts),
+        )
+    )
+    assert rerun_show["已生成成果路径"] == [new_output_path]
+    assert new_output_path in rerun_output
+    new_output_file = (
+        tmp_path / "workflow-output" / rerun_details["run_id"] / "result.txt"
+    )
+    assert new_output_file.is_file()
+    assert rerun_output.count("succeeded") + rerun_output.count("成功") >= 2
+
+
 def test_cli_replays_historical_saved_workflow_and_compares_outputs(
     tmp_path, monkeypatch, capsys
 ):
