@@ -69,14 +69,19 @@ def add_recipe_parser(commands: argparse._SubParsersAction) -> None:
     rerun.add_argument("run_id", metavar="运行ID", help="要复用参数的历史运行 ID")
     _add_inputs(rerun)
     _add_run_options(rerun)
-    _add_store(run)
     _add_store(rerun)
 
 
 def _add_run_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--trace", default="omniagent.sqlite", metavar="文件", help="运行跟踪数据库")
-    parser.add_argument("--scheduler", default="scheduler.jsonl", metavar="文件", help="调度记录文件")
-    parser.add_argument("--artifacts", default="omniagent-artifacts", metavar="目录", help="产物目录")
+    parser.add_argument(
+        "--trace", default="omniagent.sqlite", metavar="文件", help="运行跟踪数据库"
+    )
+    parser.add_argument(
+        "--scheduler", default="scheduler.jsonl", metavar="文件", help="调度记录文件"
+    )
+    parser.add_argument(
+        "--artifacts", default="omniagent-artifacts", metavar="目录", help="产物目录"
+    )
     parser.add_argument("--policy", metavar="文件", help="能力策略文件")
     parser.add_argument("--approve", action="store_true", help="批准受策略控制的任务提交")
     parser.add_argument("--offline", action="store_true", help="使用确定性模拟提供方")

@@ -111,6 +111,28 @@ PYTHONPATH=src python3 -m omniagent.cli recipe run summarize-local-text \
 
 `show` 会同时列出配方定义和运行状态；`preview` 只渲染指令，不会提交任务。若要查看字段格式和更精简的运行示例，请参阅[本地文本配方示例](examples/task_recipes/README.md)。
 
+使用 `recipe rerun <配方ID> <运行ID>` 可从配方运行历史复用输入并创建一次全新的运行。复用后，`--input 名称=值` 会覆盖普通文本字段，`--file 名称=路径` 会读取 UTF-8 文件并覆盖附件字段；未覆盖字段沿用历史值。两个选项都可重复指定。新运行会保留 `source_run_id` 关联，原运行记录不会被改写；用 `recipe show` 查看新旧记录和已脱敏的输入：
+
+```sh
+STORE=.folder_tasks/task-recipes
+TRACE=.folder_tasks/task-recipe-traces.sqlite
+SCHEDULER=.folder_tasks/task-recipe-scheduler.jsonl
+ARTIFACTS=.folder_tasks/task-recipe-artifacts
+SOURCE_JSON=$(PYTHONPATH=src python3 -m omniagent.cli recipe run summarize-local-text \
+  --file document=examples/task_recipes/example-report.txt --store "$STORE" \
+  --trace "$TRACE" --scheduler "$SCHEDULER" --artifacts "$ARTIFACTS" --offline --approve)
+SOURCE_RUN_ID=$(printf '%s\n' "$SOURCE_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
+OVERRIDE_FILE=$(mktemp)
+printf '%s\n' '这是需要重新摘要的新版内容。' > "$OVERRIDE_FILE"
+PYTHONPATH=src python3 -m omniagent.cli recipe rerun summarize-local-text "$SOURCE_RUN_ID" \
+  --file document="$OVERRIDE_FILE" --store "$STORE" \
+  --trace "$TRACE" --scheduler "$SCHEDULER" --artifacts "$ARTIFACTS" --offline --approve
+PYTHONPATH=src python3 -m omniagent.cli recipe show summarize-local-text --store "$STORE"
+rm -f "$OVERRIDE_FILE"
+```
+
+若配方还有普通文本字段，可在 `rerun` 命令中增加 `--input 字段名=新值` 覆盖它，也可一次覆盖多个字段。请勿把密钥作为配方参数保存；历史输入会过滤或脱敏常见凭据，但不能替代密钥管理。
+
 运行以下端到端冒烟脚本，可验证真实 `recipe` CLI 将示例配方写入本地临时配方库后，能在后续 CLI 调用中读取、预览并复用；脚本还会检查审批门控、批准后的任务运行、产物内容和运行历史。整个流程使用 `local-text` 提供方，不需要模型凭据：
 
 ```sh
