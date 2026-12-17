@@ -363,3 +363,107 @@ def test_cli_exports_saved_run_as_markdown_and_html(tmp_path, monkeypatch, capsy
         assert "research" in report
         assert "The launch is scheduled for 18 June." in report
         assert "Launch update: The launch is scheduled for 18 June." in report
+
+
+def test_cli_history_summarizes_runs_links_to_show_and_handles_empty_results(
+    tmp_path, monkeypatch, capsys
+):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow = tmp_path / "workflow.json"
+    workflow.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "history-summary",
+                "name": "History Summary Workflow",
+                "tasks": [
+                    {
+                        "id": "summary",
+                        "name": "History Summary Task",
+                        "payload": {"operation": "copy", "input": "ready"},
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def invoke(*arguments):
+        monkeypatch.setattr(sys, "argv", ["omniagent", *arguments])
+        main()
+        return capsys.readouterr()
+
+    created = json.loads(
+        invoke(
+            "run-replay",
+            "create",
+            "--workflow",
+            str(workflow),
+            "--runs",
+            str(runs),
+            "--artifacts",
+            str(artifacts),
+        ).out
+    )
+    record = json.loads(
+        (runs / f"{created['run_id']}.json").read_text(encoding="utf-8")
+    )
+
+    history = invoke(
+        "run-replay",
+        "history",
+        "--runs",
+        str(runs),
+        "--name",
+        "summary workflow",
+        "--status",
+        "succeeded",
+        "--format",
+        "text",
+    )
+    assert "运行历史（共 1 条）" in history.out
+    assert "History Summary Workflow" in history.out
+    assert "成功" in history.out
+    assert record["created_at"] in history.out
+    assert "步骤数：1" in history.out
+    assert f"/run-replay/{created['run_id']}" in history.out
+    assert f"omniagent run-replay show {created['run_id']}" in history.out
+
+    shown = invoke(
+        "run-replay",
+        "show",
+        created["run_id"],
+        "--runs",
+        str(runs),
+        "--artifacts",
+        str(artifacts),
+    )
+    details = json.loads(shown.out)
+    assert details["run_id"] == created["run_id"]
+    assert details["status"] == "succeeded"
+
+    empty_text = invoke(
+        "run-replay",
+        "history",
+        "--runs",
+        str(runs),
+        "--name",
+        "no-such-workflow",
+        "--format",
+        "text",
+    )
+    assert "未找到符合条件的运行记录" in empty_text.out
+
+    empty_json = invoke(
+        "run-replay",
+        "history",
+        "--runs",
+        str(runs),
+        "--name",
+        "no-such-workflow",
+        "--format",
+        "json",
+    )
+    assert json.loads(empty_json.out) == []
+    assert "未找到符合条件的运行记录" in empty_json.err

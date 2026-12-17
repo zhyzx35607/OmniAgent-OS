@@ -804,6 +804,7 @@ def create_run(
 ) -> dict[str, Any]:
     workflow, graph, concurrency = _read_workflow(workflow_path)
     run_id = uuid.uuid4().hex
+    created_at = datetime.now(UTC).isoformat(timespec="seconds")
     outcomes, approval_step, executed_steps = _execute_workflow(
         graph, concurrency, run_id=run_id
     )
@@ -814,6 +815,7 @@ def create_run(
     record = {
         "schema_version": SCHEMA_VERSION,
         "run_id": run_id,
+        "created_at": created_at,
         "kind": "original",
         "source_run_id": None,
         "boundary_step": None,
@@ -905,6 +907,7 @@ def replay_saved_run(
     _, graph, concurrency = _read_workflow_document(source.get("workflow", {}))
     replay_graph, overrides = _with_input_overrides(graph, input_overrides)
     replay_id = uuid.uuid4().hex
+    created_at = datetime.now(UTC).isoformat(timespec="seconds")
     outcomes, approval_step, executed_steps = _execute_workflow(
         replay_graph, concurrency, run_id=replay_id
     )
@@ -919,6 +922,7 @@ def replay_saved_run(
     record = {
         "schema_version": SCHEMA_VERSION,
         "run_id": replay_id,
+        "created_at": created_at,
         "kind": "replay",
         "replay_mode": "full",
         "source_run_id": run_id,
@@ -1570,6 +1574,7 @@ def replay_run(
     )
     replay_graph = TaskGraph(graph.graph_id, replay_tasks, graph.schema_version, graph.max_tasks)
     replay_id = uuid.uuid4().hex
+    created_at = datetime.now(UTC).isoformat(timespec="seconds")
     outcomes, _, executed_steps = _execute_workflow(
         replay_graph,
         source["workflow"].get("max_concurrency", 1),
@@ -1590,6 +1595,7 @@ def replay_run(
     record = {
         "schema_version": SCHEMA_VERSION,
         "run_id": replay_id,
+        "created_at": created_at,
         "kind": "replay",
         "source_run_id": run_id,
         "boundary_step": step_id,

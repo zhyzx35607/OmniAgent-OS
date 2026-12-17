@@ -637,3 +637,129 @@ def test_duration_compatibility_falls_back_to_legacy_numeric_fields(tmp_path):
         right_path.write_text(json.dumps(right_record), encoding="utf-8")
         comparison = store.compare(left["run_id"], right["run_id"])
         assert comparison["steps"][0]["right"]["duration"] == expected
+
+
+def test_run_history_filters_metadata_dates_and_legacy_records(tmp_path):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+
+    def create_history_run(
+        workflow_id, workflow_name, task_name, created_at, *, failed=False, legacy=False
+    ):
+        workflow = tmp_path / f"{workflow_id}.json"
+        task = {
+            "id": "review",
+            "name": task_name,
+            "payload": {"operation": "copy", "input": "ready"},
+        }
+        if failed:
+            task["required_capabilities"] = ["unavailable-capability"]
+        workflow.write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "id": workflow_id,
+                    "name": workflow_name,
+                    "tasks": [task],
+                }
+            ),
+            encoding="utf-8",
+        )
+        run = create_run(workflow, runs=runs, artifacts=artifacts)
+        record_path = runs / f"{run['run_id']}.json"
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        if legacy:
+            record.pop("created_at")
+        else:
+            record["created_at"] = created_at
+        record_path.write_text(json.dumps(record), encoding="utf-8")
+        return run
+
+    quarterly = create_history_run(
+        "quarterly-planning",
+        "Quarterly Planning",
+        "Northstar Brief",
+        "2025-03-01T00:00:00+00:00",
+    )
+    support = create_history_run(
+        "customer-support",
+        "Customer Support",
+        "Northstar Escalation",
+        "2025-03-15T12:30:00+00:00",
+    )
+    failed = create_history_run(
+        "launch-readiness",
+        "Launch Readiness",
+        "Unavailable Review",
+        "2025-03-31T23:59:59+00:00",
+        failed=True,
+    )
+    legacy = create_history_run(
+        "legacy-workflow",
+        "Legacy Workflow",
+        "Northstar Archive",
+        None,
+        legacy=True,
+    )
+
+    store = RunComparisonStore(runs, artifacts)
+    all_runs = store.list_runs()
+    assert {run["run_id"] for run in all_runs} == {
+        quarterly["run_id"],
+        support["run_id"],
+        failed["run_id"],
+        legacy["run_id"],
+    }
+    quarterly_summary = next(
+        run for run in all_runs if run["run_id"] == quarterly["run_id"]
+    )
+    assert {
+        key: quarterly_summary[key]
+        for key in (
+            "run_id",
+            "workflow_id",
+            "workflow_name",
+            "status",
+            "kind",
+            "created_at",
+            "step_count",
+            "detail_url",
+        )
+    } == {
+        "run_id": quarterly["run_id"],
+        "workflow_id": "quarterly-planning",
+        "workflow_name": "Quarterly Planning",
+        "status": "succeeded",
+        "kind": "original",
+        "created_at": "2025-03-01T00:00:00+00:00",
+        "step_count": 1,
+        "detail_url": f"/run-replay/{quarterly['run_id']}",
+    }
+
+    assert {run["run_id"] for run in store.list_runs(name="quarterly")} == {
+        quarterly["run_id"]
+    }
+    assert {run["run_id"] for run in store.list_runs(name="NORTHSTAR")} == {
+        quarterly["run_id"],
+        support["run_id"],
+        legacy["run_id"],
+    }
+    assert {run["run_id"] for run in store.list_runs(status="failed")} == {
+        failed["run_id"]
+    }
+    assert {run["run_id"] for run in store.list_runs(status="succeeded")} == {
+        quarterly["run_id"],
+        support["run_id"],
+        legacy["run_id"],
+    }
+    assert {
+        run["run_id"]
+        for run in store.list_runs(start="2025-03-01", end="2025-03-31")
+    } == {quarterly["run_id"], support["run_id"], failed["run_id"]}
+    assert {
+        run["run_id"]
+        for run in store.list_runs(
+            start="2025-03-15T12:30:00+00:00",
+            end="2025-03-15T12:30:00+00:00",
+        )
+    } == {support["run_id"]}
