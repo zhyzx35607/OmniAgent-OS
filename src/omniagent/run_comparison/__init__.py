@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from datetime import UTC, date, datetime, time
 from numbers import Real
 from pathlib import Path
 from typing import Any
@@ -23,7 +24,24 @@ class RunComparisonStore:
         self.runs_dir = Path(runs_dir)
         self.artifacts_dir = Path(artifacts_dir)
 
-    def list_runs(self) -> list[dict[str, Any]]:
+    def list_runs(
+        self,
+        name: str | None = None,
+        status: str | None = None,
+        start: str | date | datetime | None = None,
+        end: str | date | datetime | None = None,
+    ) -> list[dict[str, Any]]:
+        start_at = self._parse_history_boundary(start, "start", end_of_day=False)
+        end_at = self._parse_history_boundary(end, "end", end_of_day=True)
+        if start_at is not None and end_at is not None and start_at > end_at:
+            raise ValueError("start must not be after end")
+        if name is not None and not isinstance(name, str):
+            raise ValueError("name must be a string")
+        if status is not None and not isinstance(status, str):
+            raise ValueError("status must be a string")
+
+        name_query = name.casefold() if name else None
+        status_query = status if status else None
         runs = []
         for path in sorted(self.runs_dir.glob("*.json")):
             try:
@@ -31,17 +49,193 @@ class RunComparisonStore:
                 graph = _graph_from_record(record)
             except (OSError, ValueError):
                 continue
+            workflow = record.get("workflow", {})
+            if not isinstance(workflow, dict):
+                workflow = {}
+            workflow_id = workflow.get("id")
+            objective = self._objective(record)
+            saved_task = record.get("task", {})
+            if not isinstance(saved_task, dict):
+                saved_task = {}
+            workflow_name = next(
+                (
+                    value
+                    for value in (
+                        workflow.get("title"),
+                        workflow.get("name"),
+                        workflow.get("display_name"),
+                        objective,
+                        workflow_id,
+                    )
+                    if isinstance(value, str) and value.strip()
+                ),
+                None,
+            )
+            tasks = workflow.get("tasks", [])
+            if not isinstance(tasks, list):
+                tasks = []
+            task_names = []
+            task_ids = []
+            search_values = [
+                workflow_id,
+                workflow.get("title"),
+                workflow.get("name"),
+                workflow.get("display_name"),
+                objective,
+                record.get("workflow_id"),
+                record.get("objective"),
+                record.get("task_goal"),
+                record.get("goal"),
+                record.get("description"),
+                saved_task.get("id"),
+                saved_task.get("name"),
+                saved_task.get("display_name"),
+                saved_task.get("objective"),
+                saved_task.get("goal"),
+                saved_task.get("description"),
+            ]
+            for task in tasks:
+                if not isinstance(task, dict):
+                    continue
+                task_id = task.get("id")
+                task_name = task.get("name")
+                if isinstance(task_id, str):
+                    task_ids.append(task_id)
+                if isinstance(task_name, str):
+                    task_names.append(task_name)
+                search_values.extend(
+                    (
+                        task_id,
+                        task_name,
+                        task.get("display_name"),
+                        task.get("objective"),
+                        task.get("goal"),
+                        task.get("description"),
+                    )
+                )
+
+            run_status = record.get("status", "unknown")
+            if status_query is not None and run_status != status_query:
+                continue
+            if name_query is not None and not any(
+                isinstance(value, str) and name_query in value.casefold()
+                for value in search_values
+            ):
+                continue
+
+            created_at, run_timestamp = self._history_timestamp(record)
+            if start_at is not None and (
+                run_timestamp is None or run_timestamp < start_at
+            ):
+                continue
+            if end_at is not None and (run_timestamp is None or run_timestamp > end_at):
+                continue
+
             runs.append(
                 {
                     "run_id": record["run_id"],
-                    "status": record.get("status", "unknown"),
+                    "status": run_status,
                     "kind": record.get("kind", "unknown"),
-                    "workflow_id": record["workflow"].get("id"),
+                    "workflow_id": workflow_id,
+                    "workflow_name": workflow_name,
+                    "task_names": task_names,
+                    "task_ids": task_ids,
+                    "created_at": created_at,
                     "step_count": len(graph.tasks),
+                    "result_summary": self._result_summary(record, run_status),
                     "detail_url": self._detail_url(record["run_id"]),
                 }
             )
         return runs
+
+    @staticmethod
+    def _parse_history_datetime(value: Any, *, end_of_day: bool = False) -> datetime:
+        if isinstance(value, datetime):
+            parsed = value
+        elif isinstance(value, date):
+            parsed = datetime.combine(
+                value,
+                time.max if end_of_day else time.min,
+                tzinfo=UTC,
+            )
+        elif isinstance(value, str):
+            text = value.strip()
+            if not text:
+                raise ValueError("timestamp must not be empty")
+            try:
+                parsed_date = date.fromisoformat(text)
+            except ValueError:
+                parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+            else:
+                parsed = datetime.combine(
+                    parsed_date,
+                    time.max if end_of_day else time.min,
+                    tzinfo=UTC,
+                )
+        elif isinstance(value, Real) and not isinstance(value, bool):
+            if not math.isfinite(value):
+                raise ValueError("timestamp must be finite")
+            parsed = datetime.fromtimestamp(value, tz=UTC)
+        else:
+            raise ValueError("timestamp must be an ISO date or datetime")
+
+        if parsed.tzinfo is None:
+            return parsed.replace(tzinfo=UTC)
+        return parsed.astimezone(UTC)
+
+    @classmethod
+    def _parse_history_boundary(
+        cls,
+        value: str | date | datetime | None,
+        label: str,
+        *,
+        end_of_day: bool,
+    ) -> datetime | None:
+        if value is None:
+            return None
+        try:
+            return cls._parse_history_datetime(value, end_of_day=end_of_day)
+        except (OverflowError, OSError, TypeError, ValueError) as error:
+            raise ValueError(f"{label} must be an ISO date or datetime") from error
+
+    @classmethod
+    def _history_timestamp(
+        cls, record: dict[str, Any]
+    ) -> tuple[str | None, datetime | None]:
+        for key in ("created_at", "started_at", "start_time", "start_timestamp", "start"):
+            value = record.get(key)
+            if value in (None, ""):
+                continue
+            try:
+                timestamp = cls._parse_history_datetime(value)
+            except (OverflowError, OSError, TypeError, ValueError):
+                continue
+            display_value = value.isoformat() if isinstance(value, (date, datetime)) else str(value)
+            return display_value, timestamp
+        return None, None
+
+    @staticmethod
+    def _result_summary(record: dict[str, Any], status: Any) -> str:
+        outcomes = record.get("outcomes", {})
+        counts = outcomes.get("summary", {}) if isinstance(outcomes, dict) else {}
+        if not isinstance(counts, dict) and isinstance(outcomes, dict):
+            counts = {}
+        if not counts and isinstance(outcomes, dict):
+            rows = outcomes.get("outcomes", [])
+            if isinstance(rows, list):
+                for row in rows:
+                    if isinstance(row, dict) and isinstance(row.get("state"), str):
+                        state = row["state"]
+                        counts[state] = counts.get(state, 0) + 1
+        parts = [
+            f"{count} {state}"
+            for state, count in counts.items()
+            if isinstance(state, str)
+            and isinstance(count, int)
+            and not isinstance(count, bool)
+            and count > 0
+        ]
+        return ", ".join(parts) if parts else str(status)
 
     def compare(self, left_run_id: str, right_run_id: str) -> dict[str, Any]:
         left = self._load_run(left_run_id)

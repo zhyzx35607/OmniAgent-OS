@@ -31,6 +31,18 @@ _RESUME_STATUS_LABELS = {
     "timed_out": "超时",
 }
 
+_HISTORY_STATUS_LABELS = {
+    "pending": "等待中",
+    "ready": "就绪",
+    "running": "运行中",
+    "succeeded": "成功",
+    "failed": "失败",
+    "cancelled": "已取消",
+    "skipped": "已跳过",
+    "timed_out": "超时",
+    "unknown": "未知",
+}
+
 
 def add_subcommands(commands: argparse._SubParsersAction) -> None:
     create = commands.add_parser("create", help="执行工作流并保存运行记录")
@@ -68,6 +80,19 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
     _localize_groups(history)
     history.add_argument(
         "--runs", type=Path, default=Path("omniagent-runs"), metavar="目录", help="运行记录目录"
+    )
+    history.add_argument(
+        "--name", metavar="关键词", help="按任务或工作流名称、ID 不区分大小写地筛选"
+    )
+    history.add_argument("--status", metavar="状态", help="按运行状态筛选")
+    history.add_argument(
+        "--from", dest="start", metavar="ISO时间", help="筛选此时间及之后的运行"
+    )
+    history.add_argument(
+        "--to", dest="end", metavar="ISO时间", help="筛选此时间及之前的运行"
+    )
+    history.add_argument(
+        "--format", choices=("text", "json"), default="json", help="选择易读文本或 JSON 输出"
     )
 
     compare = commands.add_parser("compare", help="按步骤比较两次已保存的工作流运行")
@@ -145,7 +170,17 @@ def run_command(args: argparse.Namespace) -> None:
         if args.run_replay_command == "create":
             result = create_run(args.workflow, runs=args.runs, artifacts=args.artifacts)
         elif args.run_replay_command == "history":
-            result = RunComparisonStore(args.runs, Path("omniagent-artifacts")).list_runs()
+            result = RunComparisonStore(args.runs, Path("omniagent-artifacts")).list_runs(
+                name=args.name,
+                status=args.status,
+                start=args.start,
+                end=args.end,
+            )
+            if args.format == "text":
+                print(_render_history(result))
+                return
+            if not result:
+                print("未找到符合条件的运行记录。", file=sys.stderr)
         elif args.run_replay_command == "compare":
             result = RunComparisonStore(args.runs, args.artifacts).compare(
                 args.left_run_id, args.right_run_id
@@ -257,6 +292,56 @@ def _render_comparison(comparison: dict[str, Any]) -> str:
                 lines.append(f"    {field}：{encoded}")
         lines.append("")
     return "\n".join(lines).rstrip()
+
+
+def _render_history(runs: list[dict[str, Any]]) -> str:
+    if not runs:
+        return "未找到符合条件的运行记录。"
+
+    lines = [f"运行历史（共 {len(runs)} 条）"]
+    for run in runs:
+        workflow_name = (
+            run.get("workflow_name")
+            or run.get("name")
+            or run.get("workflow_id")
+            or "未知工作流"
+        )
+        status = str(run.get("status", "unknown"))
+        status_label = _HISTORY_STATUS_LABELS.get(status, status)
+        created_at = (
+            run.get("created_at")
+            or run.get("started_at")
+            or run.get("start_time")
+            or "未知"
+        )
+        kind = {"original": "原始运行", "replay": "重放运行"}.get(
+            str(run.get("kind", "")), run.get("kind", "未知")
+        )
+        lines.append(
+            f"- 工作流：{workflow_name} | 状态：{status_label} | 创建时间：{created_at}"
+        )
+        lines.append(
+            f"  运行 ID：{run.get('run_id', '未知')} | 类型：{kind} | "
+            f"步骤数：{run.get('step_count', '未知')} | 详情：{run.get('detail_url', '未知')}"
+        )
+        lines.append(f"  结果摘要：{_render_history_result_summary(run, status_label)}")
+        lines.append(f"  查看详情：omniagent run-replay show {run.get('run_id', '运行ID')}")
+    return "\n".join(lines)
+
+
+def _render_history_result_summary(run: dict[str, Any], status_label: str) -> str:
+    summary = run.get("result_summary")
+    if not isinstance(summary, str) or not summary:
+        return status_label
+    rendered = []
+    for part in summary.split(", "):
+        count, separator, state = part.partition(" ")
+        label = _HISTORY_STATUS_LABELS.get(state)
+        if separator and count.isdigit() and label:
+            rendered.append(f"{count} 个{label}步骤")
+        else:
+            rendered.append(part)
+    return "、".join(rendered)
 
 
 def add_run_replay_parser(commands: argparse._SubParsersAction) -> None:

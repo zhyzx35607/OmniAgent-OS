@@ -176,6 +176,19 @@ PYTHONPATH=src python3 -m omniagent.cli task-app history "$APP_ID" --store "$STO
 
 CLI 可直接读取已保存运行中的工作流和输入，无需重新提供工作流文件。用 `history` 列出运行并取得编号，再用 `show` 查看记录；`replay` 可一条命令重新执行整个工作流。省略 `--input` 会沿用原输入，也可用 `TASK=JSON` 覆盖一个或多个步骤的输入。重放会创建独立的新运行，不会改写原记录。
 
+`history` 支持组合筛选：`--name` 按任务或工作流名称、ID 搜索，`--status` 按状态筛选，`--from` 和 `--to` 按运行创建时间限定范围（可使用 `YYYY-MM-DD` 日期或 ISO 时间）。日期边界包含当天；多个筛选条件同时使用时，结果须满足所有条件。默认输出 JSON 摘要；指定 `--format text` 可查看简洁易读的中文摘要和步骤结果统计。历史列表不包含步骤输入、输出等详情；取得 `run_id` 后继续用 `show` 查看完整记录。若没有匹配结果，请确认 `--runs` 指向正确的运行记录目录，并放宽筛选条件或调整日期范围。
+
+```sh
+RUNS=omniagent-runs
+ARTIFACTS=omniagent-artifacts
+RUN_ID=替换为实际运行ID
+omniagent run-replay history --runs "$RUNS" \
+  --name local-file-replay --status succeeded \
+  --from 2026-06-01 --to 2026-06-30 --format text
+omniagent run-replay history --runs "$RUNS" --status failed --format json
+omniagent run-replay show "$RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
+```
+
 以下从头执行一个本地三步工作流：生成文本、加前缀并写入成果文件；随后查看运行历史、重放时覆盖输入，并核对两次运行各自的文件内容。所有工作流 fixture、运行记录、产物和成果文件均写在 `$TMPDIR` 下，无需模型密钥：
 
 ```sh
