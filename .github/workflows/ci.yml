@@ -47,6 +47,8 @@ jobs:
         run: python scripts/smoke_task_resume.py
       - name: 验证失败步骤重试与运行记录关联
         run: python scripts/smoke_retry_failed_step.py
+      - name: 验证失败运行重试与结果查看
+        run: python scripts/smoke_failed_run_retry.py
       - name: 验证多次任务运行的并排比较
         run: python scripts/smoke_run_comparison.py
       - run: python scripts/smoke_run_timeline.py

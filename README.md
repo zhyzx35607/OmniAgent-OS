@@ -396,7 +396,7 @@ python scripts/smoke_task_resume.py
 
 ### 为失败运行创建关联重试
 
-从真实任务运行记录中，用 `history --status failed` 找到失败运行 ID，再用 `show` 检查失败步骤。执行 `retry-failed` 会创建关联的新运行，原失败记录保持不变；重试时会复用已成功步骤的结果。命令返回新运行 ID，可分别查看源运行和新运行的记录与结果。以下使用默认目录；若创建源运行时指定了其他目录，请替换为对应目录：
+从真实任务运行记录中，用 `history --status failed` 找到失败运行 ID，再用 `show` 检查失败步骤、任务和原始输入。执行 `retry-failed` 前，CLI 会显示源任务和原始输入并询问是否确认，默认选项为 `No`。确认后会创建关联的新运行，原运行记录保持不变，已成功步骤会复用。自动化场景可传入 `--yes` 跳过确认提示。命令返回的新运行 ID 可用于查看两次运行的记录与结果。以下使用默认目录；若创建源运行时指定了其他目录，请替换为对应目录：
 
 ```sh
 RUNS=omniagent-runs
@@ -405,17 +405,30 @@ FAILED_RUN_ID=替换为失败运行编号
 omniagent run-replay history --runs "$RUNS" --status failed
 omniagent run-replay show "$FAILED_RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
 RETRY_JSON=$(omniagent run-replay retry-failed "$FAILED_RUN_ID" \
-  --runs "$RUNS" --artifacts "$ARTIFACTS")
+  --runs "$RUNS" --artifacts "$ARTIFACTS" --yes --format json)
 printf '%s\n' "$RETRY_JSON"
-RETRY_RUN_ID=$(printf '%s\n' "$RETRY_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
+RETRY_RUN_ID=$(printf '%s\n' "$RETRY_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["retry_run_id"])')
 omniagent run-replay show "$FAILED_RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
 omniagent run-replay show "$RETRY_RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
+```
+
+用于自动化时，可在命令中加入 `--yes`：
+
+```sh
+omniagent run-replay retry-failed "$FAILED_RUN_ID" \
+  --runs "$RUNS" --artifacts "$ARTIFACTS" --yes
 ```
 
 在仓库根目录运行以下冒烟脚本验证失败步骤重试流程：
 
 ```sh
 python scripts/smoke_retry_failed_step.py
+```
+
+以下端到端冒烟脚本使用隔离的本地任务记录，通过真实 CLI 验证失败运行重试、查看新旧结果以及保留原失败记录：
+
+```sh
+python scripts/smoke_failed_run_retry.py
 ```
 
 ### 修正失败运行的输入
