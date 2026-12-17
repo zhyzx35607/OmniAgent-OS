@@ -16,6 +16,7 @@ from ..run_comparison import (
 )
 from .runner import (
     create_run,
+    export_run_artifacts,
     list_steps,
     plan_replay,
     plan_saved_replay,
@@ -139,6 +140,20 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
     )
     export.add_argument("--output", type=Path, metavar="文件", help="将导出内容保存到 UTF-8 文件")
     _stores(export)
+
+    export_artifacts = commands.add_parser(
+        "export-artifacts", help="导出已保存运行的产物文件"
+    )
+    _localize_groups(export_artifacts)
+    export_artifacts.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
+    export_artifacts.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        metavar="目录",
+        help="产物导出目录",
+    )
+    _stores(export_artifacts)
 
     history = commands.add_parser("history", help="列出可用于比较的已保存工作流运行")
     _localize_groups(history)
@@ -422,6 +437,28 @@ def run_command(args: argparse.Namespace) -> None:
             except (OSError, ValueError) as error:
                 raise ValueError(f"无法保存运行记录到 {output}：{error}") from error
             print(f"已导出运行记录：{output}")
+            return
+        elif args.run_replay_command == "export-artifacts":
+            try:
+                result = export_run_artifacts(
+                    args.run_id,
+                    runs=args.runs,
+                    artifacts=args.artifacts,
+                    output_directory=args.output,
+                )
+            except ValueError as error:
+                if str(error) != f"saved run {args.run_id} was not found":
+                    raise
+                raise ValueError(f"未找到运行记录：{args.run_id}。") from error
+
+            artifact_count = result["artifact_count"]
+            if artifact_count:
+                print(f"已导出运行 {args.run_id} 的 {artifact_count} 个产物。")
+            else:
+                print(f"运行 {args.run_id} 没有可导出的产物。")
+            print("文件清单：")
+            for path in result["files"]:
+                print(f"- {path}")
             return
         elif args.run_replay_command == "compare":
             if args.output is not None and args.format != "markdown":

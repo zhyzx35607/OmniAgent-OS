@@ -1307,6 +1307,93 @@ def show_run(
     }
 
 
+def export_run_artifacts(
+    run_id: str,
+    *,
+    runs: str | Path,
+    artifacts: str | Path,
+    output_directory: str | Path,
+) -> dict[str, Any]:
+    """Export successful file outputs and a Chinese inventory from a saved run."""
+    run = show_run(run_id, runs=runs, artifacts=artifacts)
+    tasks = {
+        task.get("id"): task
+        for task in run.get("workflow", {}).get("tasks", [])
+        if isinstance(task, dict) and isinstance(task.get("id"), str)
+    }
+    root = Path(output_directory).expanduser().resolve()
+    root.mkdir(parents=True, exist_ok=True)
+
+    exported: list[dict[str, str]] = []
+    written_files: list[str] = []
+    used_names = {"运行产物说明.md"}
+    for step in run.get("steps", []):
+        task = tasks.get(step.get("step_id"), {})
+        output = step.get("output")
+        payload = task.get("payload", {})
+        if (
+            step.get("status") != "succeeded"
+            or not isinstance(payload, dict)
+            or payload.get("operation") != "write_file"
+            or not isinstance(output, dict)
+            or not isinstance(output.get("content"), str)
+        ):
+            continue
+        task_id = step["step_id"]
+        filename = _validate_output_filename(task_id, output.get("filename"))
+        exported_name = filename
+        duplicate_index = 2
+        while exported_name in used_names:
+            name = Path(filename)
+            exported_name = f"{name.stem} ({duplicate_index}){name.suffix}"
+            duplicate_index += 1
+        used_names.add(exported_name)
+        (root / exported_name).write_text(output["content"], encoding="utf-8")
+        written_files.append(exported_name)
+        exported.append({
+            "task_id": task_id,
+            "filename": exported_name,
+            "path": str(root / exported_name),
+        })
+
+    workflow = run.get("workflow", {})
+    run_status = run.get("status", "unknown")
+    status_label = {
+        "succeeded": "成功",
+        "failed": "失败",
+        "timed_out": "超时",
+        "cancelled": "已取消",
+    }.get(run_status, run_status)
+    lines = [
+        "# 任务运行产物说明",
+        "",
+        f"- 运行 ID：{run_id}",
+        f"- 任务：{workflow.get('name') or workflow.get('id') or '未命名工作流'}",
+        f"- 运行状态：{status_label}",
+        f"- 可导出产物数量：{len(exported)}",
+        "",
+        "## 文件清单",
+    ]
+    if exported:
+        lines.extend(
+            f"- `{item['filename']}`（步骤 `{item['task_id']}`）" for item in exported
+        )
+    else:
+        lines.append("- 本次运行没有可导出的文件产物。")
+    lines.append("")
+    description_path = root / "运行产物说明.md"
+    description_path.write_text("\n".join(lines), encoding="utf-8")
+    written_files.append(description_path.name)
+
+    return {
+        "run_id": run_id,
+        "output_directory": str(root),
+        "artifact_count": len(exported),
+        "artifacts": exported,
+        "files": written_files,
+    }
+
+
 def render_run_summary(run: dict[str, Any]) -> str:
     """Render a compact, shareable summary from an artifact-resolved run."""
     status = run.get("status", "unknown")
