@@ -1185,6 +1185,138 @@ def _current_human_input(
     }
 
 
+def resume_run(
+    run_id: str,
+    *,
+    runs: str | Path,
+    artifacts: str | Path,
+    on_step: Callable[[dict[str, Any]], None] | None = None,
+    output_directory: str | Path | None = None,
+) -> dict[str, Any]:
+    """Retry unsuccessful workflow steps and their descendants in the existing run."""
+    with _RUN_LOCKS_GUARD:
+        lock = _RUN_LOCKS.setdefault(run_id, threading.RLock())
+    with lock:
+        record = _read_record(runs, run_id)
+        _, graph, concurrency = _read_workflow_document(record["workflow"])
+        step_records = record.get("steps", {})
+        retry_steps = {
+            task_id
+            for task_id in graph.topological_order()
+            if step_records.get(task_id, {}).get("status")
+            in {"failed", "timed_out", "cancelled"}
+        }
+        if not retry_steps:
+            raise ValueError("run has no failed, timed out, or cancelled steps to resume")
+
+        selected = set(retry_steps)
+        tasks = {task.task_id: task for task in graph.tasks}
+        for task_id in graph.topological_order():
+            if set(tasks[task_id].depends_on) & selected:
+                selected.add(task_id)
+
+        artifact_store = FileArtifactStore(artifacts)
+        allowed_scopes = record.get("artifact_scopes", [])
+        cached: dict[str, Any] = {}
+        cached_states: dict[str, str] = {}
+        reused_steps: dict[str, dict[str, Any]] = {}
+        for task in graph.tasks:
+            task_id = task.task_id
+            if task_id in selected:
+                continue
+            step = step_records.get(task_id, {})
+            reused_steps[task_id] = dict(step)
+            state = step.get("status")
+            if state is not None:
+                cached_states[task_id] = state
+            if state == "succeeded":
+                if not step.get("output_ref"):
+                    raise ValueError(f"completed step {task_id!r} has no saved output")
+                cached[task_id] = _read_json_artifact(
+                    artifact_store, step["output_ref"], allowed_scopes
+                )
+
+        outcomes, _, executed = _execute_workflow(
+            graph,
+            concurrency,
+            cached=cached,
+            cached_states=cached_states,
+            execute_steps=selected,
+            on_step=on_step,
+            run_id=run_id,
+            output_directory=output_directory,
+        )
+        previous_outcomes = record.get("outcomes", {})
+        previous_rows = {
+            row["task_id"]: row
+            for row in previous_outcomes.get("outcomes", [])
+            if isinstance(row, dict) and isinstance(row.get("task_id"), str)
+        }
+        for row in outcomes["outcomes"]:
+            task_id = row["task_id"]
+            previous = previous_rows.get(task_id)
+            if task_id not in selected and previous is not None:
+                result = row.get("result")
+                row.update(previous)
+                if result is not None:
+                    row["result"] = result
+            elif task_id in selected and previous is not None:
+                row["attempts"] = previous.get("attempts", 0) + row.get("attempts", 0)
+
+        outcomes["events"] = [
+            *previous_outcomes.get("events", []), *outcomes.get("events", [])
+        ]
+        new_condition_results = outcomes.get("condition_results", [])
+        condition_results_by_id = {
+            row["step_id"]: row
+            for row in previous_outcomes.get("condition_results", [])
+            if isinstance(row, dict) and isinstance(row.get("step_id"), str)
+        }
+        condition_results_by_id.update({
+            row["step_id"]: row
+            for row in new_condition_results
+            if isinstance(row, dict) and isinstance(row.get("step_id"), str)
+        })
+        outcomes["condition_results"] = [
+            condition_results_by_id[task_id]
+            for task_id in graph.topological_order()
+            if task_id in condition_results_by_id
+        ]
+        outcomes["selected_branch_task_ids"] = [
+            row["step_id"]
+            for row in outcomes["condition_results"]
+            if row.get("matched")
+        ]
+
+        record["steps"] = _save_step_artifacts(
+            artifact_store,
+            graph,
+            run_id,
+            outcomes,
+            source_run_id=record.get("source_run_id"),
+            boundary_step=record.get("boundary_step"),
+            reused_steps=reused_steps,
+        )
+        states = [row["state"] for row in outcomes["outcomes"]]
+        outcomes["summary"] = {state.value: states.count(state.value) for state in TaskState}
+        outcomes["summary"]["awaiting_approval"] = states.count("awaiting_approval")
+        outcomes["summary"]["awaiting_input"] = states.count("awaiting_input")
+        if outcomes["status"] not in {"awaiting_approval", "awaiting_input"}:
+            outcomes["status"] = (
+                "failed" if any(state in {"failed", "timed_out"} for state in states)
+                else "cancelled" if "cancelled" in states
+                else "succeeded"
+            )
+        record["status"] = outcomes["status"]
+        record["outcomes"] = _record_outcomes(outcomes)
+        completed = set(record.get("executed_steps", [])) | set(executed)
+        record["executed_steps"] = [
+            task_id for task_id in graph.topological_order() if task_id in completed
+        ]
+        _write_record(_runs_dir(runs) / f"{run_id}.json", record)
+        return show_run(run_id, runs=runs, artifacts=artifacts)
+
+
 def resume_human_input(
     run_id: str,
     text: str,

@@ -16,8 +16,20 @@ from .runner import (
     plan_saved_replay,
     replay_run,
     replay_saved_run,
+    resume_run,
     show_run,
 )
+
+_RESUME_STATUS_LABELS = {
+    "pending": "等待中",
+    "ready": "就绪",
+    "running": "运行中",
+    "succeeded": "成功",
+    "failed": "失败",
+    "cancelled": "已取消",
+    "skipped": "已跳过",
+    "timed_out": "超时",
+}
 
 
 def add_subcommands(commands: argparse._SubParsersAction) -> None:
@@ -78,6 +90,11 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
         help="JSON 输入值；完整运行重放使用 TASK=JSON，指定 --step 时仅传入一个 JSON 值",
     )
     _stores(replay)
+
+    resume = commands.add_parser("resume", help="从已保存的进度恢复工作流运行")
+    _localize_groups(resume)
+    resume.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
+    _stores(resume)
 
 
 def _localize_groups(parser: argparse.ArgumentParser) -> None:
@@ -155,6 +172,13 @@ def run_command(args: argparse.Namespace) -> None:
                 )
         elif args.run_replay_command == "show":
             result = show_run(args.run_id, runs=args.runs, artifacts=args.artifacts)
+        elif args.run_replay_command == "resume":
+            result = resume_run(
+                args.run_id,
+                runs=args.runs,
+                artifacts=args.artifacts,
+                on_step=_render_resume_progress,
+            )
         else:
             if args.step:
                 result = replay_run(
@@ -178,6 +202,13 @@ def run_command(args: argparse.Namespace) -> None:
             file=sys.stderr,
         )
         raise SystemExit(2) from error
+
+
+def _render_resume_progress(step: dict[str, Any]) -> None:
+    step_id = step.get("task_id", step.get("step_id", "未知"))
+    state = step.get("state", step.get("status", "未知"))
+    label = _RESUME_STATUS_LABELS.get(str(state), str(state))
+    print(f"恢复进度：步骤 {step_id}，状态：{label}", file=sys.stderr, flush=True)
 
 
 def _render_comparison(comparison: dict[str, Any]) -> str:
