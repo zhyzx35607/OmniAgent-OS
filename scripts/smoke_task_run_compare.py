@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -85,9 +86,16 @@ def successful_output(result: subprocess.CompletedProcess[str]) -> dict:
 def main() -> int:
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(ROOT / "src"))
-    from omniagent.folder_tasks.manager import FolderTaskManager
+    with (
+        tempfile.TemporaryDirectory(prefix="task-run-compare-") as temporary,
+        patch.dict(os.environ, {
+            "TMPDIR": temporary,
+            "XDG_CACHE_HOME": str(Path(temporary) / "cache"),
+        }),
+        patch.object(tempfile, "tempdir", temporary),
+    ):
+        from omniagent.folder_tasks.manager import FolderTaskManager
 
-    with tempfile.TemporaryDirectory(prefix="task-run-compare-") as temporary:
         temporary_dir = Path(temporary)
         data_dir = temporary_dir / "data"
         environment = os.environ.copy()
@@ -96,8 +104,6 @@ def main() -> int:
                 part for part in (str(ROOT / "src"), environment.get("PYTHONPATH", "")) if part
             ),
             "PYTHONDONTWRITEBYTECODE": "1",
-            "TMPDIR": str(temporary_dir),
-            "XDG_CACHE_HOME": str(temporary_dir / "cache"),
         })
         manager = FolderTaskManager(data_dir)
         left, left_artifacts = local_run(manager, temporary_dir / "left-csv", 20)
@@ -112,6 +118,18 @@ def main() -> int:
             state = output["运行状态"][side]
             if state["运行 ID"] != run_id or state["状态"] != "已完成":
                 raise RuntimeError(f"CLI did not identify the completed {side} run: {state}")
+        inputs = {item["path"]: item for item in output["input_diffs"]}
+        for name, status in (("part-a.csv", "changed"), ("part-b.csv", "unchanged")):
+            item = inputs[name]
+            if item["status"] != status or item["kind"] != "text":
+                raise RuntimeError(f"CLI did not compare the real text input {name}")
+            for side, source_dir in (("left", "left-csv"), ("right", "right-csv")):
+                expected = (temporary_dir / source_dir / name).read_text(encoding="utf-8")
+                if item[side]["text"] != expected:
+                    raise RuntimeError(f"CLI input differs from the original {side} {name}")
+        input_diff = inputs["part-a.csv"]["diff"]
+        if "-Beta,20\n" not in input_diff or "+Beta,40\n" not in input_diff:
+            raise RuntimeError("CLI input diff does not contain the actual changed CSV row")
         summary = output["摘要对比"]
         if summary["状态"] != "内容已变化":
             raise RuntimeError("CLI did not report the genuine summary change")
@@ -127,6 +145,55 @@ def main() -> int:
         csv_diff = artifacts["combined.csv"]["文本差异"]
         if "-Beta,20," not in csv_diff or "+Beta,40," not in csv_diff:
             raise RuntimeError("CLI text diff does not contain the actual changed CSV row")
+
+        readable = compare_cli(data_dir, environment, left_id, right_id, "--format", "text")
+        if readable.returncode:
+            raise RuntimeError(f"Text comparison failed: {readable.stderr}")
+        input_text = readable.stdout.partition("输入对比（按路径匹配，以左侧为基准）：")[2]
+        input_text = input_text.partition("产物对比（按路径匹配，以左侧为基准）：")[0]
+        for item in inputs.values():
+            for side in ("left", "right"):
+                if item[side]["text"].rstrip("\n") not in input_text:
+                    raise RuntimeError("Readable CLI did not show the actual input text")
+        if input_diff.rstrip("\n") not in input_text:
+            raise RuntimeError("Readable CLI did not show the actual input diff")
+
+        empty_ids = []
+        for _ in range(2):
+            started = manager.start_run(
+                "Combine the attached CSV files.",
+                attachments=[{
+                    "path": "single.csv",
+                    "content_base64": base64.b64encode(b"item,amount\nAlpha,10\n").decode("ascii"),
+                }],
+                execution="local",
+            )
+            manager.wait(started["run_id"], timeout=30)
+            empty_run = manager.get_run(started["run_id"])
+            if empty_run["status"] != "failed" or empty_run["artifacts"]:
+                raise RuntimeError(
+                    "A single CSV did not create a real failed run without artifacts"
+                )
+            empty_ids.append(empty_run["run_id"])
+        empty = successful_output(compare_cli(data_dir, environment, *empty_ids))
+        if (
+            empty["left_status"] != "failed"
+            or empty["right_status"] != "failed"
+            or empty["left_summary"] != ""
+            or empty["right_summary"] != ""
+            or empty["summary_status"] != "unchanged"
+            or empty["summary_diff"]
+            or empty["artifacts"]
+        ):
+            raise RuntimeError("CLI did not preserve the real empty results of failed runs")
+        empty_text = compare_cli(data_dir, environment, *empty_ids, "--format", "text")
+        if (
+            empty_text.returncode
+            or "左侧状态：失败 | 右侧状态：失败" not in empty_text.stdout
+            or empty_text.stdout.count("（无摘要）") != 2
+            or "左右运行都没有记录产物。" not in empty_text.stdout
+        ):
+            raise RuntimeError("CLI did not explain empty results in Chinese")
 
         missing_id = "missing-smoke-run"
         missing_run = compare_cli(data_dir, environment, left_id, missing_id)
@@ -153,7 +220,10 @@ def main() -> int:
             raise RuntimeError(f"Missing artifact has no Chinese diagnostic: {missing}")
 
         print(f"左侧运行：{left_id}\n右侧运行：{right_id}")
-    print("真实本地运行对比、摘要与文本差异、历史只读及中文缺失提示验证通过（临时数据已清理）。")
+        print(f"空结果运行：{'、'.join(empty_ids)}")
+    if temporary_dir.exists():
+        raise RuntimeError(f"Smoke data was not cleaned up: {temporary_dir}")
+    print("真实输入、状态、摘要与文本产物、空结果、历史只读及中文缺失提示验证通过（临时数据已清理）。")
     return 0
 
 

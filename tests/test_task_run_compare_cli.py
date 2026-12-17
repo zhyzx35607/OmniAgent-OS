@@ -97,6 +97,7 @@ def test_compare_saved_local_runs_shows_chinese_differences_without_rewriting_hi
     output = json.loads(result.stdout)
     assert output["left_run_id"] == left_id
     assert output["right_run_id"] == right_id
+    assert output["left_instruction"] == output["right_instruction"] == INSTRUCTION
     assert output["运行状态"] == {
         "左侧": {"运行 ID": left_id, "状态": "已完成"},
         "右侧": {"运行 ID": right_id, "状态": "已完成"},
@@ -107,6 +108,19 @@ def test_compare_saved_local_runs_shows_chinese_differences_without_rewriting_hi
     assert "合并总行数：3" in summary["右侧摘要"]
     assert "-合并总行数：2" in summary["差异"]
     assert "+合并总行数：3" in summary["差异"]
+    inputs = {item["path"]: item for item in output["input_diffs"]}
+    first_input = inputs["报表一.csv"]
+    assert first_input["status"] == "changed"
+    assert first_input["状态说明"] == "内容已变化"
+    assert first_input["输入类型"] == "文本"
+    assert first_input["left"]["text"] == "名称,说明\n甲,旧内容\n"
+    assert first_input["right"]["text"] == "名称,说明\n甲,新内容\n丙,新增内容\n"
+    assert first_input["左侧"] == first_input["右侧"] == "输入存在"
+    assert "-甲,旧内容\n" in first_input["diff"]
+    assert "+甲,新内容\n" in first_input["diff"]
+    assert "+丙,新增内容\n" in first_input["diff"]
+    assert inputs["报表二.csv"]["status"] == "unchanged"
+    assert inputs["报表二.csv"]["diff"] is None
     artifacts = {artifact["path"]: artifact for artifact in output["artifacts"]}
     combined = artifacts["combined.csv"]
     assert combined["状态说明"] == "内容已变化"
@@ -115,6 +129,21 @@ def test_compare_saved_local_runs_shows_chinese_differences_without_rewriting_hi
     assert "-甲,旧内容,报表一.csv" in combined["文本差异"]
     assert "+甲,新内容,报表一.csv" in combined["文本差异"]
     assert artifacts["summary.md"]["状态说明"] == "内容已变化"
+
+    readable = _invoke(left_id, right_id, "--data-dir", str(data_dir), "--format", "text")
+
+    assert readable.returncode == 0, readable.stderr
+    assert readable.stderr == ""
+    input_section = readable.stdout.split("输入对比（按路径匹配，以左侧为基准）：", 1)[1]
+    input_section = input_section.split("产物对比（按路径匹配，以左侧为基准）：", 1)[0]
+    assert "左侧任务说明" in input_section
+    assert "右侧任务说明" in input_section
+    assert input_section.count(INSTRUCTION) == 2
+    assert "[内容已变化] 报表一.csv（文本）" in input_section
+    assert "[内容未变化] 报表二.csv（文本）" in input_section
+    assert "-甲,旧内容\n" in input_section
+    assert "+甲,新内容\n" in input_section
+    assert "+丙,新增内容\n" in input_section
 
     report_file = tmp_path / "导出" / "运行比较.html"
     notes = "新版增加一条记录，保留旧版供复核。"
@@ -140,6 +169,52 @@ def test_compare_saved_local_runs_shows_chinese_differences_without_rewriting_hi
     assert report_file.is_file()
     assert "旧内容" in report_file.read_text(encoding="utf-8")
     assert "新内容" in report_file.read_text(encoding="utf-8")
+    assert _snapshot_runs(data_dir) == saved_runs
+
+
+def test_compare_empty_saved_results_reports_empty_json_and_readable_text(tmp_path: Path) -> None:
+    data_dir = tmp_path / "运行数据"
+    run_ids = ("1" * 16, "2" * 16)
+    for run_id in run_ids:
+        run_dir = data_dir / "runs" / run_id
+        run_dir.mkdir(parents=True)
+        (run_dir / "state.json").write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "run_id": run_id,
+                    "status": "completed",
+                    "favorite": False,
+                    "file_task": True,
+                    "execution": "agent",
+                    "inputs": [],
+                    "documents": [],
+                    "artifacts": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+    saved_runs = _snapshot_runs(data_dir)
+
+    structured = _invoke(*run_ids, "--data-dir", str(data_dir))
+
+    assert structured.returncode == 0, structured.stderr
+    assert structured.stderr == ""
+    output = json.loads(structured.stdout)
+    assert output["left_summary"] == output["right_summary"] == ""
+    assert output["summary_status"] == "unchanged"
+    assert output["summary_diff"] is None
+    assert output["input_diffs"] == []
+    assert output["artifacts"] == []
+
+    readable = _invoke(*run_ids, "--data-dir", str(data_dir), "--format", "text")
+
+    assert readable.returncode == 0, readable.stderr
+    assert readable.stderr == ""
+    assert "摘要对比：内容未变化" in readable.stdout
+    assert readable.stdout.count("（无摘要）") == 2
+    assert "左右运行都没有记录输入。" in readable.stdout
+    assert "左右运行都没有记录产物。" in readable.stdout
     assert _snapshot_runs(data_dir) == saved_runs
 
 
