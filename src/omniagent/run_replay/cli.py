@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shlex
 import sys
 from pathlib import Path
 from typing import Any
@@ -126,6 +127,18 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
         "--output", type=Path, metavar="文件", help="将摘要保存到 UTF-8 文件"
     )
     _stores(summary)
+
+    export = commands.add_parser("export", help="导出已保存运行的 JSON 或 Markdown")
+    _localize_groups(export)
+    export.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
+    export.add_argument(
+        "--format",
+        choices=("json", "markdown"),
+        default="json",
+        help="选择 JSON 或 Markdown 输出，默认为 JSON",
+    )
+    export.add_argument("--output", type=Path, metavar="文件", help="将导出内容保存到 UTF-8 文件")
+    _stores(export)
 
     history = commands.add_parser("history", help="列出可用于比较的已保存工作流运行")
     _localize_groups(history)
@@ -353,6 +366,52 @@ def run_command(args: argparse.Namespace) -> None:
                 return
             if not result:
                 print("未找到符合条件的运行记录。", file=sys.stderr)
+        elif args.run_replay_command == "export":
+            from ..run_reports import render_run_report
+
+            try:
+                result = show_run(args.run_id, runs=args.runs, artifacts=args.artifacts)
+            except ValueError as error:
+                if str(error) != f"saved run {args.run_id} was not found":
+                    raise
+                history_command = shlex.join(
+                    ["omniagent", "run-replay", "history", "--runs", str(args.runs)]
+                )
+                export_command = shlex.join(
+                    [
+                        "omniagent",
+                        "run-replay",
+                        "export",
+                        args.run_id,
+                        "--runs",
+                        str(args.runs),
+                        "--format",
+                        args.format,
+                        "--output",
+                        f"{args.run_id}.{'json' if args.format == 'json' else 'md'}",
+                    ]
+                )
+                raise ValueError(
+                    f"未找到运行记录：{args.run_id}。先运行 `{history_command}` "
+                    f"查看可用运行 ID，再执行 `{export_command}`。"
+                ) from error
+            rendered = render_run_report(result, args.format)
+            if args.output is None:
+                print(rendered)
+                return
+            output = args.output.expanduser()
+            source = args.runs / f"{args.run_id}.json"
+            if output.resolve() == source.resolve() or (
+                output.exists() and source.exists() and output.samefile(source)
+            ):
+                raise ValueError("导出目标不能覆盖原运行记录。")
+            try:
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(rendered.rstrip() + "\n", encoding="utf-8")
+            except (OSError, ValueError) as error:
+                raise ValueError(f"无法保存运行记录到 {output}：{error}") from error
+            print(f"已导出运行记录：{output}")
+            return
         elif args.run_replay_command == "compare":
             if args.output is not None and args.format != "markdown":
                 raise ValueError("--output 仅支持 --format markdown。")

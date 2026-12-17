@@ -912,6 +912,96 @@ def test_cli_report_export_omits_environment_mapping(
         assert "token_count" in report
         assert "17" in report
 
+    output = tmp_path / "environment-run.json"
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "omniagent",
+            "run-replay",
+            "export",
+            run["run_id"],
+            "--format",
+            "json",
+            "--output",
+            str(output),
+            "--runs",
+            str(runs),
+            "--artifacts",
+            str(artifacts),
+        ],
+    )
+    main()
+    exported = json.loads(output.read_text(encoding="utf-8"))
+    exported_text = output.read_text(encoding="utf-8")
+
+    assert exported["run_id"] == run["run_id"]
+    assert "environment-api-secret" not in exported_text
+    assert "environment-password-secret" not in exported_text
+    assert "OPENAI_API_KEY" not in exported_text
+    assert "APP_PASSWORD" not in exported_text
+    assert "PUBLIC_MODE" not in exported_text
+    assert "preview" not in exported_text
+    assert "token_count" in exported_text
+    assert "17" in exported_text
+
+
+def test_cli_exports_saved_run_as_json_and_markdown(tmp_path, monkeypatch, capsys):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "omniagent",
+            "run-replay",
+            "create",
+            "--workflow",
+            "examples/run-replay/workflow.json",
+            "--runs",
+            str(runs),
+            "--artifacts",
+            str(artifacts),
+        ],
+    )
+    main()
+    run_id = json.loads(capsys.readouterr().out)["run_id"]
+
+    for format_name, suffix in (("json", ".json"), ("markdown", ".md")):
+        output = tmp_path / f"run-export{suffix}"
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "omniagent",
+                "run-replay",
+                "export",
+                run_id,
+                "--format",
+                format_name,
+                "--output",
+                str(output),
+                "--runs",
+                str(runs),
+                "--artifacts",
+                str(artifacts),
+            ],
+        )
+        main()
+        assert capsys.readouterr().out == f"已导出运行记录：{output}\n"
+        exported = output.read_text(encoding="utf-8")
+
+        if format_name == "json":
+            detail = json.loads(exported)
+            assert detail["run_id"] == run_id
+            assert detail["steps"][-1]["output"] == (
+                "Launch update: The launch is scheduled for 18 June. [ready]"
+            )
+        else:
+            assert "# 工作流运行报告：" in exported
+            assert "The launch is scheduled for 18 June." in exported
+
 
 def test_cli_history_summarizes_runs_links_to_show_and_handles_empty_results(
     tmp_path, monkeypatch, capsys

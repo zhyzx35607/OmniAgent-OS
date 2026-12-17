@@ -28,15 +28,30 @@ _ATTEMPT_KIND_LABELS = {
 
 
 def render_run_report(run: Mapping[str, Any], format: str = "markdown") -> str:
-    """Render a run detail or progress snapshot as Markdown or standalone HTML."""
+    """Render run details as JSON, Markdown, or standalone HTML."""
     if not isinstance(run, Mapping):
         raise ValueError("运行详情必须是对象。")
     run = _sanitize(run)
+    if format == "json":
+        return _render_json(run)
     if format == "markdown":
         return _render_markdown(run)
     if format == "html":
         return _render_html(run)
-    raise ValueError("报告格式必须是 markdown 或 html。")
+    raise ValueError("报告格式必须是 json、markdown 或 html。")
+
+
+def _render_json(run: Mapping[str, Any]) -> str:
+    try:
+        return json.dumps(
+            run,
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
+            allow_nan=False,
+        )
+    except (TypeError, ValueError) as error:
+        raise ValueError("运行详情必须只包含 JSON 兼容数据。") from error
 
 
 def _render_markdown(run: Mapping[str, Any]) -> str:
