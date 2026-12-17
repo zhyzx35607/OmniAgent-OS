@@ -215,7 +215,7 @@ def main() -> int:
     args = parser.parse_args()
     context = (
         nullcontext(args.output_dir.resolve()) if args.output_dir
-        else tempfile.TemporaryDirectory(prefix=".artifact-packet-smoke-", dir=ROOT)
+        else tempfile.TemporaryDirectory(prefix="artifact-packet-smoke-")
     )
     with context as directory:
         _run(Path(directory))
