@@ -159,6 +159,29 @@ def _results_report(manager: FolderTaskManager, run_id: str) -> tuple[str, bool]
     return "\n".join(lines), bool(existing_artifacts)
 
 
+def _results_bundle(manager: FolderTaskManager, run_id: str, output_path: Path) -> int:
+    from ..delivery_bundles import create_task_artifact_bundle
+
+    try:
+        content = create_task_artifact_bundle(manager, run_id)
+        output = output_path.expanduser()
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(content)
+    except KeyError as error:
+        message = (
+            f"未找到运行记录：{run_id}"
+            if error.args == (run_id,)
+            else "无法读取本次运行的成果文件，请检查产物记录和数据目录。"
+        )
+        raise SystemExit(message) from error
+    except OSError as error:
+        raise SystemExit("无法读写任务成果归档，请检查数据目录和输出路径。") from error
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    print(f"任务成果归档已导出：{output}")
+    return 0
+
+
 def run_folder(input_dir: str, instruction_file: str, out_dir: str,
                policy_file: str | None = None) -> int:
     instruction_path = Path(instruction_file)
@@ -314,6 +337,19 @@ def main(argv: list[str] | None = None) -> int:
     result_export.add_argument(
         "--data-dir", default=".folder_tasks", metavar="数据目录", help="运行数据目录"
     )
+    result_bundle = result_actions.add_parser(
+        "bundle",
+        help="归档任务说明、运行结果和实际成果文件",
+        description=(
+            "将任务说明、运行摘要、文档处理结果、实际存在的成果和文件清单保存为 ZIP 归档。"
+            "没有可读取成果时仍保存任务记录，并明确说明成果缺失。"
+        ),
+    )
+    result_bundle.add_argument("run_id", metavar="运行编号", help="要归档的运行编号")
+    result_bundle.add_argument("output", metavar="ZIP路径", type=Path, help="任务成果归档保存路径")
+    result_bundle.add_argument(
+        "--data-dir", default=".folder_tasks", metavar="数据目录", help="运行数据目录"
+    )
     artifacts = commands.add_parser(
         "artifacts",
         help="查看或导出本次运行的成果",
@@ -390,6 +426,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "results":
         manager = FolderTaskManager(args.data_dir)
+        if args.results_command == "bundle":
+            return _results_bundle(manager, args.run_id, args.output)
         try:
             if args.results_command == "report":
                 report, has_artifacts = _results_report(manager, args.run_id)

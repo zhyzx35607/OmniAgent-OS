@@ -400,6 +400,30 @@ python scripts/smoke_run_bookmarks.py
 python3 -m pytest tests/test_table_runs_acceptance.py -q
 ```
 
+## 创建本地任务产物归档
+
+`folder-tasks results bundle` 可将本地文件任务的一次已有运行保存为 ZIP 归档，不会重新执行任务。归档自动收集本次运行中已登记且当前可读取的成果，保留其相对路径，无需逐个指定成果编号；同时包含 `任务结果.md`（任务指令、状态、结果摘要和文档执行结果）、`文件清单.md`（成果路径、类型和大小）以及可供脚本读取的 `manifest.json`。`RUN_ID` 应替换为该次运行编号，`--data-dir` 必须指向创建该运行时使用的数据目录，而不是 `run-replay` 的 `--runs` 目录。
+
+先查看可用成果，再创建归档并检查包内文件与中文清单：
+
+```sh
+RUN_ID=替换为运行编号
+DATA_DIR=.folder_tasks
+ARCHIVE="任务成果归档.zip"
+omniagent folder-tasks artifacts list "$RUN_ID" --data-dir "$DATA_DIR"
+omniagent folder-tasks results bundle "$RUN_ID" "$ARCHIVE" --data-dir "$DATA_DIR"
+python3 -m zipfile -l "$ARCHIVE"
+python3 - "$ARCHIVE" <<'PY'
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    print(archive.read("文件清单.md").decode("utf-8"))
+PY
+```
+
+文件清单用于核对实际归档的成果；未登记、已丢失或不可读取的文件不会作为成果打包。即使运行失败，也可归档其中仍可读取的成果。若本次运行没有可读取成果，命令仍以退出码 `0` 保存仅含上述三个说明和清单文件的归档；`任务结果.md` 和 `文件清单.md` 会明确说明无产物。这表示任务记录已保存，不表示已生成成果。若只需交付部分文件并填写交付说明，请使用下方的成果交付包命令。
+
 ## 导出成果交付包
 
 CLI 可将一次运行中已登记且当前可读取的成果打包为 ZIP。即使运行最终失败，只要其中已有成果仍已登记且可读取，也可导出；此操作不会重新运行工作流。先列出成果，再将目标成果的 `artifact_id` 传给导出命令：
