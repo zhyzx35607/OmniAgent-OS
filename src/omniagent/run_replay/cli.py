@@ -24,6 +24,7 @@ from .runner import (
     replay_saved_run,
     resume_run,
     retry_failed_run,
+    run_timeline,
     show_run,
 )
 
@@ -91,6 +92,13 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
     _localize_groups(list_parser)
     list_parser.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
     list_parser.add_argument(
+        "--runs", type=Path, default=Path("omniagent-runs"), metavar="目录", help="运行记录目录"
+    )
+
+    timeline = commands.add_parser("timeline", help="查看已保存运行的步骤时间线")
+    _localize_groups(timeline)
+    timeline.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
+    timeline.add_argument(
         "--runs", type=Path, default=Path("omniagent-runs"), metavar="目录", help="运行记录目录"
     )
 
@@ -390,6 +398,10 @@ def run_command(args: argparse.Namespace) -> None:
                 return
         elif args.run_replay_command == "list":
             result = list_steps(args.run_id, runs=args.runs)
+        elif args.run_replay_command == "timeline":
+            result = run_timeline(args.run_id, runs=args.runs)
+            print(_render_run_timeline(result))
+            return
         elif args.run_replay_command == "plan":
             if args.step:
                 result = plan_replay(
@@ -476,6 +488,88 @@ def _print_run_summary(run: dict[str, Any], output: Path | None = None) -> None:
         except (OSError, ValueError) as error:
             raise ValueError(f"无法保存运行摘要到 {output}：{error}") from error
     print(summary, end="")
+
+
+def _render_run_timeline(timeline: dict[str, Any]) -> str:
+    run_id = timeline.get("run_id", "未知")
+    status = str(timeline.get("status", "unknown"))
+    status_label = _HISTORY_STATUS_LABELS.get(status, status)
+    lines = [
+        "运行时间线",
+        f"运行 ID：{run_id}",
+        f"运行状态：{status_label}（{status}）",
+        "顺序 | 步骤 ID | 状态 | 开始时间 | 耗时",
+    ]
+
+    steps = timeline.get("steps", [])
+    if not isinstance(steps, list):
+        steps = []
+    ordered_steps = sorted(
+        steps,
+        key=lambda step: (
+            step.get("start_order") is None,
+            step.get("start_order") if isinstance(step.get("start_order"), (int, float)) else 0,
+            str(step.get("step_id", "")),
+        ),
+    )
+    missing_time_steps = []
+    incomplete_step_ids = []
+    for step in ordered_steps:
+        order = step.get("start_order")
+        started_at = step.get("started_at")
+        if started_at is None:
+            started_at = step.get("step_started_at")
+        duration_ms = step.get("duration_ms")
+        step_id = str(step.get("step_id", "未知"))
+        step_status = str(step.get("status", "unknown"))
+        step_status_label = _HISTORY_STATUS_LABELS.get(step_status, step_status)
+        if started_at is None or order is None:
+            missing_time_steps.append(step_id)
+        if duration_ms is None:
+            missing_time_steps.append(step_id)
+        if _timeline_record_incomplete(step):
+            incomplete_step_ids.append(step_id)
+        if isinstance(duration_ms, (int, float)) and not isinstance(duration_ms, bool):
+            duration = f"{duration_ms / 1000:.3f} 秒"
+        else:
+            duration = "未记录"
+        lines.append(
+            f"{order if order is not None else '未记录'} | {step_id} | "
+            f"{step_status_label}（{step_status}） | "
+            f"{started_at if started_at is not None else '未记录'} | {duration}"
+        )
+
+    missing_step_ids = timeline.get("missing_steps", [])
+    if isinstance(missing_step_ids, list) and missing_step_ids:
+        lines.append("记录缺少步骤：" + "、".join(str(step_id) for step_id in missing_step_ids))
+    if _timeline_record_incomplete(timeline):
+        lines.append("提示：运行记录不完整，以上时间线可能只包含部分步骤。")
+    if missing_time_steps:
+        missing_time_steps = list(dict.fromkeys(missing_time_steps))
+        lines.append(
+            "提示：部分时间线字段未记录（可能是旧记录）；按“未记录”显示，未推测时间："
+            + "、".join(missing_time_steps)
+        )
+    if incomplete_step_ids:
+        lines.append(
+            "提示：以下步骤记录不完整：" + "、".join(dict.fromkeys(incomplete_step_ids))
+        )
+    if not ordered_steps:
+        lines.append("未记录步骤时间线。")
+        if _timeline_record_incomplete(timeline):
+            lines.append("提示：运行记录不完整，无法展示全部步骤。")
+    return "\n".join(lines)
+
+
+def _timeline_record_incomplete(record: dict[str, Any]) -> bool:
+    for key in ("record_complete", "timeline_complete", "is_complete"):
+        if record.get(key) is False:
+            return True
+    for key in ("record_completeness", "record_integrity", "integrity"):
+        value = record.get(key)
+        if isinstance(value, str) and value.lower() in {"incomplete", "partial", "missing"}:
+            return True
+    return False
 
 
 def _render_rerun_summary(source: dict[str, Any], rerun: dict[str, Any]) -> str:

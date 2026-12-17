@@ -4,6 +4,106 @@ import sys
 import pytest
 
 from omniagent.cli import main
+from omniagent.run_replay import cli as run_replay_cli
+
+
+def test_cli_timeline_sorts_steps_by_start_order(tmp_path, monkeypatch, capsys):
+    timeline = {
+        "run_id": "run-123",
+        "status": "succeeded",
+        "steps": [
+            {
+                "step_id": "second",
+                "status": "succeeded",
+                "start_order": 2,
+                "step_started_at": "2026-12-17T12:00:02+00:00",
+                "duration_ms": 2250,
+            },
+            {
+                "step_id": "first",
+                "status": "failed",
+                "start_order": 1,
+                "step_started_at": "2026-12-17T12:00:01+00:00",
+                "duration_ms": 500,
+            },
+        ],
+    }
+    calls = []
+    runs = tmp_path / "runs"
+
+    def run_timeline(run_id, *, runs):
+        calls.append((run_id, runs))
+        return timeline
+
+    monkeypatch.setattr(run_replay_cli, "run_timeline", run_timeline)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["omniagent", "run-replay", "timeline", "run-123", "--runs", str(runs)],
+    )
+
+    main()
+
+    output = capsys.readouterr().out
+    assert calls == [("run-123", runs)]
+    assert output.index("1 | first | 失败（failed）") < output.index(
+        "2 | second | 成功（succeeded）"
+    )
+    assert "2026-12-17T12:00:01+00:00" in output
+    assert "0.500 秒" in output
+    assert "2.250 秒" in output
+
+
+def test_cli_timeline_explains_missing_legacy_fields_and_steps(
+    tmp_path, monkeypatch, capsys
+):
+    timeline = {
+        "run_id": "legacy-run",
+        "status": "succeeded",
+        "steps": [{"step_id": "legacy-step", "status": "succeeded"}],
+        "missing_steps": ["not-in-record"],
+    }
+    monkeypatch.setattr(run_replay_cli, "run_timeline", lambda run_id, *, runs: timeline)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["omniagent", "run-replay", "timeline", "legacy-run", "--runs", str(tmp_path)],
+    )
+
+    main()
+
+    output = capsys.readouterr().out
+    assert "legacy-step | 成功（succeeded） | 未记录 | 未记录" in output
+    assert "记录缺少步骤：not-in-record" in output
+    assert "可能是旧记录" in output
+    assert "运行记录不完整" not in output
+
+
+def test_cli_timeline_distinguishes_incomplete_records(tmp_path, monkeypatch, capsys):
+    timeline = {
+        "run_id": "partial-run",
+        "status": "failed",
+        "record_complete": False,
+        "steps": [
+            {
+                "step_id": "partial-step",
+                "status": "running",
+                "record_complete": False,
+            }
+        ],
+    }
+    monkeypatch.setattr(run_replay_cli, "run_timeline", lambda run_id, *, runs: timeline)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["omniagent", "run-replay", "timeline", "partial-run", "--runs", str(tmp_path)],
+    )
+
+    main()
+
+    output = capsys.readouterr().out
+    assert "运行记录不完整，以上时间线可能只包含部分步骤" in output
+    assert "以下步骤记录不完整：partial-step" in output
 
 
 def test_cli_reviews_and_replays_saved_run_with_an_input_override(tmp_path, monkeypatch, capsys):
