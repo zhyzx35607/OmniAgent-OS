@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -36,6 +37,150 @@ def _assignments(items: list[str], option: str) -> dict[str, str]:
             raise SystemExit(f"{option} names must be non-empty and unique")
         values[name] = value
     return values
+
+
+def _workflow_preview_input(field: object, value: str) -> object:
+    kind = field.kind
+    if kind in {"json", "number", "select"}:
+        try:
+            parsed = json.loads(value)
+        except json.JSONDecodeError:
+            if kind != "select":
+                raise ValueError(f"工作流输入 {field.name!r} 必须是有效的 JSON") from None
+            parsed = value
+        if kind == "select" and not any(
+            type(parsed) is type(option.value) and parsed == option.value
+            for option in field.options
+        ) and any(
+            isinstance(option.value, str) and value == option.value
+            for option in field.options
+        ):
+            return value
+        return parsed
+    return value
+
+
+def _workflow_preview_value(value: object, limit: int = 120) -> str:
+    rendered = json.dumps(value, ensure_ascii=False, sort_keys=True)
+    if len(rendered) > limit:
+        return rendered[: limit - 1] + "…"
+    return rendered
+
+
+def _workflow_preview_command(args: argparse.Namespace) -> None:
+    from .run_to_workflow import RunWorkflowDefinition
+    from .workflow_input_forms import validate_workflow_input_values
+
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", args.workflow_id):
+        raise SystemExit("工作流 ID 只能包含字母、数字、下划线或连字符（长度为 1–128 个字符）")
+
+    definitions = Path(args.data_dir).expanduser() / "run-workflows" / "definitions"
+    definition_path = definitions / f"{args.workflow_id}.json"
+    try:
+        raw_definition = json.loads(definition_path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise SystemExit(f"在 {definitions} 中找不到工作流 {args.workflow_id!r}") from None
+    except (OSError, json.JSONDecodeError):
+        raise SystemExit(f"无法读取工作流 {args.workflow_id!r} 的定义文件") from None
+    try:
+        definition = RunWorkflowDefinition.from_dict(raw_definition)
+    except (KeyError, TypeError, ValueError):
+        raise SystemExit(f"工作流定义无效：{definition_path}") from None
+
+    supplied = {}
+    for assignment in args.input:
+        if "=" not in assignment:
+            raise SystemExit("--input 参数格式应为 名称=值")
+        name, value = assignment.split("=", 1)
+        if not name or name in supplied:
+            raise SystemExit("--input 中的名称不能为空且不能重复")
+        supplied[name] = value
+    fields_by_name = {field.name: field for field in definition.input_fields}
+    unknown = set(supplied) - set(fields_by_name)
+    if unknown:
+        raise SystemExit(f"未知的工作流输入：{', '.join(sorted(unknown))}")
+
+    missing_required = [
+        field.name
+        for field in definition.input_fields
+        if field.required
+        and (
+            supplied.get(field.name, field.default) is None
+            or (
+                isinstance(supplied.get(field.name, field.default), str)
+                and not supplied.get(field.name, field.default).strip()
+            )
+        )
+    ]
+    if missing_required:
+        raise SystemExit(f"缺少必填工作流输入：{', '.join(missing_required)}")
+
+    values_by_task = {}
+    try:
+        for name, value in supplied.items():
+            field = fields_by_name[name]
+            values_by_task[field.task_id] = _workflow_preview_input(field, value)
+        values_by_task = validate_workflow_input_values(definition.input_fields, values_by_task)
+        graph = definition.graph_with_values(values_by_task)
+    except (TypeError, ValueError):
+        raise SystemExit("工作流输入无效，请检查输入格式、类型、必填项及可选值") from None
+
+    print(f"工作流：{definition.name}（{definition.id}）")
+    if definition.description:
+        print(f"说明：{definition.description}")
+    print("输入：")
+    for field in definition.input_fields:
+        if field.task_id in values_by_task:
+            value = _workflow_preview_value(values_by_task[field.task_id])
+            source = "已提供" if field.name in supplied else "默认值"
+        else:
+            value = "（未设置）"
+            source = "可选"
+        print(f"  - {field.name}（{field.label}；{source}）：{value}")
+
+    print("步骤（按依赖顺序）：")
+    tasks_by_id = {task.task_id: task for task in graph.tasks}
+    input_task_ids = {field.task_id for field in definition.input_fields}
+    operation_labels = {
+        "copy": "复制",
+        "prefix": "添加前缀",
+        "append": "添加后缀",
+        "write_file": "写入文件",
+    }
+    type_labels = {"approval": "审批", "human_input": "人工输入"}
+    state_labels = {"succeeded": "成功", "failed": "失败"}
+    for index, task_id in enumerate(graph.topological_order(), start=1):
+        task = tasks_by_id[task_id]
+        details = []
+        payload = task.payload
+        step_type = payload.get("type")
+        operation = payload.get("operation")
+        if isinstance(step_type, str) and step_type:
+            details.append(f"类型：{type_labels.get(step_type, step_type)}")
+        if isinstance(operation, str) and operation:
+            details.append(f"操作：{operation_labels.get(operation, operation)}")
+        if task_id not in input_task_ids and "input" in payload:
+            details.append(f"输入：{_workflow_preview_value(payload['input'])}")
+        for key, label in (
+            ("prefix", "前缀"),
+            ("suffix", "后缀"),
+            ("filename", "文件名"),
+            ("prompt", "提示"),
+        ):
+            value = payload.get(key)
+            if isinstance(value, str) and value:
+                details.append(f"{label}：{_workflow_preview_value(value)}")
+        if payload.get("default_from_previous") is True:
+            details.append("默认沿用上一步输入")
+        condition = payload.get("condition")
+        if isinstance(condition, dict):
+            condition_state = state_labels.get(condition.get("state"), condition.get("state"))
+            details.append(f"条件：{condition.get('task')} 状态为 {condition_state}")
+        if task.depends_on:
+            details.append(f"依赖：{', '.join(task.depends_on)}")
+        suffix = f"（{'；'.join(details)}）" if details else ""
+        print(f"  {index}. {task_id}{suffix}")
+    print("仅供预览；不会启动工作流，也不会创建运行记录。")
 
 
 def _task_app_command(args: argparse.Namespace) -> None:
@@ -506,6 +651,24 @@ def main() -> None:
     open_app.add_argument("--artifacts", default="omniagent-artifacts")
     open_app.add_argument("--output", help="write bytes to a file instead of stdout")
     app_store(open_app)
+    workflow_preview = sub.add_parser(
+        "workflow-preview",
+        help="预览已保存的工作流及解析后的输入值，不会执行工作流",
+    )
+    workflow_preview.add_argument("workflow_id", metavar="工作流ID", help="已保存工作流的 ID")
+    workflow_preview.add_argument(
+        "--input",
+        action="append",
+        default=[],
+        metavar="名称=值",
+        help="设置工作流输入值，可重复指定",
+    )
+    workflow_preview.add_argument(
+        "--data-dir",
+        default=".folder_tasks",
+        metavar="目录",
+        help="包含已保存工作流定义的工作区数据目录",
+    )
     from .task_recipes.cli import add_recipe_parser
 
     add_recipe_parser(sub)
@@ -781,6 +944,8 @@ def main() -> None:
         raise SystemExit(file_tasks_main(args.args))
     elif args.command == "task-app":
         _task_app_command(args)
+    elif args.command == "workflow-preview":
+        _workflow_preview_command(args)
     elif args.command == "recipe":
         from .task_recipes.cli import run_recipe_command
 

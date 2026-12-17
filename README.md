@@ -68,6 +68,19 @@ PYTHONPATH=src python3 -m omniagent.cli folder-tasks web \
 
 若要将 CSV 的多行内容批量提交给工作流，请参阅[CSV 批量运行示例](examples/batch_workflow_runs/README.zh-CN.md)。
 
+## 在 CLI 中预览已保存的工作流
+
+`workflow-preview` 会从工作区数据目录读取已保存的工作流，显示工作流说明、解析后的输入值，以及按依赖顺序排列的步骤。先在浏览器工作区保存工作流；将 `WORKFLOW_ID` 替换为该工作流的 ID，并让 `--data-dir` 指向启动工作区时使用的数据目录（默认 `.folder_tasks`）：
+
+```sh
+WORKFLOW_ID=替换为已保存工作流ID
+omniagent workflow-preview "$WORKFLOW_ID" \
+  --input 'document=海滨图书馆周六开放阅读区。' \
+  --data-dir .folder_tasks
+```
+
+`--input 名称=值` 可重复指定；名称对应工作流表单字段名，不一定与任务 ID 相同。值必须符合字段配置：`text` 和 `textarea` 按文本传入，`json` 和 `number` 需提供有效 JSON 值，`select` 需匹配已配置的选项。未提供的字段会使用默认值；缺少必填值、字段名未知或值格式/选项不匹配时，命令会报错。成功时会显示输入来源（已提供、默认值或可选未设置）及步骤预览。此命令只读取已保存的定义，仅供预览，不会启动工作流、创建运行编号或运行记录，也不会生成产物或修改工作区数据。
+
 ## 复制运行输入并创建新运行
 
 从工作流运行详情点击“使用原参数重跑”，可以把该次运行实际使用的输入载入可编辑表单。检查或修改字段后提交，会启动同一个工作流的新运行。新运行拥有独立编号，原运行及其输入保持不变；运行历史会关联两次运行，并显示输入参数差异，方便检查修改对结果的影响。

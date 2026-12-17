@@ -53,6 +53,8 @@ jobs:
         run: python scripts/smoke_run_comparison.py
       - run: python scripts/smoke_run_timeline.py
       - run: python scripts/smoke_run_record_export.py
+      - name: 验证工作流输入预览只读
+        run: python scripts/smoke_run_input_preview.py
       - run: pytest -q --junitxml=pytest-results.xml
       - run: cargo test --manifest-path omniagent/trace_graph/Cargo.toml --all-targets
       - run: cargo clippy --all-targets -- -D warnings
