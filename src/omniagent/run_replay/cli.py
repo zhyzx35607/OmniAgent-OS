@@ -252,6 +252,17 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
     )
     _localize_groups(retry_failed)
     retry_failed.add_argument("run_id", metavar="运行ID", help="已保存失败运行的 ID")
+    retry_failed.add_argument(
+        "--yes",
+        action="store_true",
+        help="跳过确认提示并执行重试",
+    )
+    retry_failed.add_argument(
+        "--format",
+        choices=("text", "json"),
+        default="text",
+        help="选择易读文本或机器可读 JSON 输出",
+    )
     _stores(retry_failed)
 
     resume = commands.add_parser(
@@ -508,12 +519,43 @@ def run_command(args: argparse.Namespace) -> None:
                 on_step=_render_resume_progress,
             )
         elif args.run_replay_command == "retry-failed":
-            result = retry_failed_run(
+            source = show_run(args.run_id, runs=args.runs, artifacts=args.artifacts)
+            preview = preview_resume_run(args.run_id, runs=args.runs)
+            preview_text = _render_retry_preview(source, preview)
+            preview_stream = sys.stderr if args.format == "json" else sys.stdout
+            print(preview_text, file=preview_stream)
+
+            if not args.yes and not _confirm_retry(
+                stream=preview_stream,
+            ):
+                if args.format == "json":
+                    print(json.dumps(
+                        {"cancelled": True, "original_run_id": args.run_id},
+                        ensure_ascii=False,
+                        indent=2,
+                        sort_keys=True,
+                    ))
+                else:
+                    print("已取消，未创建新运行。")
+                return
+
+            retry = retry_failed_run(
                 args.run_id,
                 runs=args.runs,
                 artifacts=args.artifacts,
                 on_step=_render_retry_progress,
             )
+            result = {
+                **retry,
+                **show_run(
+                    retry["retry_run_id"], runs=args.runs, artifacts=args.artifacts
+                ),
+            }
+            if args.format == "text":
+                print(_render_retry_result(result, retry))
+                return
+            result["original_run_id"] = args.run_id
+            result["retry_run_id"] = retry["retry_run_id"]
         else:
             if args.step:
                 result = replay_run(
@@ -680,6 +722,92 @@ def _render_retry_progress(step: dict[str, Any]) -> None:
     state = step.get("state", step.get("status", "未知"))
     label = _RESUME_STATUS_LABELS.get(str(state), str(state))
     print(f"重试进度：步骤 {step_id}，状态：{label}", file=sys.stderr, flush=True)
+
+
+def _confirm_retry(*, stream: Any = sys.stdout) -> bool:
+    print("确认创建关联重试？[y/N] ", end="", file=stream, flush=True)
+    response = sys.stdin.readline()
+    return response.strip().lower() in {"y", "yes"}
+
+
+def _render_retry_preview(
+    source: dict[str, Any], preview: dict[str, Any]
+) -> str:
+    workflow = source.get("workflow", {})
+    tasks = workflow.get("tasks", []) if isinstance(workflow, dict) else []
+    configured_by_id = {
+        task.get("id"): task.get("payload", {})
+        for task in tasks
+        if isinstance(task, dict) and isinstance(task.get("id"), str)
+    }
+    historical_by_id = {
+        step.get("step_id"): step.get("input")
+        for step in source.get("steps", [])
+        if isinstance(step, dict) and isinstance(step.get("step_id"), str)
+    }
+    status = str(source.get("status", "unknown"))
+    lines = [
+        f"失败运行重试预览：运行 {source.get('run_id', '未知')}",
+        f"工作流标识：{workflow.get('id', '未知') if isinstance(workflow, dict) else '未知'}",
+        f"原运行状态：{_HISTORY_STATUS_LABELS.get(status, status)}（{status}）",
+        "失败步骤及其下游将在新运行中执行，已成功步骤会复用。",
+        "计划执行步骤：",
+    ]
+    execute_steps = preview.get("execute_steps", [])
+    if execute_steps:
+        for step_id in execute_steps:
+            lines.append(f"  - {step_id}")
+            lines.append(
+                "    配置的任务 payload："
+                + _format_preview_value(configured_by_id.get(step_id))
+            )
+            if step_id in historical_by_id:
+                lines.append(
+                    "    历史运行中解析出的输入："
+                    + _format_preview_value(historical_by_id[step_id])
+                )
+            else:
+                lines.append("    历史运行中解析出的输入：未记录")
+    else:
+        lines.append("  无")
+    reuse_steps = preview.get("reuse_steps", [])
+    lines.append("复用的成功步骤：")
+    lines.extend(f"  - {step_id}" for step_id in reuse_steps)
+    if not reuse_steps:
+        lines.append("  无")
+    lines.append(
+        "历史解析输入仅供参考，重试时依赖输入会根据本次依赖步骤的结果重新解析。"
+    )
+    return "\n".join(lines)
+
+
+def _format_preview_value(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+def _render_retry_result(
+    run: dict[str, Any], retry: dict[str, Any]
+) -> str:
+    status = str(run.get("status", "unknown"))
+    status_label = _HISTORY_STATUS_LABELS.get(status, status)
+    lines = [
+        f"来源运行 ID：{retry.get('original_run_id', '未知')}",
+        f"新运行 ID：{retry.get('retry_run_id', run.get('run_id', '未知'))}",
+        f"新运行状态：{status_label}（{status}）",
+        "步骤结果：",
+    ]
+    for step in run.get("steps", []):
+        step_id = step.get("step_id", "未知")
+        step_status = str(step.get("status", "unknown"))
+        step_label = _HISTORY_STATUS_LABELS.get(step_status, step_status)
+        lines.append(f"  - {step_id}：{step_label}（{step_status}）")
+        if step.get("output") is not None:
+            lines.append(
+                "    结果：" + _format_preview_value(step["output"])
+            )
+        if step.get("error"):
+            lines.append(f"    错误：{step['error']}")
+    return "\n".join(lines)
 
 
 def _render_resume_preview(preview: dict[str, Any]) -> str:

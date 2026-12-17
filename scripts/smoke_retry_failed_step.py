@@ -237,6 +237,9 @@ def main() -> int:
                 "run-replay",
                 "retry-failed",
                 source_id,
+                "--yes",
+                "--format",
+                "json",
                 *stores,
             )
             retry_id = retried.get("run_id")
