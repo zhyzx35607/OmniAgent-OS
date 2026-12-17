@@ -176,6 +176,9 @@ def main() -> int:
         assert len(many_comparison["comparisons"]) == 2
 
         normalize_durations(run_ids, runs)
+        original_records = {
+            run_id: (runs / f"{run_id}.json").read_bytes() for run_id in run_ids
+        }
         many_json_result = run_cli(
             "compare",
             *run_ids,
@@ -364,10 +367,13 @@ def main() -> int:
         assert json.loads(missing_result.stderr) == {
             "error": f"未找到运行记录 {missing_run_id}。"
         }
+        assert {
+            run_id: (runs / f"{run_id}.json").read_bytes() for run_id in run_ids
+        } == original_records
 
         print(
             f"通过：CLI 比较 {left_run_id}、{right_run_id} 与 {third_run_id}，"
-            "验证了三运行文本/JSON/Markdown 输出，以及原双运行比较和错误诊断。"
+            "验证了三运行文本/JSON/Markdown 输出、双运行比较、缺失记录提示，且原记录未改写。"
         )
     return 0
 
