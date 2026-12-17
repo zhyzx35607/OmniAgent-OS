@@ -268,6 +268,21 @@ omniagent run-replay export "$RUN_ID" --runs "$RUNS" \
 
 若提示未找到运行记录，请确认 `$RUN_ID` 来自该目录的历史列表，并检查 `--runs` 是否指向创建运行时使用的目录。导出内容包含步骤结果和耗时，分享前请检查其中是否含有不应公开的信息。
 
+### 导出已保存运行的文件产物
+
+`export-artifacts` 会从已保存运行中导出成功的 `write_file` 步骤产物到 `--output` 目录，并生成中文清单 `运行产物说明.md`。即使运行没有可导出的文件产物，也会生成说明文件并注明这一情况；找不到运行记录时，命令会提示“未找到运行记录”。请将 `--runs` 和 `--artifacts` 指向创建该运行时使用的目录：
+
+```sh
+omniagent run-replay export-artifacts RUN_ID \
+  --output DIR --runs RUNS_DIR --artifacts ARTIFACTS_DIR
+```
+
+运行端到端冒烟验证：
+
+```sh
+python scripts/smoke_run_artifact_export.py
+```
+
 ### 查看单次运行时间线
 
 `timeline` 根据已保存的运行记录展示时间线，便于快速回顾运行过程。它只读取持久化记录，不会重放任务或改变执行行为；旧记录或记录缺少时间线所需字段时，命令会提示信息，不会推测或补造数据：
