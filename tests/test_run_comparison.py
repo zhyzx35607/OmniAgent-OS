@@ -1,8 +1,176 @@
 import json
 
+import pytest
+
 from omniagent.run_comparison import RunComparisonStore
 from omniagent.run_replay import create_run
 from omniagent.run_replay.cli import main as run_replay_main
+
+
+@pytest.fixture
+def executed_comparison_runs(tmp_path):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    records = []
+    for workflow_id, objective, source, terminal in (
+        ("baseline", "Prepare the May launch", "May", "publish"),
+        ("candidate", "Review the June launch", "June", "review"),
+        ("alternate", "Archive the July launch", "July", "archive"),
+    ):
+        workflow = tmp_path / f"{workflow_id}.json"
+        workflow.write_text(
+            json.dumps(
+                {
+                    "schema_version": 1,
+                    "id": workflow_id,
+                    "objective": objective,
+                    "tasks": [
+                        {"id": "source", "payload": {"operation": "copy", "input": source}},
+                        {
+                            "id": terminal,
+                            "depends_on": ["source"],
+                            "payload": {"operation": "prefix", "prefix": f"{workflow_id}: "},
+                        },
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+        run = create_run(workflow, runs=runs, artifacts=artifacts)
+        record_path = runs / f"{run['run_id']}.json"
+        records.append(json.loads(record_path.read_text(encoding="utf-8")))
+    return RunComparisonStore(runs, artifacts), records
+
+
+@pytest.mark.parametrize("run_indices", [(0, 2, 1), (2, 0)])
+def test_compare_many_preserves_baseline_order_and_binary_results(
+    executed_comparison_runs, run_indices
+):
+    store, saved_records = executed_comparison_runs
+    records = [saved_records[index] for index in run_indices]
+    run_ids = [record["run_id"] for record in records]
+
+    comparison = store.compare_many(run_ids)
+
+    assert set(comparison) == {"baseline_run_id", "runs", "comparisons"}
+    assert comparison["baseline_run_id"] == run_ids[0]
+    assert [run["run_id"] for run in comparison["runs"]] == run_ids
+    assert comparison["comparisons"] == [
+        store.compare(run_ids[0], run_id) for run_id in run_ids[1:]
+    ]
+    for run, record in zip(comparison["runs"], records, strict=True):
+        workflow = record["workflow"]
+        terminal = workflow["tasks"][-1]
+        source = workflow["tasks"][0]["payload"]["input"]
+        assert run == {
+            "run_id": record["run_id"],
+            "status": "succeeded",
+            "kind": "original",
+            "detail_url": f"/run-replay/{record['run_id']}",
+            "step_count": 2,
+            "duration": pytest.approx(record["duration_ms"] / 1000),
+            "objective": workflow["objective"],
+            "final_result": {
+                "status": "succeeded",
+                "outputs": {terminal["id"]: f"{workflow['id']}: {source}"},
+            },
+        }
+    baseline_terminal = records[0]["workflow"]["tasks"][-1]["id"]
+    for candidate, record in zip(comparison["comparisons"], records[1:], strict=True):
+        candidate_terminal = record["workflow"]["tasks"][-1]["id"]
+        steps = {step["step_id"]: step for step in candidate["steps"]}
+        assert candidate["objective"]["changed"] is True
+        assert candidate["final_result"]["changed"] is True
+        assert steps["source"]["change"] == "changed"
+        assert {"input", "output"} <= set(steps["source"]["differences"])
+        assert steps[baseline_terminal]["change"] == "removed"
+        assert steps[candidate_terminal]["change"] == "added"
+
+
+@pytest.mark.parametrize(
+    ("run_ids", "message"),
+    [
+        (None, "运行 ID 必须是列表"),
+        ("run-id", "运行 ID 必须是列表"),
+        ([], "至少需要两个运行 ID"),
+        (["first"], "至少需要两个运行 ID"),
+        (["first", "first"], "运行 ID 不能重复"),
+        (["first", "second", "first"], "运行 ID 不能重复"),
+        (["first", None], "运行 ID 必须是非空字符串"),
+        (["first", " "], "运行 ID 必须是非空字符串"),
+    ],
+)
+def test_compare_many_validates_run_ids_before_loading(tmp_path, run_ids, message):
+    store = RunComparisonStore(tmp_path / "runs", tmp_path / "artifacts")
+
+    with pytest.raises(ValueError, match=message):
+        store.compare_many(run_ids)
+
+
+@pytest.mark.parametrize("missing_index", [0, 2])
+def test_compare_many_propagates_missing_run_errors(executed_comparison_runs, missing_index):
+    store, records = executed_comparison_runs
+    run_ids = [record["run_id"] for record in records]
+    (store.runs_dir / f"{run_ids[missing_index]}.json").unlink()
+
+    with pytest.raises(ValueError, match=f"saved run {run_ids[missing_index]} was not found"):
+        store.compare_many(run_ids)
+
+
+@pytest.mark.parametrize("corrupt_index", [0, 2])
+@pytest.mark.parametrize("corruption", ["json", "record", "workflow"])
+def test_compare_many_propagates_corrupt_run_errors(
+    executed_comparison_runs, corrupt_index, corruption
+):
+    store, records = executed_comparison_runs
+    record = records[corrupt_index]
+    record_path = store.runs_dir / f"{record['run_id']}.json"
+    if corruption == "json":
+        record_path.write_text("{", encoding="utf-8")
+        error_type = json.JSONDecodeError
+        message = "Expecting property name"
+    else:
+        if corruption == "record":
+            record["schema_version"] = 999
+            message = "invalid run record"
+        else:
+            record["workflow"] = None
+            message = "no workflow definition"
+        record_path.write_text(json.dumps(record), encoding="utf-8")
+        error_type = ValueError
+
+    with pytest.raises(error_type, match=message):
+        store.compare_many([record["run_id"] for record in records])
+
+
+@pytest.mark.parametrize(
+    ("duration_fields", "expected"),
+    [
+        ({"duration": 1.25, "duration_seconds": 2.5, "duration_ms": 3000}, 1.25),
+        ({"duration": "bad", "duration_seconds": 2.5, "duration_ms": 3000}, 2.5),
+        ({"duration": True, "duration_seconds": -1, "duration_ms": 3000}, 3.0),
+        ({"duration": 0, "duration_ms": 3000}, 0),
+        ({"duration": True, "duration_seconds": -1, "duration_ms": "bad"}, None),
+        ({}, None),
+    ],
+)
+def test_run_summary_normalizes_total_duration_for_binary_and_many_comparisons(
+    executed_comparison_runs, duration_fields, expected
+):
+    store, records = executed_comparison_runs
+    record = records[1]
+    for key in ("duration", "duration_seconds", "duration_ms"):
+        record.pop(key, None)
+    record.update(duration_fields)
+    record_path = store.runs_dir / f"{record['run_id']}.json"
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+    run_ids = [record["run_id"] for record in records]
+
+    comparison = store.compare_many(run_ids)
+
+    assert comparison["runs"][1]["duration"] == expected
+    assert comparison["comparisons"][0]["right"]["duration"] == expected
+    assert store.compare(run_ids[1], run_ids[2])["left"]["duration"] == expected
 
 
 def test_compares_two_executed_workflows_and_aligns_unmatched_steps(tmp_path, capsys):

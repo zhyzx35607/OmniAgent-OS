@@ -289,6 +289,141 @@ def test_cli_compare_localizes_step_changes_and_summary(tmp_path, monkeypatch, c
     assert "步骤 added：新增" in comparison
 
 
+def test_cli_compare_supports_multiple_runs_and_formats(tmp_path, monkeypatch, capsys):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow_paths = [tmp_path / f"run-{index}.json" for index in range(3)]
+    workflows = [
+        {
+            "schema_version": 1,
+            "id": "baseline",
+            "objective": "Baseline objective",
+            "tasks": [
+                {"id": "stable", "payload": {"operation": "copy", "input": "same"}},
+                {"id": "changed", "payload": {"operation": "copy", "input": "before"}},
+                {"id": "removed", "payload": {"operation": "copy", "input": "gone"}},
+            ],
+        },
+        {
+            "schema_version": 1,
+            "id": "candidate-one",
+            "objective": "Candidate one objective",
+            "tasks": [
+                {"id": "stable", "payload": {"operation": "copy", "input": "same"}},
+                {"id": "changed", "payload": {"operation": "copy", "input": "after"}},
+                {"id": "added", "payload": {"operation": "copy", "input": "new"}},
+            ],
+        },
+        {
+            "schema_version": 1,
+            "id": "candidate-two",
+            "objective": "Candidate two objective",
+            "tasks": [
+                {"id": "stable", "payload": {"operation": "copy", "input": "same"}},
+                {"id": "changed", "payload": {"operation": "copy", "input": "final"}},
+                {"id": "third-only", "payload": {"operation": "copy", "input": "extra"}},
+            ],
+        },
+    ]
+    for path, workflow in zip(workflow_paths, workflows, strict=True):
+        path.write_text(json.dumps(workflow), encoding="utf-8")
+
+    def invoke(*arguments):
+        monkeypatch.setattr(sys, "argv", ["omniagent", "run-replay", *arguments])
+        main()
+        return capsys.readouterr()
+
+    created = []
+    for index, workflow_path in enumerate(workflow_paths):
+        created.append(
+            json.loads(
+                invoke(
+                    "create",
+                    "--workflow",
+                    str(workflow_path),
+                    "--runs",
+                    str(runs),
+                    "--artifacts",
+                    str(artifacts),
+                ).out
+            )
+        )
+        record_path = runs / f"{created[-1]['run_id']}.json"
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        record["duration_ms"] = 1500 + index * 1000
+        for step in record["steps"].values():
+            step["duration_ms"] = 1000
+        record_path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    run_ids = [run["run_id"] for run in created]
+    store_arguments = ["--runs", str(runs), "--artifacts", str(artifacts)]
+    json_output = invoke("compare", *run_ids, *store_arguments, "--format", "json")
+    result = json.loads(json_output.out)
+    assert result["baseline_run_id"] == run_ids[0]
+    assert [run["run_id"] for run in result["runs"]] == run_ids
+    assert [run["duration"] for run in result["runs"]] == [1.5, 2.5, 3.5]
+    assert [run["objective"] for run in result["runs"]] == [
+        "Baseline objective",
+        "Candidate one objective",
+        "Candidate two objective",
+    ]
+    assert len(result["comparisons"]) == 2
+    assert all("final_result" in run and "detail_url" in run for run in result["runs"])
+
+    text_output = invoke("compare", *run_ids, *store_arguments).out
+    assert "| 总耗时（秒） | 1.5 | 2.5 | 3.5 |" in text_output
+    assert (
+        "| 任务目标 | Baseline objective | Candidate one objective | Candidate two objective |"
+        in text_output
+    )
+    assert "| changed |" in text_output
+    assert "差异字段：输入, 输出" in text_output
+    assert "此运行中没有此步骤" in text_output
+    assert "新增；差异字段：步骤" in text_output
+
+    markdown_output = invoke(
+        "compare", *run_ids, *store_arguments, "--format", "markdown"
+    ).out
+    assert "## 按步骤对齐（相对基准）" in markdown_output
+    assert "| changed |" in markdown_output
+    report_path = tmp_path / "comparison.md"
+    saved = invoke(
+        "compare",
+        *run_ids,
+        *store_arguments,
+        "--format",
+        "markdown",
+        "--output",
+        str(report_path),
+    )
+    assert f"已保存 Markdown 比较报告：{report_path}" in saved.out
+    assert report_path.read_text(encoding="utf-8") == markdown_output
+
+    missing_run_id = "f" * 32
+    with pytest.raises(SystemExit) as missing_error:
+        invoke(
+            "compare", *run_ids[:2], missing_run_id, *store_arguments, "--format", "json"
+        )
+    assert missing_error.value.code == 2
+    assert json.loads(capsys.readouterr().err) == {"error": f"未找到运行记录 {missing_run_id}。"}
+
+    with pytest.raises(SystemExit) as duplicate_error:
+        invoke("compare", run_ids[0], run_ids[1], run_ids[1], *store_arguments)
+    assert duplicate_error.value.code == 2
+    assert json.loads(capsys.readouterr().err) == {"error": f"运行 ID 不可重复：{run_ids[1]}。"}
+
+    third_record_path = runs / f"{run_ids[2]}.json"
+    third_record = json.loads(third_record_path.read_text(encoding="utf-8"))
+    third_record["schema_version"] = 999
+    third_record_path.write_text(json.dumps(third_record), encoding="utf-8")
+    with pytest.raises(SystemExit) as invalid_error:
+        invoke("compare", *run_ids, *store_arguments)
+    assert invalid_error.value.code == 2
+    assert json.loads(capsys.readouterr().err) == {
+        "error": f"运行记录 {run_ids[2]} 无效或已损坏。"
+    }
+
+
 def test_cli_compare_reports_missing_run_in_chinese(tmp_path, monkeypatch, capsys):
     missing_run_id = "f" * 32
     monkeypatch.setattr(
