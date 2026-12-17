@@ -365,6 +365,89 @@ def test_cli_exports_saved_run_as_markdown_and_html(tmp_path, monkeypatch, capsy
         assert "Launch update: The launch is scheduled for 18 June." in report
 
 
+def test_cli_report_export_omits_environment_mapping(
+    tmp_path, monkeypatch, capsys
+):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow = tmp_path / "workflow.json"
+    workflow.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "environment-redaction",
+                "tasks": [
+                    {
+                        "id": "copy-input",
+                        "payload": {
+                            "operation": "copy",
+                            "input": {
+                                "request": {"token_count": 17},
+                                "environment": {
+                                    "OPENAI_API_KEY": "environment-api-secret",
+                                    "APP_PASSWORD": "environment-password-secret",
+                                    "PUBLIC_MODE": "preview",
+                                    "token_count": 17,
+                                }
+                            },
+                        },
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "omniagent",
+            "run-replay",
+            "create",
+            "--workflow",
+            str(workflow),
+            "--runs",
+            str(runs),
+            "--artifacts",
+            str(artifacts),
+        ],
+    )
+    main()
+    run = json.loads(capsys.readouterr().out)
+
+    for format_name, suffix in (("markdown", ".md"), ("html", ".html")):
+        output = tmp_path / f"environment-report{suffix}"
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "omniagent",
+                "run-report",
+                run["run_id"],
+                "--format",
+                format_name,
+                "--output",
+                str(output),
+                "--runs",
+                str(runs),
+                "--artifacts",
+                str(artifacts),
+            ],
+        )
+        main()
+        report = output.read_text(encoding="utf-8")
+
+        assert "environment-api-secret" not in report
+        assert "environment-password-secret" not in report
+        assert "OPENAI_API_KEY" not in report
+        assert "APP_PASSWORD" not in report
+        assert "PUBLIC_MODE" not in report
+        assert "preview" not in report
+        assert "token_count" in report
+        assert "17" in report
+
+
 def test_cli_history_summarizes_runs_links_to_show_and_handles_empty_results(
     tmp_path, monkeypatch, capsys
 ):
