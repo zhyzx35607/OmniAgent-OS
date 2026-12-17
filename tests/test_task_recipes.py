@@ -159,6 +159,81 @@ def test_recipe_cli_lists_and_runs_a_text_attachment(tmp_path, capsys):
     assert store.run_history(recipe.id)[0]["run_id"] == result["run_id"]
 
 
+def test_recipe_cli_reruns_saved_inputs_with_overrides_and_redaction(tmp_path, capsys):
+    store = TaskRecipeStore(tmp_path / "recipes")
+    recipe = TaskRecipe.create(
+        name="Summarize a file for an audience",
+        instruction_template="Summarize for {{audience}}:\n{{document}}",
+        fields=[
+            RecipeField("audience", "Audience"),
+            RecipeField("document", "Text file", kind="attachment"),
+        ],
+    )
+    store.save(recipe)
+    original_file = tmp_path / "original.txt"
+    original_file.write_text("Original source.", encoding="utf-8")
+    replacement_file = tmp_path / "replacement.txt"
+    replacement_file.write_text("Replacement source.", encoding="utf-8")
+    run_options = [
+        "--store",
+        str(store.root),
+        "--trace",
+        str(tmp_path / "rerun-trace.sqlite"),
+        "--scheduler",
+        str(tmp_path / "rerun-scheduler.jsonl"),
+        "--artifacts",
+        str(tmp_path / "rerun-artifacts"),
+        "--offline",
+        "--approve",
+    ]
+
+    assert recipe_cli(
+        [
+            "run",
+            recipe.id,
+            "--input",
+            "audience=finance api_key=recipe-rerun-secret-sentinel",
+            "--file",
+            f"document={original_file}",
+            *run_options,
+        ]
+    ) == 0
+    original = json.loads(capsys.readouterr().out)
+    assert original["status"] == "completed"
+
+    assert recipe_cli(
+        [
+            "rerun",
+            recipe.id,
+            original["run_id"],
+            "--input",
+            "audience=engineering",
+            "--file",
+            f"document={replacement_file}",
+            *run_options,
+        ]
+    ) == 0
+    rerun = json.loads(capsys.readouterr().out)
+    assert rerun["status"] == "completed"
+    assert rerun["run_id"] != original["run_id"]
+    assert rerun["source_run_id"] == original["run_id"]
+
+    assert recipe_cli(["show", recipe.id, "--store", str(store.root)]) == 0
+    shown = json.loads(capsys.readouterr().out)
+    history = {record["run_id"]: record for record in shown["history"]}
+    assert set(history) == {original["run_id"], rerun["run_id"]}
+    assert history[original["run_id"]]["inputs"] == {
+        "audience": "finance api_key=[redacted]",
+        "document": "Original source.",
+    }
+    assert history[rerun["run_id"]]["source_run_id"] == original["run_id"]
+    assert history[rerun["run_id"]]["inputs"] == {
+        "audience": "engineering",
+        "document": "Replacement source.",
+    }
+    assert "recipe-rerun-secret-sentinel" not in json.dumps(shown)
+
+
 def test_recipe_cli_saves_successful_folder_run_without_source_data(tmp_path, monkeypatch, capsys):
     data_dir, source_run = _folder_task_run(tmp_path, monkeypatch)
     document_id = source_run["documents"][0]["id"]
