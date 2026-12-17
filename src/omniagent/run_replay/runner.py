@@ -644,17 +644,46 @@ def _write_record(path: Path, record: dict[str, Any]) -> None:
         Path(temporary).unlink(missing_ok=True)
 
 
-def _read_record(runs: str | Path, run_id: str) -> dict[str, Any]:
+def _read_run_record(path: Path, run_id: str) -> dict[str, Any]:
     if not isinstance(run_id, str) or not _RUN_ID.fullmatch(run_id):
         raise ValueError("run id must be a 32-character lowercase hexadecimal id")
     try:
-        record = json.loads((_runs_dir(runs) / f"{run_id}.json").read_text(encoding="utf-8"))
+        record = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as error:
         raise ValueError(f"saved run {run_id} was not found") from error
     if (not isinstance(record, dict) or record.get("schema_version") != SCHEMA_VERSION
             or record.get("run_id") != run_id):
         raise ValueError(f"saved run {run_id} has an invalid run record")
     return record
+
+
+def _read_record(runs: str | Path, run_id: str) -> dict[str, Any]:
+    return _read_run_record(_run_record_path(_runs_dir(runs), run_id), run_id)
+
+
+def _run_record_path(runs: str | Path, run_id: str) -> Path:
+    return Path(runs) / f"{run_id}.json"
+
+
+def _resume_selection(
+    graph: TaskGraph, step_records: dict[str, Any]
+) -> tuple[set[str], set[str]]:
+    order = graph.topological_order()
+    retry_steps = {
+        task_id
+        for task_id in order
+        if step_records.get(task_id, {}).get("status")
+        in {"failed", "timed_out", "cancelled"}
+    }
+    if not retry_steps:
+        raise ValueError("run has no failed, timed out, or cancelled steps to resume")
+
+    selected = set(retry_steps)
+    tasks = {task.task_id: task for task in graph.tasks}
+    for task_id in order:
+        if set(tasks[task_id].depends_on) & selected:
+            selected.add(task_id)
+    return retry_steps, selected
 
 
 def _publish_json(
@@ -1204,20 +1233,7 @@ def resume_run(
         record = _read_record(runs, run_id)
         _, graph, concurrency = _read_workflow_document(record["workflow"])
         step_records = record.get("steps", {})
-        retry_steps = {
-            task_id
-            for task_id in graph.topological_order()
-            if step_records.get(task_id, {}).get("status")
-            in {"failed", "timed_out", "cancelled"}
-        }
-        if not retry_steps:
-            raise ValueError("run has no failed, timed out, or cancelled steps to resume")
-
-        selected = set(retry_steps)
-        tasks = {task.task_id: task for task in graph.tasks}
-        for task_id in graph.topological_order():
-            if set(tasks[task_id].depends_on) & selected:
-                selected.add(task_id)
+        _, selected = _resume_selection(graph, step_records)
 
         artifact_store = FileArtifactStore(artifacts)
         allowed_scopes = record.get("artifact_scopes", [])
@@ -1321,6 +1337,63 @@ def resume_run(
         return show_run(run_id, runs=runs, artifacts=artifacts)
 
 
+def preview_resume_run(
+    run_id: str,
+    *,
+    runs: str | Path,
+) -> dict[str, Any]:
+    """Preview which saved workflow steps a resume would execute and reuse."""
+    record = _read_run_record(_run_record_path(runs, run_id), run_id)
+    _, graph, _ = _read_workflow_document(record["workflow"])
+    step_records = record.get("steps", {})
+    retry_steps, selected = _resume_selection(graph, step_records)
+    order = graph.topological_order()
+    outcome_by_id = {
+        row["task_id"]: row
+        for row in record.get("outcomes", {}).get("outcomes", [])
+        if isinstance(row, dict) and isinstance(row.get("task_id"), str)
+    }
+    failed_steps = []
+    for task_id in order:
+        if task_id not in retry_steps:
+            continue
+        error = outcome_by_id.get(task_id, {}).get("error")
+        reason = (
+            redact_credentials(error)
+            if isinstance(error, str) and error.strip()
+            else "历史运行记录未保存错误信息"
+        )
+        failed_steps.append({"step_id": task_id, "reason": reason})
+
+    execute_steps = [task_id for task_id in order if task_id in selected]
+    reuse_steps = [
+        task_id
+        for task_id in order
+        if task_id not in selected
+        and step_records.get(task_id, {}).get("status") == "succeeded"
+    ]
+    skipped_steps = [
+        task_id
+        for task_id in order
+        if step_records.get(task_id, {}).get("status") == "skipped"
+    ]
+    next_steps = [task_id for task_id in execute_steps if task_id not in retry_steps]
+    pending_steps = list(execute_steps)
+    source_status = record.get("status")
+    workflow_id = record.get("workflow", {}).get("id", graph.graph_id)
+    return {
+        "run_id": run_id,
+        "workflow_id": workflow_id,
+        "status": source_status,
+        "source_status": source_status,
+        "failed_steps": failed_steps,
+        "skipped_steps": skipped_steps,
+        "pending_steps": pending_steps,
+        "completed_steps": list(reuse_steps),
+        "next_steps": next_steps,
+        "execute_steps": execute_steps,
+        "reuse_steps": reuse_steps,
+    }
 def resume_human_input(
     run_id: str,
     text: str,

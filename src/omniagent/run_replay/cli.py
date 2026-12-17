@@ -14,6 +14,7 @@ from .runner import (
     list_steps,
     plan_replay,
     plan_saved_replay,
+    preview_resume_run,
     replay_run,
     replay_saved_run,
     resume_run,
@@ -116,9 +117,27 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
     )
     _stores(replay)
 
-    resume = commands.add_parser("resume", help="从已保存的进度恢复工作流运行")
+    resume = commands.add_parser(
+        "resume",
+        help="从已保存的进度恢复工作流运行",
+        description="预览或恢复已保存运行的工作流进度。",
+        epilog=(
+            "示例（请将占位运行 ID 替换为实际 ID）：\n"
+            "  RUN_ID=替换为失败运行编号\n"
+            "  # 只读预览续跑计划\n"
+            "  omniagent run-replay resume \"$RUN_ID\" --preview\n"
+            "  # 确认计划后正式续跑\n"
+            "  omniagent run-replay resume \"$RUN_ID\""
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
     _localize_groups(resume)
     resume.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
+    resume.add_argument(
+        "--preview",
+        action="store_true",
+        help="只读预览续跑计划；不执行步骤、不修改运行记录或产物",
+    )
     _stores(resume)
 
 
@@ -208,6 +227,12 @@ def run_command(args: argparse.Namespace) -> None:
         elif args.run_replay_command == "show":
             result = show_run(args.run_id, runs=args.runs, artifacts=args.artifacts)
         elif args.run_replay_command == "resume":
+            if args.preview:
+                result = preview_resume_run(
+                    args.run_id, runs=args.runs
+                )
+                print(_render_resume_preview(result))
+                return
             result = resume_run(
                 args.run_id,
                 runs=args.runs,
@@ -244,6 +269,40 @@ def _render_resume_progress(step: dict[str, Any]) -> None:
     state = step.get("state", step.get("status", "未知"))
     label = _RESUME_STATUS_LABELS.get(str(state), str(state))
     print(f"恢复进度：步骤 {step_id}，状态：{label}", file=sys.stderr, flush=True)
+
+
+def _render_resume_preview(preview: dict[str, Any]) -> str:
+    status = str(preview.get("source_status", preview.get("status", "未知")))
+    lines = [
+        f"续跑计划预览（只读）：运行 {preview.get('run_id', '未知')}",
+        f"工作流标识：{preview.get('workflow_id', '未知')}",
+        f"原运行状态：{_HISTORY_STATUS_LABELS.get(status, status)}",
+        "未执行任何步骤，也未修改运行记录或产物。",
+        "失败步骤（续跑时将重试）：",
+    ]
+    failed_steps = preview.get("failed_steps", [])
+    if failed_steps:
+        lines.extend(
+            f"  - {step.get('step_id', '未知')}：{step.get('reason', '未记录原因')}"
+            for step in failed_steps
+        )
+    else:
+        lines.append("  无")
+
+    for title, keys in (
+        (
+            "待执行步骤（失败步骤及其下游）——正式续跑时将重新执行",
+            ("execute_steps", "pending_steps"),
+        ),
+        ("复用的成功步骤（不会重新执行）", ("reuse_steps", "completed_steps")),
+        ("原记录中已跳过步骤（历史状态）", ("skipped_steps",)),
+    ):
+        step_ids = next((preview[key] for key in keys if key in preview), [])
+        lines.append(f"{title}：")
+        lines.extend(f"  - {step_id}" for step_id in step_ids)
+        if not step_ids:
+            lines.append("  无")
+    return "\n".join(lines)
 
 
 def _render_comparison(comparison: dict[str, Any]) -> str:
