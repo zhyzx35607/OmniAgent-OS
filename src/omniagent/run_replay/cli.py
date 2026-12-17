@@ -15,6 +15,7 @@ from .runner import (
     plan_replay,
     plan_saved_replay,
     preview_resume_run,
+    render_run_summary,
     replay_run,
     replay_saved_run,
     resume_run,
@@ -73,6 +74,12 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
     create.add_argument(
         "--workflow", required=True, type=Path, metavar="工作流文件", help="工作流定义文件"
     )
+    create.add_argument(
+        "--summary", action="store_true", help="显示易读运行摘要而非 JSON"
+    )
+    create.add_argument(
+        "--summary-output", type=Path, metavar="文件", help="保存易读运行摘要"
+    )
     _stores(create)
 
     list_parser = commands.add_parser("list", help="列出已保存运行中可重放的步骤")
@@ -98,6 +105,14 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
     _localize_groups(show)
     show.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
     _stores(show)
+
+    summary = commands.add_parser("summary", help="查看已保存运行的易读摘要")
+    _localize_groups(summary)
+    summary.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
+    summary.add_argument(
+        "--output", type=Path, metavar="文件", help="将摘要保存到 UTF-8 文件"
+    )
+    _stores(summary)
 
     history = commands.add_parser("history", help="列出可用于比较的已保存工作流运行")
     _localize_groups(history)
@@ -210,6 +225,12 @@ def run_command(args: argparse.Namespace) -> None:
     try:
         if args.run_replay_command == "create":
             result = create_run(args.workflow, runs=args.runs, artifacts=args.artifacts)
+            if args.summary or args.summary_output is not None:
+                detail = show_run(
+                    result["run_id"], runs=args.runs, artifacts=args.artifacts
+                )
+                _print_run_summary(detail, args.summary_output)
+                return
         elif args.run_replay_command == "history":
             result = RunComparisonStore(args.runs, Path("omniagent-artifacts")).list_runs(
                 name=args.name,
@@ -254,6 +275,10 @@ def run_command(args: argparse.Namespace) -> None:
                 )
         elif args.run_replay_command == "show":
             result = show_run(args.run_id, runs=args.runs, artifacts=args.artifacts)
+        elif args.run_replay_command == "summary":
+            result = show_run(args.run_id, runs=args.runs, artifacts=args.artifacts)
+            _print_run_summary(result, args.output)
+            return
         elif args.run_replay_command == "resume":
             if args.preview:
                 result = preview_resume_run(
@@ -290,6 +315,16 @@ def run_command(args: argparse.Namespace) -> None:
             file=sys.stderr,
         )
         raise SystemExit(2) from error
+
+
+def _print_run_summary(run: dict[str, Any], output: Path | None = None) -> None:
+    summary = render_run_summary(run) + "\n"
+    if output is not None:
+        try:
+            output.write_text(summary, encoding="utf-8")
+        except (OSError, ValueError) as error:
+            raise ValueError(f"无法保存运行摘要到 {output}：{error}") from error
+    print(summary, end="")
 
 
 def _render_resume_progress(step: dict[str, Any]) -> None:
