@@ -50,6 +50,7 @@ jobs:
       - name: 验证多次任务运行的并排比较
         run: python scripts/smoke_run_comparison.py
       - run: python scripts/smoke_run_timeline.py
+      - run: python scripts/smoke_run_record_export.py
       - run: pytest -q --junitxml=pytest-results.xml
       - run: cargo test --all-targets
         working-directory: omniagent/trace_graph

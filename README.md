@@ -9,7 +9,7 @@ OmniAgent-OS 是一个轻量级 Python 智能体工作流框架。它提供可�
 - 在模板库保存、浏览、导入和导出工作流模板，并从模板创建可编辑副本；也可将 CSV 行或目录中的文件提交给工作流批量处理。
 - 查看、预览、下载和打包运行成果，查询事件记录，并从检查点恢复。
 - 从工作流运行详情选择基准运行，并排查看两次运行的阶段状态、耗时和最终输出。
-- 从运行详情页或 CLI 导出包含输入、步骤输出、状态、耗时和最终结果的 Markdown、HTML 报告。
+- 从运行详情页或 CLI 导出包含步骤输出、状态、耗时和最终结果的 JSON、Markdown 报告；分享前可检查并脱敏内容。
 - 使用能力授权、JSON Schema 校验和超时控制约束工具调用；可连接支持的模型服务，也可使用无需模型的本地工作流操作。
 
 ## 环境与安装
@@ -240,6 +240,20 @@ omniagent run-replay history --runs "$RUNS" \
 omniagent run-replay history --runs "$RUNS" --status failed --format json
 omniagent run-replay show "$RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
 ```
+
+### 导出已保存的运行记录
+
+先用 `history` 查找可用的运行编号，再将已保存运行记录导出为 JSON（供程序处理）或 Markdown（便于阅读）。导出读取运行详情，不会重新运行工作流或改写原记录；`--runs` 应指向保存该记录的目录。默认输出到终端，使用 `--output` 可保存为 UTF-8 文件：
+
+```sh
+omniagent run-replay history --runs "$RUNS" --format text
+omniagent run-replay export "$RUN_ID" --runs "$RUNS" \
+  --format json --output "$RUN_ID.json"
+omniagent run-replay export "$RUN_ID" --runs "$RUNS" \
+  --format markdown --output "$RUN_ID.md"
+```
+
+若提示未找到运行记录，请确认 `$RUN_ID` 来自该目录的历史列表，并检查 `--runs` 是否指向创建运行时使用的目录。导出内容包含步骤结果和耗时，分享前请检查其中是否含有不应公开的信息。
 
 ### 查看单次运行时间线
 
