@@ -39,6 +39,7 @@ def test_full_replay_uses_saved_workflow_and_links_both_runs(tmp_path):
     assert saved_source["linked_runs"] == {
         "source_run_id": None,
         "replay_run_ids": [replay["run_id"]],
+        "retry_run_ids": [],
     }
     assert saved_source["replay_action"]["review"] == (
         f"omniagent run-replay plan {source['run_id']} [--input TASK=JSON]"

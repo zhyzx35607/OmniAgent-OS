@@ -857,6 +857,11 @@ def test_cli_history_summarizes_runs_links_to_show_and_handles_empty_results(
     record = json.loads(
         (runs / f"{created['run_id']}.json").read_text(encoding="utf-8")
     )
+    record["kind"] = "retry"
+    record["source_run_id"] = "source-run-id"
+    (runs / f"{created['run_id']}.json").write_text(
+        json.dumps(record), encoding="utf-8"
+    )
 
     history = invoke(
         "run-replay",
@@ -873,6 +878,8 @@ def test_cli_history_summarizes_runs_links_to_show_and_handles_empty_results(
     assert "运行历史（共 1 条）" in history.out
     assert "History Summary Workflow" in history.out
     assert "成功" in history.out
+    assert "类型：重试运行" in history.out
+    assert "来源运行 ID：source-run-id" in history.out
     assert record["created_at"] in history.out
     assert "步骤数：1" in history.out
     assert f"/run-replay/{created['run_id']}" in history.out

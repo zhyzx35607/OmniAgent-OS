@@ -45,6 +45,8 @@ jobs:
         run: python scripts/smoke_task_artifact_bundle.py
       - name: 验证失败步骤恢复与结果持久化
         run: python scripts/smoke_task_resume.py
+      - name: 验证失败步骤重试与运行记录关联
+        run: python scripts/smoke_retry_failed_step.py
       - name: 验证多次任务运行的并排比较
         run: python scripts/smoke_run_comparison.py
       - run: pytest -q --junitxml=pytest-results.xml

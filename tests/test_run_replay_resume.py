@@ -2,7 +2,12 @@ import json
 import sys
 
 from omniagent.cli import main
-from omniagent.run_replay.runner import create_run, resume_run, show_run
+from omniagent.run_replay.runner import (
+    create_run,
+    resume_run,
+    retry_failed_run,
+    show_run,
+)
 
 
 def test_cli_resumes_failed_steps_in_the_original_run(
@@ -109,6 +114,7 @@ def test_cli_resumes_failed_steps_in_the_original_run(
     assert shown["linked_runs"] == {
         "source_run_id": None,
         "replay_run_ids": [],
+        "retry_run_ids": [],
     }
 
 
@@ -215,3 +221,142 @@ def test_resume_retries_cancelled_steps(tmp_path):
 
     assert resumed["status"] == "succeeded"
     assert [step["status"] for step in resumed["steps"]] == ["succeeded", "succeeded"]
+
+
+def test_retry_failed_run_preserves_source_and_reuses_successful_outputs(
+    tmp_path, monkeypatch
+):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow = tmp_path / "workflow.json"
+    workflow.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "retry-failed-output",
+                "tasks": [
+                    {
+                        "id": "finish",
+                        "depends_on": ["write_report"],
+                        "payload": {"operation": "append", "suffix": " [complete]"},
+                    },
+                    {
+                        "id": "write_report",
+                        "depends_on": ["prepare"],
+                        "payload": {
+                            "operation": "write_file",
+                            "filename": "report.txt",
+                        },
+                    },
+                    {
+                        "id": "prepare",
+                        "payload": {"operation": "copy", "input": "Source text"},
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    blocker = tmp_path / "workflow-output"
+    blocker.write_text("temporarily blocks workflow output", encoding="utf-8")
+
+    source = create_run(workflow, runs=runs, artifacts=artifacts)
+    source_path = runs / f"{source['run_id']}.json"
+    source_bytes = source_path.read_bytes()
+    source_record = json.loads(source_bytes)
+    prepare_ref = source_record["steps"]["prepare"]["output_ref"]
+    assert source["status"] == "failed"
+
+    blocker.unlink()
+    retried = retry_failed_run(source["run_id"], runs=runs, artifacts=artifacts)
+    retry_record = json.loads(
+        (runs / f"{retried['run_id']}.json").read_text(encoding="utf-8")
+    )
+
+    assert source_path.read_bytes() == source_bytes
+    assert retried["kind"] == "retry"
+    assert retried["run_id"] != source["run_id"]
+    assert retried["original_run_id"] == retried["source_run_id"] == source["run_id"]
+    assert retried["status"] == "succeeded"
+    assert retried["reused_steps"] == ["prepare"]
+    assert retried["executed_steps"] == ["write_report", "finish"]
+    assert retry_record["steps"]["prepare"]["output_ref"] == prepare_ref
+    assert set(retry_record["artifact_scopes"]) == {source["run_id"], retried["run_id"]}
+
+    details = show_run(retried["run_id"], runs=runs, artifacts=artifacts)
+    steps = {step["step_id"]: step for step in details["steps"]}
+    assert steps["prepare"]["output"] == "Source text"
+    assert steps["write_report"]["output"]["path"] == str(
+        tmp_path / "workflow-output" / retried["run_id"] / "report.txt"
+    )
+    assert (tmp_path / "workflow-output" / retried["run_id"] / "report.txt").read_text(
+        encoding="utf-8"
+    ) == "Source text"
+    assert show_run(source["run_id"], runs=runs, artifacts=artifacts)["linked_runs"] == {
+        "source_run_id": None,
+        "replay_run_ids": [],
+        "retry_run_ids": [retried["run_id"]],
+    }
+
+
+def test_retry_failed_run_reevaluates_conditional_branches(tmp_path, monkeypatch):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow = tmp_path / "workflow.json"
+    workflow.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "retry-conditional-branch",
+                "tasks": [
+                    {
+                        "id": "failure_branch",
+                        "depends_on": ["source"],
+                        "payload": {
+                            "operation": "copy",
+                            "input": "source failed",
+                            "condition": {"task": "source", "state": "failed"},
+                        },
+                    },
+                    {
+                        "id": "success_branch",
+                        "depends_on": ["source"],
+                        "payload": {
+                            "operation": "copy",
+                            "input": "source succeeded",
+                            "condition": {"task": "source", "state": "succeeded"},
+                        },
+                    },
+                    {
+                        "id": "source",
+                        "payload": {
+                            "operation": "write_file",
+                            "filename": "source.txt",
+                        },
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    blocker = tmp_path / "workflow-output"
+    blocker.write_text("temporarily blocks workflow output", encoding="utf-8")
+
+    source = create_run(workflow, runs=runs, artifacts=artifacts)
+    assert source["status"] == "failed"
+    blocker.unlink()
+
+    retried = retry_failed_run(source["run_id"], runs=runs, artifacts=artifacts)
+    details = show_run(retried["run_id"], runs=runs, artifacts=artifacts)
+
+    assert retried["status"] == "succeeded"
+    assert retried["selected_branch_task_ids"] == ["success_branch"]
+    assert {
+        row["step_id"]: row["actual_state"] for row in details["condition_results"]
+    } == {"failure_branch": "succeeded", "success_branch": "succeeded"}
+    assert [step["step_id"] for step in details["steps"]] == [
+        "source",
+        "success_branch",
+    ]
