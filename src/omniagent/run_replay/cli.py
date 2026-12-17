@@ -23,6 +23,7 @@ from .runner import (
     replay_run,
     replay_saved_run,
     resume_run,
+    retry_failed_run,
     show_run,
 )
 
@@ -215,6 +216,22 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
     _localize_groups(rerun)
     rerun.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
     _stores(rerun)
+
+    retry_failed = commands.add_parser(
+        "retry-failed",
+        help="为已保存运行中的失败步骤创建一次关联重试",
+        description="基于已保存运行创建关联的新运行，仅重试失败步骤；来源运行记录保持不变。",
+        epilog=(
+            "示例（先从失败记录中取得运行 ID）：\n"
+            "  omniagent run-replay history --status failed --format text\n"
+            "  omniagent run-replay retry-failed <运行ID> "
+            "--runs omniagent-runs --artifacts omniagent-artifacts"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    _localize_groups(retry_failed)
+    retry_failed.add_argument("run_id", metavar="运行ID", help="已保存失败运行的 ID")
+    _stores(retry_failed)
 
     resume = commands.add_parser(
         "resume",
@@ -419,6 +436,13 @@ def run_command(args: argparse.Namespace) -> None:
                 artifacts=args.artifacts,
                 on_step=_render_resume_progress,
             )
+        elif args.run_replay_command == "retry-failed":
+            result = retry_failed_run(
+                args.run_id,
+                runs=args.runs,
+                artifacts=args.artifacts,
+                on_step=_render_retry_progress,
+            )
         else:
             if args.step:
                 result = replay_run(
@@ -496,6 +520,13 @@ def _render_resume_progress(step: dict[str, Any]) -> None:
     state = step.get("state", step.get("status", "未知"))
     label = _RESUME_STATUS_LABELS.get(str(state), str(state))
     print(f"恢复进度：步骤 {step_id}，状态：{label}", file=sys.stderr, flush=True)
+
+
+def _render_retry_progress(step: dict[str, Any]) -> None:
+    step_id = step.get("task_id", step.get("step_id", "未知"))
+    state = step.get("state", step.get("status", "未知"))
+    label = _RESUME_STATUS_LABELS.get(str(state), str(state))
+    print(f"重试进度：步骤 {step_id}，状态：{label}", file=sys.stderr, flush=True)
 
 
 def _render_resume_preview(preview: dict[str, Any]) -> str:
@@ -851,9 +882,11 @@ def _render_history(runs: list[dict[str, Any]]) -> str:
             or run.get("start_time")
             or "未知"
         )
-        kind = {"original": "原始运行", "replay": "重放运行"}.get(
-            str(run.get("kind", "")), run.get("kind", "未知")
-        )
+        kind = {
+            "original": "原始运行",
+            "replay": "重放运行",
+            "retry": "重试运行",
+        }.get(str(run.get("kind", "")), run.get("kind", "未知"))
         lines.append(
             f"- 工作流：{workflow_name} | 状态：{status_label} | 创建时间：{created_at}"
         )
@@ -861,6 +894,9 @@ def _render_history(runs: list[dict[str, Any]]) -> str:
             f"  运行 ID：{run.get('run_id', '未知')} | 类型：{kind} | "
             f"步骤数：{run.get('step_count', '未知')} | 详情：{run.get('detail_url', '未知')}"
         )
+        source_run_id = run.get("source_run_id")
+        if isinstance(source_run_id, str) and source_run_id:
+            lines.append(f"  来源运行 ID：{source_run_id}")
         lines.append(f"  结果摘要：{_render_history_result_summary(run, status_label)}")
         lines.append(f"  查看详情：omniagent run-replay show {run.get('run_id', '运行ID')}")
     return "\n".join(lines)

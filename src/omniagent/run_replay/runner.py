@@ -1399,6 +1399,135 @@ def resume_run(
         return show_run(run_id, runs=runs, artifacts=artifacts)
 
 
+def retry_failed_run(
+    run_id: str,
+    *,
+    runs: str | Path,
+    artifacts: str | Path,
+    on_step: Callable[[dict[str, Any]], None] | None = None,
+    output_directory: str | Path | None = None,
+) -> dict[str, Any]:
+    """Create a linked run that retries unsuccessful steps and their descendants."""
+    with _RUN_LOCKS_GUARD:
+        lock = _RUN_LOCKS.setdefault(run_id, threading.RLock())
+    with lock:
+        source = _read_record(runs, run_id)
+        _, graph, concurrency = _read_workflow_document(source["workflow"])
+        source_steps = source.get("steps", {})
+        _, selected = _resume_selection(graph, source_steps)
+
+        artifact_store = FileArtifactStore(artifacts)
+        allowed_scopes = source.get("artifact_scopes", [])
+        cached: dict[str, Any] = {}
+        cached_states: dict[str, str] = {}
+        preserved_steps: dict[str, dict[str, Any]] = {}
+        for task in graph.tasks:
+            task_id = task.task_id
+            if task_id in selected:
+                continue
+            step = source_steps.get(task_id, {})
+            preserved_steps[task_id] = dict(step)
+            state = step.get("status")
+            if state is not None:
+                cached_states[task_id] = state
+            if state == "succeeded":
+                if not step.get("output_ref"):
+                    raise ValueError(f"completed step {task_id!r} has no saved output")
+                cached[task_id] = _read_json_artifact(
+                    artifact_store, step["output_ref"], allowed_scopes
+                )
+
+        retry_id = uuid.uuid4().hex
+        created_at = datetime.now(UTC).isoformat(timespec="seconds")
+        started_ns = time.monotonic_ns()
+        outcomes, _, executed = _execute_workflow(
+            graph,
+            concurrency,
+            cached=cached,
+            cached_states=cached_states,
+            execute_steps=selected,
+            on_step=on_step,
+            run_id=retry_id,
+            output_directory=output_directory,
+        )
+
+        previous_outcomes = source.get("outcomes", {})
+        previous_rows = {
+            row["task_id"]: row
+            for row in previous_outcomes.get("outcomes", [])
+            if isinstance(row, dict) and isinstance(row.get("task_id"), str)
+        }
+        for row in outcomes["outcomes"]:
+            task_id = row["task_id"]
+            previous = previous_rows.get(task_id)
+            if task_id not in selected and previous is not None:
+                result = row.get("result")
+                row.update(previous)
+                if result is not None:
+                    row["result"] = result
+
+        outcomes["events"] = outcomes.get("events", [])
+        condition_results_by_id = {
+            row["step_id"]: row
+            for row in previous_outcomes.get("condition_results", [])
+            if isinstance(row, dict) and isinstance(row.get("step_id"), str)
+        }
+        condition_results_by_id.update({
+            row["step_id"]: row
+            for row in outcomes.get("condition_results", [])
+            if isinstance(row, dict) and isinstance(row.get("step_id"), str)
+        })
+        outcomes["condition_results"] = [
+            condition_results_by_id[task_id]
+            for task_id in graph.topological_order()
+            if task_id in condition_results_by_id
+        ]
+        outcomes["selected_branch_task_ids"] = [
+            row["step_id"]
+            for row in outcomes["condition_results"]
+            if row.get("matched")
+        ]
+
+        retry_steps = _save_step_artifacts(
+            artifact_store,
+            graph,
+            retry_id,
+            outcomes,
+            source_run_id=run_id,
+            boundary_step=None,
+            reused_steps=preserved_steps,
+        )
+        record = {
+            "schema_version": SCHEMA_VERSION,
+            "run_id": retry_id,
+            "created_at": created_at,
+            "duration_ms": (time.monotonic_ns() - started_ns) / 1_000_000,
+            "kind": "retry",
+            "source_run_id": run_id,
+            "boundary_step": None,
+            "status": outcomes["status"],
+            "workflow": source["workflow"],
+            "outcomes": _record_outcomes(outcomes),
+            "steps": retry_steps,
+            "approvals": [],
+            "reused_steps": [
+                task_id for task_id in graph.topological_order()
+                if task_id not in selected
+                and source_steps.get(task_id, {}).get("status") == "succeeded"
+            ],
+            "executed_steps": [
+                task_id for task_id in graph.topological_order() if task_id in selected
+            ],
+            "artifact_scopes": sorted(set(allowed_scopes) | {retry_id}),
+        }
+        _write_record(_runs_dir(runs) / f"{retry_id}.json", record)
+        return {
+            **_summary(record),
+            "original_run_id": run_id,
+            "retry_run_id": retry_id,
+        }
+
+
 def preview_resume_run(
     run_id: str,
     *,
@@ -1680,6 +1809,7 @@ def decide_approval(
 def _linked_runs(runs: str | Path, record: dict[str, Any]) -> dict[str, Any]:
     run_id = record["run_id"]
     replays = []
+    retries = []
     for path in _runs_dir(runs).glob("*.json"):
         if path.stem == run_id or not _RUN_ID.fullmatch(path.stem):
             continue
@@ -1689,8 +1819,15 @@ def _linked_runs(runs: str | Path, record: dict[str, Any]) -> dict[str, Any]:
             continue
         if (isinstance(candidate, dict) and candidate.get("run_id") == path.stem
                 and candidate.get("source_run_id") == run_id):
-            replays.append(candidate["run_id"])
-    return {"source_run_id": record.get("source_run_id"), "replay_run_ids": sorted(replays)}
+            if candidate.get("kind") == "retry":
+                retries.append(candidate["run_id"])
+            else:
+                replays.append(candidate["run_id"])
+    return {
+        "source_run_id": record.get("source_run_id"),
+        "replay_run_ids": sorted(replays),
+        "retry_run_ids": sorted(retries),
+    }
 
 
 def replay_run(

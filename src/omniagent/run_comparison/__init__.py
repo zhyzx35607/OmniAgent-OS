@@ -139,6 +139,7 @@ class RunComparisonStore:
                     "run_id": record["run_id"],
                     "status": run_status,
                     "kind": record.get("kind", "unknown"),
+                    "source_run_id": record.get("source_run_id"),
                     "workflow_id": workflow_id,
                     "workflow_name": workflow_name,
                     "task_names": task_names,

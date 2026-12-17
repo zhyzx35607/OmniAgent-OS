@@ -8,6 +8,7 @@ from .runner import (
     replay_run,
     replay_saved_run,
     resume_run,
+    retry_failed_run,
     show_run,
 )
 
@@ -18,6 +19,7 @@ __all__ = [
     "plan_saved_replay",
     "replay_run",
     "replay_saved_run",
+    "retry_failed_run",
     "resume_run",
     "show_run",
 ]
