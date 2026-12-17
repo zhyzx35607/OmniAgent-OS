@@ -139,6 +139,93 @@ def _write_workflow_file(
     return str(target)
 
 
+def _begin_execution_attempt(
+    task_id: str,
+    timeline: list[dict[str, Any]],
+    attempts_by_task: dict[str, int],
+    order: list[int],
+    lock: threading.Lock,
+) -> tuple[dict[str, Any], int]:
+    with lock:
+        attempts_by_task[task_id] = attempts_by_task.get(task_id, 0) + 1
+        entry = {
+            "step_id": task_id,
+            "step_started_at": datetime.now(UTC).isoformat(timespec="microseconds"),
+            "start_order": order[0],
+            "attempt": attempts_by_task[task_id],
+        }
+        order[0] += 1
+        timeline.append(entry)
+        return entry, time.monotonic_ns()
+
+
+def _finish_execution_attempt(entry: dict[str, Any], started_ns: int) -> None:
+    entry["duration_ms"] = (time.monotonic_ns() - started_ns) / 1_000_000
+
+
+def _append_execution_timeline(
+    previous: list[dict[str, Any]] | None,
+    current: list[dict[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    """Append newly observed attempts without inventing data for legacy runs."""
+    old_entries = [dict(entry) for entry in (previous or []) if isinstance(entry, dict)]
+    new_entries = [dict(entry) for entry in (current or []) if isinstance(entry, dict)]
+    next_order = max(
+        (entry["start_order"] for entry in old_entries
+         if type(entry.get("start_order")) is int),
+        default=0,
+    ) + 1
+    prior_attempts: dict[str, int] = {}
+    for entry in old_entries:
+        step_id = entry.get("step_id")
+        attempt = entry.get("attempt")
+        if isinstance(step_id, str) and type(attempt) is int:
+            prior_attempts[step_id] = max(prior_attempts.get(step_id, 0), attempt)
+    for offset, entry in enumerate(new_entries):
+        entry["start_order"] = next_order + offset
+        step_id = entry.get("step_id")
+        attempt = entry.get("attempt")
+        if isinstance(step_id, str) and type(attempt) is int:
+            entry["attempt"] = prior_attempts.get(step_id, 0) + attempt
+    return [*old_entries, *new_entries]
+
+
+class _ExecutionTimelineRecorder:
+    def __init__(self) -> None:
+        self.entries: list[dict[str, Any]] = []
+        self._attempts_by_task: dict[str, int] = {}
+        self._order = [1]
+        self._active: dict[str, tuple[dict[str, Any], int]] = {}
+        self._lock = threading.RLock()
+
+    def observe(self, event: dict[str, Any]) -> None:
+        if event.get("type") != "transition":
+            return
+        task_id = event.get("task_id")
+        if not isinstance(task_id, str):
+            return
+        state = event.get("state")
+        with self._lock:
+            if state == TaskState.RUNNING.value:
+                entry, started_ns = _begin_execution_attempt(
+                    task_id,
+                    self.entries,
+                    self._attempts_by_task,
+                    self._order,
+                    self._lock,
+                )
+                self._active[task_id] = (entry, started_ns)
+                return
+            active = self._active.pop(task_id, None)
+            if active is None:
+                return
+            entry, started_ns = active
+            _finish_execution_attempt(entry, started_ns)
+            entry["status"] = (
+                "failed" if event.get("decision") == "retry" else state
+            )
+
+
 def _run_graph(
     graph: TaskGraph,
     concurrency: int,
@@ -149,6 +236,7 @@ def _run_graph(
     awaiting_step: str | None = None,
     awaiting_status: str = "awaiting_approval",
     on_step: Callable[[dict[str, Any]], None] | None = None,
+    timeline_recorder: _ExecutionTimelineRecorder | None = None,
     run_id: str | None = None,
     output_directory: str | Path | None = None,
     pause_at_gate: bool = False,
@@ -181,6 +269,7 @@ def _run_graph(
             awaiting_step=awaiting_step,
             awaiting_status=awaiting_status,
             on_step=on_step,
+            timeline_recorder=timeline_recorder,
             run_id=run_id,
             output_directory=output_directory,
             pause_at_gate=pause_at_gate,
@@ -258,6 +347,8 @@ def _run_graph(
             duration_ns[task.task_id] += time.monotonic_ns() - started_ns
 
     def emit_progress(event: dict[str, Any]) -> None:
+        if timeline_recorder is not None:
+            timeline_recorder.observe(event)
         if on_step is not None and event.get("type") == "transition":
             outcome = engine_holder["engine"].outcomes[event["task_id"]]
             on_step(outcome.to_dict())
@@ -325,6 +416,7 @@ def _run_conditional_graph(
     awaiting_step: str | None,
     awaiting_status: str,
     on_step: Callable[[dict[str, Any]], None] | None,
+    timeline_recorder: _ExecutionTimelineRecorder | None,
     run_id: str | None,
     output_directory: str | Path | None,
     pause_at_gate: bool,
@@ -482,6 +574,8 @@ def _run_conditional_graph(
             event: dict[str, Any], current_engine: dict[str, ExecutionEngine] = engine_holder
         ) -> None:
             events.append(event)
+            if timeline_recorder is not None:
+                timeline_recorder.observe(event)
             if on_step is not None and event.get("type") == "transition":
                 outcome = current_engine["engine"].outcomes[event["task_id"]]
                 on_step(outcome.to_dict())
@@ -574,6 +668,7 @@ def _execute_workflow(
         if gate_step is not None and tasks[gate_step].payload.get("type") == "human_input"
         else "awaiting_approval"
     )
+    timeline_recorder = _ExecutionTimelineRecorder()
     outcomes = _run_graph(
         graph,
         concurrency,
@@ -583,6 +678,7 @@ def _execute_workflow(
         awaiting_step=gate_step,
         awaiting_status=awaiting_status,
         on_step=on_step,
+        timeline_recorder=timeline_recorder,
         run_id=run_id,
         output_directory=output_directory,
         pause_at_gate=has_conditions,
@@ -597,6 +693,7 @@ def _execute_workflow(
         executed_steps = [task_id for task_id in graph.topological_order() if task_id in executed]
     else:
         executed_steps = [task_id for task_id in graph.topological_order() if task_id in selected]
+    outcomes["execution_timeline"] = timeline_recorder.entries
     return outcomes, gate_step, executed_steps
 
 
@@ -816,7 +913,7 @@ def _record_outcomes(outcomes: dict[str, Any]) -> dict[str, Any]:
         **{
             key: value
             for key, value in outcomes.items()
-            if key not in {"outcomes", "duration_ms_by_task"}
+            if key not in {"outcomes", "duration_ms_by_task", "execution_timeline"}
         },
         "outcomes": [
             {key: value for key, value in row.items() if key != "result"}
@@ -852,6 +949,7 @@ def create_run(
         "boundary_step": None,
         "status": outcomes["status"],
         "workflow": workflow,
+        "execution_timeline": outcomes.get("execution_timeline", []),
         "outcomes": _record_outcomes(outcomes),
         "steps": saved_steps,
         "approvals": [],
@@ -966,6 +1064,7 @@ def replay_saved_run(
             **source["workflow"],
             "tasks": [task.to_dict() for task in replay_graph.tasks],
         },
+        "execution_timeline": outcomes.get("execution_timeline", []),
         "outcomes": _record_outcomes(outcomes),
         "steps": replay_steps,
         "approvals": [],
@@ -1004,6 +1103,75 @@ def list_steps(
             for task_id in graph.topological_order() if task_id in step_records
         ],
     }
+
+
+def run_timeline(
+    run_id: str,
+    *,
+    runs: str | Path,
+) -> dict[str, Any]:
+    """Return saved execution attempts and placeholders for steps without attempts."""
+    record = _read_record(runs, run_id)
+    graph = _graph_from_record(record)
+    timeline = record.get("execution_timeline", [])
+    entries = [entry for entry in timeline if isinstance(entry, dict)] if isinstance(
+        timeline, list
+    ) else []
+    steps = [dict(entry) for entry in entries]
+    recorded_step_ids = {
+        entry.get("step_id") for entry in entries
+        if isinstance(entry.get("step_id"), str)
+    }
+
+    saved_steps = record.get("steps", {})
+    outcome_rows = record.get("outcomes", {}).get("outcomes", [])
+    outcome_by_id = {
+        row["task_id"]: row
+        for row in outcome_rows
+        if isinstance(row, dict) and isinstance(row.get("task_id"), str)
+    }
+    absent_step_ids = []
+    for task_id in graph.topological_order():
+        if task_id in recorded_step_ids:
+            continue
+        absent_step_ids.append(task_id)
+        saved_step = saved_steps.get(task_id, {}) if isinstance(saved_steps, dict) else {}
+        status = saved_step.get("status") if isinstance(saved_step, dict) else None
+        if not isinstance(status, str):
+            outcome = outcome_by_id.get(task_id, {})
+            status = outcome.get("state") if isinstance(outcome, dict) else None
+        steps.append({
+            "step_id": task_id,
+            "status": status if isinstance(status, str) else "missing",
+            "start_order": None,
+            "step_started_at": None,
+            "duration_ms": None,
+        })
+
+    result = {
+        "run_id": run_id,
+        "status": record.get("status", "unknown"),
+        "steps": steps,
+    }
+    existing_missing = record.get("missing_steps")
+    if isinstance(existing_missing, list):
+        absent_step_ids = [
+            *[item for item in existing_missing if isinstance(item, str)],
+            *[item for item in absent_step_ids if item not in existing_missing],
+        ]
+    if absent_step_ids:
+        result["missing_steps"] = absent_step_ids
+    for key in (
+        "record_complete",
+        "timeline_complete",
+        "is_complete",
+        "record_completeness",
+        "record_integrity",
+        "integrity",
+    ):
+        if key in record:
+            result[key] = record[key]
+    return result
 
 
 def _graph_from_record(record: dict[str, Any]) -> TaskGraph:
@@ -1390,6 +1558,9 @@ def resume_run(
                 else "succeeded"
             )
         record["status"] = outcomes["status"]
+        record["execution_timeline"] = _append_execution_timeline(
+            record.get("execution_timeline"), outcomes.get("execution_timeline")
+        )
         record["outcomes"] = _record_outcomes(outcomes)
         completed = set(record.get("executed_steps", [])) | set(executed)
         record["executed_steps"] = [
@@ -1507,6 +1678,7 @@ def retry_failed_run(
             "boundary_step": None,
             "status": outcomes["status"],
             "workflow": source["workflow"],
+            "execution_timeline": outcomes.get("execution_timeline", []),
             "outcomes": _record_outcomes(outcomes),
             "steps": retry_steps,
             "approvals": [],
@@ -1688,6 +1860,9 @@ def resume_human_input(
             "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
         })
         record["status"] = outcomes["status"]
+        record["execution_timeline"] = _append_execution_timeline(
+            record.get("execution_timeline"), outcomes.get("execution_timeline")
+        )
         record["outcomes"] = _record_outcomes(outcomes)
         completed = set(record.get("executed_steps", [])) | set(executed)
         record["executed_steps"] = [
@@ -1797,6 +1972,9 @@ def decide_approval(
         if record.get("duration_ms") is not None:
             record["duration_ms"] += (time.monotonic_ns() - started_ns) / 1_000_000
         record["status"] = outcomes["status"]
+        record["execution_timeline"] = _append_execution_timeline(
+            record.get("execution_timeline"), outcomes.get("execution_timeline")
+        )
         record["outcomes"] = _record_outcomes(outcomes)
         completed = set(record.get("executed_steps", [])) | set(executed)
         record["executed_steps"] = [
@@ -1885,6 +2063,7 @@ def replay_run(
             **source["workflow"],
             "tasks": [task.to_dict() for task in replay_graph.tasks],
         },
+        "execution_timeline": outcomes.get("execution_timeline", []),
         "outcomes": _record_outcomes(outcomes),
         "steps": replay_steps,
         "approvals": [],

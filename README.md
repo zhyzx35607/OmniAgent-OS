@@ -241,6 +241,14 @@ omniagent run-replay history --runs "$RUNS" --status failed --format json
 omniagent run-replay show "$RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
 ```
 
+### 查看单次运行时间线
+
+`timeline` 根据已保存的运行记录展示时间线，便于快速回顾运行过程。它只读取持久化记录，不会重放任务或改变执行行为；旧记录或记录缺少时间线所需字段时，命令会提示信息，不会推测或补造数据：
+
+```sh
+omniagent run-replay timeline "$RUN_ID" --runs "$RUNS"
+```
+
 ### 筛选单次运行的步骤日志
 
 `history` 用于查找运行；找到运行 ID 后，使用 `omniagent run-replay logs RUN_ID`（别名 `filter`）筛选该次运行中的步骤记录。步骤 ID、状态和关键词条件会同时生效；重复指定多个步骤 ID 时，任一 ID 匹配即可，重复指定多个关键词时则要求每个关键词都在该步骤的 ID、输入、输出或错误文本中匹配（不区分大小写的子串匹配）。
