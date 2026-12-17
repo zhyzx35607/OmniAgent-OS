@@ -77,8 +77,8 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="omniagent-run-comparison-") as directory:
         workspace = Path(directory)
         fixtures = workspace / "fixtures"
-        runs = workspace / "runs"
-        artifacts = workspace / "artifacts"
+        runs = workspace / "run-replay"
+        artifacts = workspace / "run-replay-artifacts"
         environment_tmp = workspace / "tmp"
         fixtures.mkdir()
         environment_tmp.mkdir()
@@ -204,6 +204,38 @@ def main() -> int:
         assert steps["added"]["change"] == "added"
         assert steps["added"]["left"] is None
 
+        report_path = workspace / "comparison.md"
+        markdown_result = run_cli(
+            "compare",
+            left_run_id,
+            right_run_id,
+            "--runs",
+            str(runs),
+            "--artifacts",
+            str(artifacts),
+            "--format",
+            "markdown",
+            "--output",
+            str(report_path),
+            cwd=workspace,
+            env=env,
+        )
+        assert markdown_result.returncode == 0, markdown_result.stderr
+        assert markdown_result.stdout.strip() == f"已保存 Markdown 比较报告：{report_path}"
+        exported_report = report_path.read_text(encoding="utf-8")
+        assert exported_report.startswith(
+            f"# 运行比较：{left_run_id} ↔ {right_run_id}\n"
+        )
+        assert "运行状态：成功 ↔ 成功" in exported_report
+        assert "比较结果：有差异" in exported_report
+        assert '"耗时（秒）": 0' in exported_report
+        assert "| stable | 未变化 |" in exported_report
+        assert "| changed | 有变化 |" in exported_report
+        assert "| removed | 已移除 |" in exported_report
+        assert "| added | 新增 |" in exported_report
+        assert '"输入": {"dependencies": {}, "payload": {"input": "before"' in exported_report
+        assert '"输入": {"dependencies": {}, "payload": {"input": "after"' in exported_report
+
         invalid_result = run_cli(
             "compare",
             "invalid-id",
@@ -242,7 +274,7 @@ def main() -> int:
 
         print(
             f"通过：CLI 比较 {left_run_id} 与 {right_run_id}，"
-            "并验证了步骤标签、JSON 差异和中文错误诊断。"
+            "验证了文本/JSON 差异、Markdown 文件导出及中文错误诊断。"
         )
     return 0
 

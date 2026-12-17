@@ -139,7 +139,16 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
     compare.add_argument("right_run_id", metavar="右侧运行ID", help="第二次执行的运行 ID")
     _stores(compare)
     compare.add_argument(
-        "--format", choices=("text", "json"), default="text", help="选择易读文本或 JSON 输出"
+        "--format",
+        choices=("text", "markdown", "json"),
+        default="text",
+        help="选择易读文本、Markdown 或 JSON 输出",
+    )
+    compare.add_argument(
+        "--output",
+        type=Path,
+        metavar="文件",
+        help="将 Markdown 比较报告保存到 UTF-8 文件（需配合 --format markdown）",
     )
 
     replay = commands.add_parser("replay", help="使用修改后的输入重放已保存的运行")
@@ -244,6 +253,8 @@ def run_command(args: argparse.Namespace) -> None:
             if not result:
                 print("未找到符合条件的运行记录。", file=sys.stderr)
         elif args.run_replay_command == "compare":
+            if args.output is not None and args.format != "markdown":
+                raise ValueError("--output 仅支持 --format markdown。")
             try:
                 result = RunComparisonStore(args.runs, args.artifacts).compare(
                     args.left_run_id, args.right_run_id
@@ -255,6 +266,19 @@ def run_command(args: argparse.Namespace) -> None:
                 raise ValueError(message) from error
             if args.format == "text":
                 print(_render_comparison(result))
+                return
+            if args.format == "markdown":
+                report = _render_comparison_markdown(result)
+                if args.output is None:
+                    print(report)
+                else:
+                    try:
+                        args.output.write_text(report + "\n", encoding="utf-8")
+                    except OSError as error:
+                        raise ValueError(
+                            f"无法保存 Markdown 比较报告到 {args.output}：{error}"
+                        ) from error
+                    print(f"已保存 Markdown 比较报告：{args.output}")
                 return
         elif args.run_replay_command == "list":
             result = list_steps(args.run_id, runs=args.runs)
@@ -398,12 +422,8 @@ def _render_comparison(comparison: dict[str, Any]) -> str:
         for side_name, label in (("left", "左"), ("right", "右")):
             value = values[side_name]
             if field == "final_result":
-                outputs = value["outputs"]
                 rendered = (
-                    json.dumps(outputs, ensure_ascii=False, sort_keys=True)
-                    if outputs
-                    else "未生成最终结果（状态："
-                    f"{_COMPARISON_STATUS_LABELS.get(value['status'], value['status'])}）"
+                    json.dumps(value, ensure_ascii=False, sort_keys=True)
                 )
             else:
                 rendered = (
@@ -434,7 +454,11 @@ def _render_comparison(comparison: dict[str, Any]) -> str:
                 f"详情={value['detail_url']}"
             )
             for field, field_label in (("input", "输入"), ("output", "输出")):
-                encoded = json.dumps(value[field], ensure_ascii=False, sort_keys=True)
+                encoded = (
+                    json.dumps(value[field], ensure_ascii=False, sort_keys=True)
+                    if value[f"{field}_available"]
+                    else "不可用"
+                )
                 lines.append(f"    {field_label}：{encoded}")
         lines.append("")
     return "\n".join(lines).rstrip()
@@ -446,6 +470,91 @@ def _comparison_summary_status(status: str) -> str:
     if status == "unchanged":
         return "相同"
     return _COMPARISON_STATUS_LABELS.get(status, status)
+
+
+def _markdown_cell(value: Any) -> str:
+    if isinstance(value, str):
+        rendered = value
+    else:
+        rendered = json.dumps(value, ensure_ascii=False, sort_keys=True)
+    return rendered.replace("|", "\\|").replace("\r\n", "<br>").replace("\n", "<br>")
+
+
+def _render_comparison_markdown(comparison: dict[str, Any]) -> str:
+    left = comparison["left"]
+    right = comparison["right"]
+    summary = comparison["summary"]
+    lines = [
+        f"# 运行比较：{left['run_id']} ↔ {right['run_id']}",
+        "",
+        f"- 运行状态：{_HISTORY_STATUS_LABELS.get(left['status'], left['status'])} ↔ "
+        f"{_HISTORY_STATUS_LABELS.get(right['status'], right['status'])}",
+        f"- 比较结果：{_comparison_summary_status(summary.get('status', 'unknown'))}",
+        f"- 步骤：共 {summary['step_count']}，变化 {summary['changed_steps']}，"
+        f"新增 {summary['added_steps']}，移除 {summary['removed_steps']}",
+        f"- 参数差异：{summary['parameter_differences']}；失败步骤：{summary['failures']}",
+        f"- 运行详情：[左]({left['detail_url']}) | [右]({right['detail_url']})",
+        "",
+        "## 目标与最终结果",
+        "",
+        "| 项目 | 差异 | 左侧 | 右侧 |",
+        "| --- | --- | --- | --- |",
+    ]
+    for field, title in (("objective", "任务目标"), ("final_result", "最终结果")):
+        values = comparison[field]
+        lines.append(
+            "| "
+            + " | ".join(
+                (
+                    title,
+                    "有差异" if values["changed"] else "相同",
+                    _markdown_cell(values["left"]),
+                    _markdown_cell(values["right"]),
+                )
+            )
+            + " |"
+        )
+    lines.extend(
+        (
+            "",
+            "## 步骤",
+            "",
+            "| 步骤 | 变化 | 差异字段 | 左侧状态、耗时、输入与输出 | 右侧状态、耗时、输入与输出 |",
+            "| --- | --- | --- | --- | --- |",
+        )
+    )
+    for step in comparison["steps"]:
+        side_values = []
+        for side in ("left", "right"):
+            value = step[side]
+            if value is None:
+                side_values.append("此运行中没有此步骤")
+                continue
+            status = _COMPARISON_STATUS_LABELS.get(value["status"], value["status"])
+            rendered = {
+                "状态": status,
+                "耗时（秒）": value["duration"],
+                "输入": value["input"] if value["input_available"] else "不可用",
+                "输出": value["output"] if value["output_available"] else "不可用",
+            }
+            side_values.append(_markdown_cell(rendered))
+        differences = ", ".join(
+            _COMPARISON_FIELD_LABELS.get(field, field) for field in step["differences"]
+        ) or "无"
+        lines.append(
+            "| "
+            + " | ".join(
+                (
+                    _markdown_cell(step["step_id"]),
+                    _COMPARISON_CHANGE_LABELS.get(step["change"], step["change"]),
+                    _markdown_cell(differences),
+                    side_values[0],
+                    side_values[1],
+                )
+            )
+            + " |"
+        )
+    return "\n".join(lines)
 
 
 def _comparison_error_message(
