@@ -102,6 +102,43 @@
             <div id="run-condition-results" class="rt-condition-result-list"></div>
           </section>
           <p id="run-progress-summary" class="rt-progress-summary" role="status" aria-live="polite"></p>
+          <section id="run-logs-panel" class="rt-run-logs" aria-labelledby="run-logs-title">
+            <div class="rt-run-logs-heading">
+              <div><h3 id="run-logs-title">步骤日志筛选</h3><p class="rt-copy">按步骤、状态或关键词筛选已保存的步骤输入、输出与错误。</p></div>
+              <div class="rt-actions"><a id="run-logs-json" class="text-button" download aria-disabled="true" tabindex="-1">导出 JSON</a><a id="run-logs-markdown" class="text-button" download aria-disabled="true" tabindex="-1">导出 Markdown</a></div>
+            </div>
+            <form id="run-logs-form" class="rt-run-logs-form">
+              <label class="field-label" for="run-log-step-filter">步骤
+                <select id="run-log-step-filter" class="rt-input" multiple size="4" aria-describedby="run-log-step-hint"></select>
+                <span id="run-log-step-hint" class="field-hint">不选择步骤时搜索全部步骤；可用 Ctrl 或 Command 多选。</span>
+              </label>
+              <label class="field-label" for="run-log-status-filter">状态
+                <select id="run-log-status-filter" class="rt-input">
+                  <option value="">全部状态</option>
+                  <option value="pending">等待执行</option>
+                  <option value="queued">排队中</option>
+                  <option value="running">运行中</option>
+                  <option value="succeeded">已完成</option>
+                  <option value="failed">失败</option>
+                  <option value="timed_out">已超时</option>
+                  <option value="skipped">已跳过</option>
+                  <option value="awaiting_input">等待填写</option>
+                  <option value="awaiting_approval">等待人工确认</option>
+                  <option value="rejected">已拒绝</option>
+                  <option value="cancelled">已取消</option>
+                </select>
+              </label>
+              <label class="field-label" for="run-log-keyword-filter">关键词
+                <input id="run-log-keyword-filter" class="rt-input" type="search" autocomplete="off" placeholder="搜索输入、输出或错误" aria-describedby="run-log-keyword-hint" />
+                <span id="run-log-keyword-hint" class="field-hint">多个关键词用逗号分隔，结果需同时包含所有关键词。</span>
+              </label>
+              <div class="rt-actions"><button id="run-logs-submit" class="primary-button" type="submit">筛选日志</button><button id="run-logs-reset" class="text-button" type="reset">清除筛选</button></div>
+            </form>
+            <p class="rt-copy rt-run-logs-note">日志来自运行记录中保存的步骤数据；未捕获的 stdout 或 console 日志无法显示或导出。</p>
+            <p id="run-logs-message" class="message" role="status" aria-live="polite" hidden></p>
+            <p id="run-logs-empty" class="rt-empty" hidden>没有符合条件的步骤日志。</p>
+            <div id="run-logs-results" class="rt-run-log-list" aria-live="polite"></div>
+          </section>
           <div id="run-steps" class="rt-steps"></div>
         </section>
         <section id="human-input-panel" class="card rt-panel rt-human-input-panel" aria-labelledby="human-input-title" hidden>

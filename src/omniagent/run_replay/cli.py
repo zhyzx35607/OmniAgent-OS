@@ -8,7 +8,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from ..run_comparison import RunComparisonStore
+from ..run_comparison import (
+    RunComparisonStore,
+    render_run_logs_json,
+    render_run_logs_markdown,
+)
 from .runner import (
     create_run,
     list_steps,
@@ -131,6 +135,33 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
     )
     history.add_argument(
         "--format", choices=("text", "json"), default="json", help="选择易读文本或 JSON 输出"
+    )
+
+    logs = commands.add_parser(
+        "logs", aliases=("filter",), help="筛选已保存运行的步骤日志"
+    )
+    _localize_groups(logs)
+    logs.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
+    _stores(logs)
+    logs.add_argument(
+        "--step", action="append", default=[], dest="step_ids", metavar="步骤ID",
+        help="只显示指定步骤；可重复使用",
+    )
+    logs.add_argument(
+        "--steps", action="append", default=[], metavar="步骤ID", nargs="+",
+        help="只显示指定步骤；可重复使用",
+    )
+    logs.add_argument("--status", metavar="状态", help="按步骤状态筛选")
+    logs.add_argument(
+        "--keyword", action="append", default=[], metavar="关键词",
+        help="按步骤 ID、输入、输出或错误中的关键词筛选；可重复使用",
+    )
+    logs.add_argument(
+        "--format", choices=("json", "markdown"), default="json",
+        help="选择 JSON 或 Markdown 输出",
+    )
+    logs.add_argument(
+        "--output", type=Path, metavar="文件", help="将筛选结果保存到 UTF-8 文件",
     )
 
     compare = commands.add_parser("compare", help="按步骤比较两次已保存的工作流运行")
@@ -257,6 +288,29 @@ def run_command(args: argparse.Namespace) -> None:
                 )
                 _print_run_summary(detail, args.summary_output)
                 return
+        elif args.run_replay_command in {"logs", "filter"}:
+            step_ids = [*args.step_ids]
+            for group in args.steps:
+                step_ids.extend(group)
+            result = RunComparisonStore(args.runs, args.artifacts).filter_run_logs(
+                args.run_id,
+                step_ids=step_ids,
+                status=args.status,
+                keywords=args.keyword,
+            )
+            if args.format == "json":
+                rendered = render_run_logs_json(result)
+            else:
+                rendered = render_run_logs_markdown(result)
+            if args.output is None:
+                print(rendered)
+            else:
+                try:
+                    args.output.write_text(rendered + "\n", encoding="utf-8")
+                except (OSError, ValueError) as error:
+                    raise ValueError(f"无法保存筛选日志到 {args.output}：{error}") from error
+                print(f"已保存筛选日志：{args.output}")
+            return
         elif args.run_replay_command == "history":
             result = RunComparisonStore(args.runs, Path("omniagent-artifacts")).list_runs(
                 name=args.name,

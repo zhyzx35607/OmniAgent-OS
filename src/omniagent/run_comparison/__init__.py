@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from datetime import UTC, date, datetime, time
 from numbers import Real
@@ -14,7 +15,9 @@ from ..run_replay.runner import (
     _graph_from_record,
     _read_json_artifact,
     _read_record,
+    show_run,
 )
+from .logs import render_run_logs_json, render_run_logs_markdown
 
 
 class RunComparisonStore:
@@ -147,6 +150,73 @@ class RunComparisonStore:
                 }
             )
         return runs
+
+    def filter_run_logs(
+        self,
+        run_id: str,
+        *,
+        step_ids: list[str] | None = None,
+        status: str | None = None,
+        keywords: list[str] | None = None,
+    ) -> dict[str, Any]:
+        """Return artifact-resolved step logs matching the supplied filters."""
+        if status is not None and not isinstance(status, str):
+            raise ValueError("status must be a string")
+        selected_ids = self._log_filter_values(step_ids, "step_ids")
+        keyword_values = self._log_filter_values(keywords, "keywords")
+        keyword_queries = [keyword.casefold() for keyword in keyword_values]
+        run = show_run(run_id, runs=self.runs_dir, artifacts=self.artifacts_dir)
+        selected_id_set = set(selected_ids)
+        matched_steps = []
+        for step in run.get("steps", []):
+            if selected_id_set and step.get("step_id") not in selected_id_set:
+                continue
+            if status and step.get("status") != status:
+                continue
+            searchable = "\n".join(
+                (
+                    str(step.get("step_id", "")),
+                    json.dumps(step.get("input"), ensure_ascii=False, sort_keys=True),
+                    json.dumps(step.get("output"), ensure_ascii=False, sort_keys=True),
+                    str(step.get("error") or ""),
+                )
+            ).casefold()
+            if keyword_queries and not all(
+                query in searchable for query in keyword_queries
+            ):
+                continue
+            matched_steps.append(step)
+
+        workflow = run.get("workflow", {})
+        workflow_id = workflow.get("id") if isinstance(workflow, dict) else None
+        return {
+            "run_id": run.get("run_id"),
+            "status": run.get("status", "unknown"),
+            "kind": run.get("kind"),
+            "workflow_id": workflow_id,
+            "workflow": workflow,
+            "duration_ms": run.get("duration_ms"),
+            "filters": {
+                "step_ids": selected_ids,
+                "status": status,
+                "keywords": keyword_values,
+            },
+            "match_count": len(matched_steps),
+            "steps": matched_steps,
+            "generated_output_paths": run.get("已生成成果路径", []),
+            "failed_steps": run.get("失败步骤", []),
+            "error_summary": run.get("错误摘要", "没有失败或超时步骤"),
+        }
+
+    @staticmethod
+    def _log_filter_values(values: list[str] | None, label: str) -> list[str]:
+        if values is None:
+            return []
+        if isinstance(values, str) or not isinstance(values, list):
+            raise ValueError(f"{label} must be a list of strings")
+        if any(not isinstance(value, str) for value in values):
+            raise ValueError(f"{label} must be a list of strings")
+        return list(values)
 
     @staticmethod
     def _parse_history_datetime(value: Any, *, end_of_day: bool = False) -> datetime:
@@ -550,4 +620,8 @@ class RunComparisonStore:
         return f"{RunComparisonStore._detail_url(run_id)}#run-step-{quote(step_id, safe='')}"
 
 
-__all__ = ["RunComparisonStore"]
+__all__ = [
+    "RunComparisonStore",
+    "render_run_logs_json",
+    "render_run_logs_markdown",
+]
