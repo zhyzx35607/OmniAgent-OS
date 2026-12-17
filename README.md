@@ -254,12 +254,23 @@ uv run python scripts/smoke_current_head_ci_recovery.py
 
 完整重放会重新执行全部三步；边界重放复用成功的上游 `source` 步骤，仅执行 `decorate` 和 `publish`。脚本同时确认重放结果与源运行记录、成果文件相互隔离。
 
-检查失败运行时，先从历史记录中找到运行编号，再用 `show` 查看详情。输出中的 `失败步骤` 列出失败或超时的步骤 ID、状态和错误，`错误摘要` 汇总这些错误，`已生成成果路径` 列出成功 `write_file` 步骤生成且可读取的文件路径：
+检查失败运行时，先从历史记录中找到 `run_id`，再用 `show` 查看详情。`history` 显示运行编号、状态和步骤总数；`show` 按步骤列出状态及输入、输出，可据此查看进度。输出中的 `失败步骤` 列出失败或超时的步骤 ID、状态和错误，`错误摘要` 汇总这些错误，`已生成成果路径` 列出成功 `write_file` 步骤生成且可读取的文件路径：
 
 ```sh
 FAILED_RUN_ID=替换为失败运行编号
 omniagent run-replay history --runs "$RUNS"
 omniagent run-replay show "$FAILED_RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
+RESUME_JSON=$(omniagent run-replay resume "$FAILED_RUN_ID" \
+  --runs "$RUNS" --artifacts "$ARTIFACTS")
+printf '%s\n' "$RESUME_JSON"
+```
+
+修复导致失败的本地环境问题后，`resume` 会从失败、超时或取消的步骤继续同一条运行记录，并重新执行依赖这些步骤的后续步骤，复用其余已成功步骤的结果。输出中的 `run_id` 仍是原编号；恢复进度以简体中文写入标准错误，标准输出保留完整 JSON 结果。运行成功时，最终结果可在末端步骤的 `output` 中查看，再次运行 `show` 也能读取恢复后的状态与结果。
+
+以下冒烟脚本无需模型密钥，通过真实 CLI 创建三步本地任务，制造写文件失败、解除阻碍并恢复，验证成功步骤没有重跑且最终成果已保存。临时数据在 `$TMPDIR` 中创建并于退出时清理：
+
+```sh
+python scripts/smoke_task_resume.py
 ```
 
 ### 修正失败运行的输入
