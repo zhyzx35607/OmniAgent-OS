@@ -198,6 +198,12 @@ PYTHONPATH=src python3 -m omniagent.cli task-app history "$APP_ID" --store "$STO
 
 CLI 可直接读取已保存运行中的工作流和输入，无需重新提供工作流文件。用 `history` 列出运行并取得编号，再用 `show` 查看记录；`replay` 可一条命令重新执行整个工作流。省略 `--input` 会沿用原输入，也可用 `TASK=JSON` 覆盖一个或多个步骤的输入。重放会创建独立的新运行，不会改写原记录。
 
+如果不需要修改输入，可用 `rerun` 明确表示沿用历史输入完整重跑。先用 `history --status failed` 或 `history --status succeeded` 查找失败或已完成的运行，再将运行编号传给 `rerun`。命令会返回原运行与新运行的状态、编号和成果文件路径；新记录通过 `source_run_id` 关联原运行，原记录保持不变：
+
+```sh
+omniagent run-replay rerun "$SOURCE_RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
+```
+
 `create` 默认向标准输出返回 JSON，未指定摘要选项时行为保持不变。附加 `--summary` 可改为输出易读运行摘要；使用 `--summary-output FILE` 时会输出摘要并将其写入文件。对于已有运行，可用 `summary RUN_ID --output FILE` 查看并保存摘要。摘要最多展示三个关键最终输出，长内容会截断，可用 `show RUN_ID` 查看完整记录。累计执行耗时不含人工等待；旧记录若未保存该耗时，摘要会显示 `未记录`。
 
 请先按上文安装项目，再在仓库根目录复制执行以下本地示例，无需模型服务或密钥；摘要文件保存在临时目录 `$DEMO_DIR` 中：
