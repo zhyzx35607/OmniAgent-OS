@@ -834,6 +834,7 @@ def create_run(
     workflow, graph, concurrency = _read_workflow(workflow_path)
     run_id = uuid.uuid4().hex
     created_at = datetime.now(UTC).isoformat(timespec="seconds")
+    started_ns = time.monotonic_ns()
     outcomes, approval_step, executed_steps = _execute_workflow(
         graph, concurrency, run_id=run_id
     )
@@ -845,6 +846,7 @@ def create_run(
         "schema_version": SCHEMA_VERSION,
         "run_id": run_id,
         "created_at": created_at,
+        "duration_ms": (time.monotonic_ns() - started_ns) / 1_000_000,
         "kind": "original",
         "source_run_id": None,
         "boundary_step": None,
@@ -937,6 +939,7 @@ def replay_saved_run(
     replay_graph, overrides = _with_input_overrides(graph, input_overrides)
     replay_id = uuid.uuid4().hex
     created_at = datetime.now(UTC).isoformat(timespec="seconds")
+    started_ns = time.monotonic_ns()
     outcomes, approval_step, executed_steps = _execute_workflow(
         replay_graph, concurrency, run_id=replay_id
     )
@@ -952,6 +955,7 @@ def replay_saved_run(
         "schema_version": SCHEMA_VERSION,
         "run_id": replay_id,
         "created_at": created_at,
+        "duration_ms": (time.monotonic_ns() - started_ns) / 1_000_000,
         "kind": "replay",
         "replay_mode": "full",
         "source_run_id": run_id,
@@ -1135,6 +1139,61 @@ def show_run(
     }
 
 
+def render_run_summary(run: dict[str, Any]) -> str:
+    """Render a compact, shareable summary from an artifact-resolved run."""
+    status = run.get("status", "unknown")
+    status_label = {
+        "succeeded": "成功",
+        "failed": "失败",
+        "timed_out": "超时",
+        "cancelled": "已取消",
+        "rejected": "已拒绝",
+        "awaiting_approval": "等待审批",
+        "awaiting_input": "等待人工输入",
+        "running": "运行中",
+        "pending": "待执行",
+    }.get(status, "未知")
+    duration_ms = run.get("duration_ms")
+    duration = "未记录" if duration_ms is None else f"{duration_ms / 1000:.3f} 秒"
+    workflow = run.get("workflow", {})
+    lines = [
+        "运行摘要",
+        f"任务：{_summary_text(workflow.get('name') or workflow.get('id') or '未命名任务')}",
+        f"运行 ID：{run['run_id']}",
+        f"状态：{status_label}（{status}）",
+        f"耗时：{duration}",
+        "关键输出：",
+    ]
+    successful_steps = [step for step in run.get("steps", []) if step["status"] == "succeeded"]
+    successful_ids = {step["step_id"] for step in successful_steps}
+    consumed = {
+        dependency
+        for task in workflow.get("tasks", []) if task["id"] in successful_ids
+        for dependency in task.get("depends_on", [])
+    }
+    outputs = [step for step in successful_steps if step["step_id"] not in consumed]
+    for step in outputs[-3:]:
+        lines.append(f"- {_summary_text(step['step_id'])}：{_summary_text(step.get('output'))}")
+    if not outputs:
+        lines.append("- 暂无已完成输出")
+    if len(outputs) > 3:
+        lines.append(f"- 另有 {len(outputs) - 3} 项输出，可用 show 查看完整记录")
+    failures = [step for step in run.get("steps", []) if step["status"] in {"failed", "timed_out"}]
+    if failures:
+        lines.append("失败步骤：")
+        for step in failures[:3]:
+            error = step.get("error") or "历史运行记录未保存错误信息"
+            lines.append(f"- {_summary_text(step['step_id'])}：{_summary_text(error)}")
+        if len(failures) > 3:
+            lines.append(f"- 另有 {len(failures) - 3} 个失败步骤，可用 show 查看完整记录")
+    return "\n".join(lines)
+
+
+def _summary_text(value: Any) -> str:
+    text = " ".join(redact_credentials(_display_value(value)).split())
+    return text if len(text) <= 240 else text[:239] + "…"
+
+
 def _current_approval(
     record: dict[str, Any], graph: TaskGraph, details: list[dict[str, Any]]
 ) -> dict[str, Any] | None:
@@ -1256,6 +1315,7 @@ def resume_run(
                     artifact_store, step["output_ref"], allowed_scopes
                 )
 
+        started_ns = time.monotonic_ns()
         outcomes, _, executed = _execute_workflow(
             graph,
             concurrency,
@@ -1317,6 +1377,8 @@ def resume_run(
             boundary_step=record.get("boundary_step"),
             reused_steps=reused_steps,
         )
+        if record.get("duration_ms") is not None:
+            record["duration_ms"] += (time.monotonic_ns() - started_ns) / 1_000_000
         states = [row["state"] for row in outcomes["outcomes"]]
         outcomes["summary"] = {state.value: states.count(state.value) for state in TaskState}
         outcomes["summary"]["awaiting_approval"] = states.count("awaiting_approval")
@@ -1439,6 +1501,7 @@ def resume_human_input(
             reused_steps[task.task_id] = dict(step)
         cached[step_id] = text
 
+        started_ns = time.monotonic_ns()
         outcomes, _, executed = _execute_workflow(
             graph,
             concurrency,
@@ -1488,6 +1551,8 @@ def resume_human_input(
             boundary_step=record.get("boundary_step"),
             reused_steps=reused_steps,
         )
+        if record.get("duration_ms") is not None:
+            record["duration_ms"] += (time.monotonic_ns() - started_ns) / 1_000_000
         record.setdefault("human_inputs", []).append({
             "step_id": step_id,
             "text": text,
@@ -1576,6 +1641,7 @@ def decide_approval(
             reused_steps[task.task_id] = dict(step)
         reused_steps[step_id]["status"] = "succeeded"
 
+        started_ns = time.monotonic_ns()
         outcomes, _, executed = _execute_workflow(
             graph, concurrency, cached=cached, run_id=run_id
         )
@@ -1599,6 +1665,8 @@ def decide_approval(
             boundary_step=record.get("boundary_step"),
             reused_steps=reused_steps,
         )
+        if record.get("duration_ms") is not None:
+            record["duration_ms"] += (time.monotonic_ns() - started_ns) / 1_000_000
         record["status"] = outcomes["status"]
         record["outcomes"] = _record_outcomes(outcomes)
         completed = set(record.get("executed_steps", [])) | set(executed)
@@ -1648,6 +1716,7 @@ def replay_run(
     replay_graph = TaskGraph(graph.graph_id, replay_tasks, graph.schema_version, graph.max_tasks)
     replay_id = uuid.uuid4().hex
     created_at = datetime.now(UTC).isoformat(timespec="seconds")
+    started_ns = time.monotonic_ns()
     outcomes, _, executed_steps = _execute_workflow(
         replay_graph,
         source["workflow"].get("max_concurrency", 1),
@@ -1669,6 +1738,7 @@ def replay_run(
         "schema_version": SCHEMA_VERSION,
         "run_id": replay_id,
         "created_at": created_at,
+        "duration_ms": (time.monotonic_ns() - started_ns) / 1_000_000,
         "kind": "replay",
         "source_run_id": run_id,
         "boundary_step": step_id,
@@ -1800,6 +1870,7 @@ def _summary(record: dict[str, Any]) -> dict[str, Any]:
         "source_run_id": record.get("source_run_id"),
         "boundary_step": record.get("boundary_step"),
         "status": record["status"],
+        "duration_ms": record.get("duration_ms"),
         "executed_steps": record.get("executed_steps", []),
         "reused_steps": record.get("reused_steps", []),
         "condition_results": outcomes.get("condition_results", []),

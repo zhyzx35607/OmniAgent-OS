@@ -198,6 +198,30 @@ PYTHONPATH=src python3 -m omniagent.cli task-app history "$APP_ID" --store "$STO
 
 CLI 可直接读取已保存运行中的工作流和输入，无需重新提供工作流文件。用 `history` 列出运行并取得编号，再用 `show` 查看记录；`replay` 可一条命令重新执行整个工作流。省略 `--input` 会沿用原输入，也可用 `TASK=JSON` 覆盖一个或多个步骤的输入。重放会创建独立的新运行，不会改写原记录。
 
+`create` 默认向标准输出返回 JSON，未指定摘要选项时行为保持不变。附加 `--summary` 可改为输出易读运行摘要；使用 `--summary-output FILE` 时会输出摘要并将其写入文件。对于已有运行，可用 `summary RUN_ID --output FILE` 查看并保存摘要。摘要最多展示三个关键最终输出，长内容会截断，可用 `show RUN_ID` 查看完整记录。累计执行耗时不含人工等待；旧记录若未保存该耗时，摘要会显示 `未记录`。
+
+请先按上文安装项目，再在仓库根目录复制执行以下本地示例，无需模型服务或密钥；摘要文件保存在临时目录 `$DEMO_DIR` 中：
+
+```sh
+set -eu
+DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/omniagent-run-summary.XXXXXX")
+RUNS="$DEMO_DIR/runs"
+ARTIFACTS="$DEMO_DIR/artifacts"
+
+omniagent run-replay create --workflow examples/run-replay/workflow.json \
+  --runs "$RUNS" --artifacts "$ARTIFACTS" --summary
+omniagent run-replay create --workflow examples/run-replay/workflow.json \
+  --runs "$RUNS" --artifacts "$ARTIFACTS" \
+  --summary-output "$DEMO_DIR/new-summary.txt"
+
+RUN_JSON=$(omniagent run-replay create --workflow examples/run-replay/workflow.json \
+  --runs "$RUNS" --artifacts "$ARTIFACTS")
+printf '%s\n' "$RUN_JSON"
+RUN_ID=$(printf '%s\n' "$RUN_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
+omniagent run-replay summary "$RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS" \
+  --output "$DEMO_DIR/saved-summary.txt"
+```
+
 `history` 支持组合筛选：`--name` 按任务或工作流名称、ID 搜索，`--status` 按状态筛选，`--from` 和 `--to` 按运行创建时间限定范围（可使用 `YYYY-MM-DD` 日期或 ISO 时间）。日期边界包含当天；多个筛选条件同时使用时，结果须满足所有条件。默认输出 JSON 摘要；指定 `--format text` 可查看简洁易读的中文摘要和步骤结果统计。历史列表不包含步骤输入、输出等详情；取得 `run_id` 后继续用 `show` 查看完整记录。若没有匹配结果，请确认 `--runs` 指向正确的运行记录目录，并放宽筛选条件或调整日期范围。
 
 ```sh
