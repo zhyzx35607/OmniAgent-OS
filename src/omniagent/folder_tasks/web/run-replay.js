@@ -15,6 +15,16 @@ const runSelectedBranches = document.querySelector("#run-selected-branches");
 const runResultLink = document.querySelector("#run-result-link");
 const runReportMarkdownLink = document.querySelector("#run-report-markdown");
 const runReportHtmlLink = document.querySelector("#run-report-html");
+const runLogsJsonLink = document.querySelector("#run-logs-json");
+const runLogsMarkdownLink = document.querySelector("#run-logs-markdown");
+const runLogsForm = document.querySelector("#run-logs-form");
+const runLogStepFilter = document.querySelector("#run-log-step-filter");
+const runLogStatusFilter = document.querySelector("#run-log-status-filter");
+const runLogKeywordFilter = document.querySelector("#run-log-keyword-filter");
+const runLogsSubmit = document.querySelector("#run-logs-submit");
+const runLogsMessage = document.querySelector("#run-logs-message");
+const runLogsEmpty = document.querySelector("#run-logs-empty");
+const runLogsResults = document.querySelector("#run-logs-results");
 const runReportPreviewButton = document.querySelector("#run-report-preview-button");
 const runReportPreview = document.querySelector("#run-report-preview");
 const runReportPreviewMessage = document.querySelector("#run-report-preview-message");
@@ -91,6 +101,8 @@ let compareReportMarkdown = null;
 let compareRequestId = 0;
 let compareReportPreviewRequestId = 0;
 let runReportPreviewRequestId = 0;
+let runLogsRequestId = 0;
+let runLogsAvailable = false;
 let progressTimer = null;
 let progressLoading = false;
 let humanInputSubmitting = false;
@@ -891,6 +903,152 @@ async function submitHumanInput(event) {
   }
 }
 
+function runLogFilters() {
+  return {
+    stepIds: [...runLogStepFilter.selectedOptions].map((option) => option.value).filter(Boolean),
+    status: runLogStatusFilter.value,
+    keywords: runLogKeywordFilter.value.split(",").map((keyword) => keyword.trim()).filter(Boolean),
+  };
+}
+
+function runLogsUrl(runId, format = "") {
+  const { stepIds, status, keywords } = runLogFilters();
+  const params = new URLSearchParams();
+  for (const stepId of stepIds) params.append("step", stepId);
+  if (status) params.set("status", status);
+  for (const keyword of keywords) params.append("keyword", keyword);
+  const query = params.toString();
+  const path = `/api/run-replay/${encodeURIComponent(runId)}/logs${format ? `.${format}` : ""}`;
+  return query ? `${path}?${query}` : path;
+}
+
+function updateRunLogExportLinks() {
+  const enabled = runLogsAvailable && Boolean(currentRunId);
+  for (const [link, format] of [[runLogsJsonLink, "json"], [runLogsMarkdownLink, "md"]]) {
+    if (enabled) {
+      link.href = runLogsUrl(currentRunId, format);
+      link.removeAttribute("aria-disabled");
+      link.removeAttribute("tabindex");
+    } else {
+      link.removeAttribute("href");
+      link.setAttribute("aria-disabled", "true");
+      link.setAttribute("tabindex", "-1");
+    }
+  }
+}
+
+function resetRunLogs() {
+  runLogsRequestId += 1;
+  runLogsAvailable = false;
+  runLogStepFilter.replaceChildren();
+  runLogStatusFilter.value = "";
+  runLogKeywordFilter.value = "";
+  for (const control of runLogsForm.elements) control.disabled = true;
+  runLogsResults.replaceChildren();
+  runLogsEmpty.hidden = true;
+  message(runLogsMessage, "");
+  updateRunLogExportLinks();
+}
+
+function populateRunLogStepFilter(run) {
+  const tasks = workflowTasks(run);
+  const taskById = new Map(tasks.map((task) => [taskStepId(task), task]));
+  const stepIds = tasks.map(taskStepId).filter(Boolean);
+  for (const stepId of stepMap(run).keys()) {
+    if (!taskById.has(stepId)) stepIds.push(stepId);
+  }
+  runLogStepFilter.replaceChildren();
+  for (const stepId of stepIds) {
+    const task = taskById.get(stepId);
+    const option = document.createElement("option");
+    option.value = stepId;
+    option.textContent = task?.name && task.name !== stepId ? `${task.name}（${stepId}）` : stepId;
+    runLogStepFilter.append(option);
+  }
+}
+
+function appendRunLogValue(card, label, value) {
+  const section = el("section", "rt-run-log-entry");
+  section.append(el("strong", "", label));
+  section.append(el("pre", "", formatJson(value)));
+  card.append(section);
+}
+
+function renderRunLogs(result) {
+  runLogsResults.replaceChildren();
+  const steps = Array.isArray(result)
+    ? result
+    : Array.isArray(result?.steps)
+      ? result.steps
+      : [];
+  runLogsEmpty.hidden = steps.length > 0;
+  for (const step of steps) {
+    const card = el("article", "rt-run-log");
+    const heading = el("div", "rt-run-log-heading");
+    heading.append(el("strong", "", step.step_id || step.task_id || "未知步骤"));
+    heading.append(el("span", "rt-step-state", statusName(step.status)));
+    if (step.duration_ms !== undefined && step.duration_ms !== null) {
+      heading.append(el("span", "rt-step-deps", `耗时：${step.duration_ms} 毫秒`));
+    }
+    card.append(heading);
+    if (step.input !== undefined) appendRunLogValue(card, "输入", step.input);
+    if (step.output !== undefined) appendRunLogValue(card, "输出", step.output);
+    if (step.error !== undefined && step.error !== null && step.error !== "") {
+      appendRunLogValue(card, "错误", step.error);
+    }
+    for (const [key, label] of [["input_artifact", "输入产物"], ["output_artifact", "输出产物"]]) {
+      if (step[key]) appendRunLogValue(card, label, step[key]);
+    }
+    runLogsResults.append(card);
+  }
+  if (steps.length) message(runLogsMessage, `找到 ${result?.match_count ?? steps.length} 个匹配步骤。`);
+  else message(runLogsMessage, "");
+
+  const generatedPaths = result?.generated_output_paths;
+  if (Array.isArray(generatedPaths) && generatedPaths.length) {
+    const paths = el("section", "rt-run-log-paths");
+    paths.append(el("strong", "", "已生成成果路径"));
+    const list = el("ul");
+    for (const path of generatedPaths) list.append(el("li", "", path));
+    paths.append(list);
+    runLogsResults.append(paths);
+  }
+}
+
+async function loadRunLogs() {
+  if (!runLogsAvailable || !currentRunId) return;
+  const runId = currentRunId;
+  const requestId = ++runLogsRequestId;
+  runLogsSubmit.disabled = true;
+  runLogsEmpty.hidden = true;
+  runLogsResults.replaceChildren();
+  message(runLogsMessage, "正在加载步骤日志…");
+  updateRunLogExportLinks();
+  try {
+    const data = await request(runLogsUrl(runId));
+    if (requestId !== runLogsRequestId || currentRunId !== runId) return;
+    const result = data.logs || data.result || data;
+    renderRunLogs(result);
+  } catch (error) {
+    if (requestId === runLogsRequestId && currentRunId === runId) {
+      runLogsEmpty.hidden = true;
+      message(runLogsMessage, error.message, "error");
+    }
+  } finally {
+    if (requestId === runLogsRequestId && currentRunId === runId) {
+      runLogsSubmit.disabled = false;
+    }
+  }
+}
+
+function enableRunLogs(run) {
+  runLogsAvailable = true;
+  populateRunLogStepFilter(run);
+  for (const control of runLogsForm.elements) control.disabled = false;
+  updateRunLogExportLinks();
+  void loadRunLogs();
+}
+
 async function retryRunStep(runId, stepId) {
   if (!runId || currentRunId !== runId || retryingStepId !== null) return;
   const step = stepMap(currentRun).get(stepId);
@@ -1063,11 +1221,14 @@ function updateResultLink(runId) {
 async function loadFinalRun(runId) {
   try {
     const data = await request(`/api/run-replay/${encodeURIComponent(runId)}`);
+    if (currentRunId !== runId) return false;
     currentRun = data.run || data;
     updateRunHeader(currentRun, runId);
     renderSteps(currentRun);
     renderApproval(currentRun);
     renderHumanInput(currentRun);
+    if (isTerminal(String(currentRun.status || "").toLowerCase())) enableRunLogs(currentRun);
+    else resetRunLogs();
     message(approvalMessage, "");
     const success = currentRun.status === "succeeded";
     savePanel.hidden = !success;
@@ -1079,8 +1240,10 @@ async function loadFinalRun(runId) {
     message(runMessage, "");
     return true;
   } catch (error) {
-    savePanel.hidden = true;
-    message(runMessage, `运行已结束，完整运行记录暂时无法加载，正在重试：${error.message}`, "error");
+    if (currentRunId === runId) {
+      savePanel.hidden = true;
+      message(runMessage, `运行已结束，完整运行记录暂时无法加载，正在重试：${error.message}`, "error");
+    }
     return false;
   }
 }
@@ -1132,6 +1295,7 @@ function loadRun(runId) {
   if (progressTimer) clearTimeout(progressTimer);
   progressTimer = null;
   currentRunId = runId;
+  resetRunLogs();
   resetRunReportPreview();
   lastScrolledStepHash = "";
   currentRun = null;
@@ -1159,6 +1323,20 @@ document.querySelector("#approval-record").addEventListener("click", () => submi
 document.querySelector("#approval-approve").addEventListener("click", () => submitApproval("approve"));
 document.querySelector("#approval-reject").addEventListener("click", () => submitApproval("reject"));
 humanInputForm.addEventListener("submit", submitHumanInput);
+runLogsForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  void loadRunLogs();
+});
+runLogsForm.addEventListener("reset", () => {
+  window.setTimeout(() => {
+    if (!runLogsAvailable) return;
+    updateRunLogExportLinks();
+    void loadRunLogs();
+  }, 0);
+});
+runLogStepFilter.addEventListener("change", updateRunLogExportLinks);
+runLogStatusFilter.addEventListener("change", updateRunLogExportLinks);
+runLogKeywordFilter.addEventListener("input", updateRunLogExportLinks);
 document.querySelector("#run-refresh")?.addEventListener("click", () => {
   if (currentRunId) refreshProgress(currentRunId);
 });

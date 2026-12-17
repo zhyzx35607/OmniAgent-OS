@@ -780,3 +780,240 @@ def test_cli_history_summarizes_runs_links_to_show_and_handles_empty_results(
     )
     assert json.loads(empty_json.out) == []
     assert "未找到符合条件的运行记录" in empty_json.err
+
+
+def test_cli_filters_saved_run_logs_and_exports_markdown(
+    tmp_path, monkeypatch, capsys
+):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+
+    def invoke(*arguments):
+        monkeypatch.setattr(sys, "argv", ["omniagent", *arguments])
+        main()
+        return capsys.readouterr()
+
+    created = json.loads(
+        invoke(
+            "run-replay",
+            "create",
+            "--workflow",
+            "examples/run-replay/workflow.json",
+            "--runs",
+            str(runs),
+            "--artifacts",
+            str(artifacts),
+        ).out
+    )
+
+    filtered = json.loads(
+        invoke(
+            "run-replay",
+            "logs",
+            created["run_id"],
+            "--step",
+            "publish",
+            "--steps",
+            "research",
+            "draft",
+            "--status",
+            "succeeded",
+            "--keyword",
+            "LAUNCH",
+            "--keyword",
+            "ready",
+            "--runs",
+            str(runs),
+            "--artifacts",
+            str(artifacts),
+        ).out
+    )
+    assert filtered["match_count"] == 1
+    assert filtered["filters"] == {
+        "step_ids": ["publish", "research", "draft"],
+        "status": "succeeded",
+        "keywords": ["LAUNCH", "ready"],
+    }
+    assert [step["step_id"] for step in filtered["steps"]] == ["publish"]
+    assert "[ready]" in filtered["steps"][0]["output"]
+
+    output = tmp_path / "filtered-logs.md"
+    exported = invoke(
+        "run-replay",
+        "filter",
+        created["run_id"],
+        "--keyword",
+        "launch",
+        "--format",
+        "markdown",
+        "--output",
+        str(output),
+        "--runs",
+        str(runs),
+        "--artifacts",
+        str(artifacts),
+    )
+    markdown = output.read_text(encoding="utf-8")
+    assert exported.out == f"已保存筛选日志：{output}\n"
+    assert "# 运行日志：" in markdown
+    assert "### `research`" in markdown
+    assert "### `draft`" in markdown
+    assert "### `publish`" in markdown
+
+    empty = json.loads(
+        invoke(
+            "run-replay",
+            "logs",
+            created["run_id"],
+            "--step",
+            "not-a-step",
+            "--runs",
+            str(runs),
+            "--artifacts",
+            str(artifacts),
+        ).out
+    )
+    assert empty["match_count"] == 0
+    assert empty["steps"] == []
+
+
+def test_cli_log_filter_preserves_run_wide_failure_context(
+    tmp_path, monkeypatch, capsys
+):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow = tmp_path / "workflow.json"
+    workflow.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "filtered-failure-context",
+                "tasks": [
+                    {
+                        "id": "selected",
+                        "payload": {"operation": "copy", "input": "visible"},
+                    },
+                    {
+                        "id": "broken",
+                        "required_capabilities": ["unavailable-capability"],
+                        "payload": {"operation": "copy", "input": "unused"},
+                    },
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def invoke(*arguments):
+        monkeypatch.setattr(sys, "argv", ["omniagent", *arguments])
+        main()
+        return capsys.readouterr()
+
+    created = json.loads(
+        invoke(
+            "run-replay",
+            "create",
+            "--workflow",
+            str(workflow),
+            "--runs",
+            str(runs),
+            "--artifacts",
+            str(artifacts),
+        ).out
+    )
+    filtered = json.loads(
+        invoke(
+            "run-replay",
+            "logs",
+            created["run_id"],
+            "--step",
+            "selected",
+            "--runs",
+            str(runs),
+            "--artifacts",
+            str(artifacts),
+        ).out
+    )
+
+    assert [step["step_id"] for step in filtered["steps"]] == ["selected"]
+    assert filtered["failed_steps"] == [
+        {
+            "步骤ID": "broken",
+            "状态": "失败",
+            "错误": "missing capabilities: unavailable-capability",
+        }
+    ]
+    assert "broken 失败" in filtered["error_summary"]
+
+
+def test_cli_log_export_includes_generated_file_path(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow = tmp_path / "workflow.json"
+    workflow.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "log-file-location",
+                "tasks": [
+                    {
+                        "id": "publish",
+                        "payload": {
+                            "operation": "write_file",
+                            "filename": "final.txt",
+                            "input": "Final content",
+                        },
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def invoke(*arguments):
+        monkeypatch.setattr(sys, "argv", ["omniagent", *arguments])
+        main()
+        return capsys.readouterr()
+
+    created = json.loads(
+        invoke(
+            "run-replay",
+            "create",
+            "--workflow",
+            str(workflow),
+            "--runs",
+            str(runs),
+            "--artifacts",
+            str(artifacts),
+        ).out
+    )
+    exported = invoke(
+        "run-replay",
+        "logs",
+        created["run_id"],
+        "--format",
+        "markdown",
+        "--runs",
+        str(runs),
+        "--artifacts",
+        str(artifacts),
+    )
+
+    output_path = tmp_path / "workflow-output" / created["run_id"] / "final.txt"
+    assert output_path.is_file()
+    assert str(output_path) in exported.out
+    assert "输出产物：" in exported.out
+    assert "## 已生成成果路径" in exported.out
+
+    json_export = invoke(
+        "run-replay",
+        "logs",
+        created["run_id"],
+        "--runs",
+        str(runs),
+        "--artifacts",
+        str(artifacts),
+    )
+    assert str(output_path) in json_export.out
+    assert json.loads(json_export.out)["generated_output_paths"] == [str(output_path)]

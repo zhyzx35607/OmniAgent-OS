@@ -241,6 +241,31 @@ omniagent run-replay history --runs "$RUNS" --status failed --format json
 omniagent run-replay show "$RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
 ```
 
+### 筛选单次运行的步骤日志
+
+`history` 用于查找运行；找到运行 ID 后，使用 `omniagent run-replay logs RUN_ID`（别名 `filter`）筛选该次运行中的步骤记录。步骤 ID、状态和关键词条件会同时生效；重复指定多个步骤 ID 时，任一 ID 匹配即可，重复指定多个关键词时则要求每个关键词都在该步骤的 ID、输入、输出或错误文本中匹配（不区分大小写的子串匹配）。
+
+| 参数 | 用途 |
+| --- | --- |
+| `RUN_ID` | 要筛选的已保存运行编号。 |
+| `--runs 目录`、`--artifacts 目录` | 指定运行记录和产物目录，默认分别为 `omniagent-runs`、`omniagent-artifacts`。 |
+| `--step 步骤ID` | 选择指定步骤；可重复使用。 |
+| `--steps 步骤ID [步骤ID ...]` | 一次选择一个或多个步骤 ID；可重复使用。 |
+| `--status 状态` | 按步骤状态精确匹配。 |
+| `--keyword 关键词` | 在步骤 ID、输入、输出和错误中搜索；可重复使用，多个关键词需全部匹配。 |
+| `--format json\|markdown` | 选择 JSON 或 Markdown 输出，默认为 JSON。 |
+| `--output 文件` | 将结果保存到 UTF-8 文件；未指定时输出到标准输出。 |
+
+以下示例只选取 `source`、`decorate` 步骤中状态为 `failed`，且日志包含 `timeout` 的记录，并将 Markdown 保存到文件：
+
+```sh
+omniagent run-replay logs "$RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS" \
+  --steps source decorate --status failed --keyword timeout \
+  --format markdown --output "${TMPDIR:-/tmp}/omniagent-filtered-logs.md"
+```
+
+默认 JSON 结果包含运行摘要、筛选条件、匹配步骤数、`generated_output_paths` 成果文件路径和 `steps` 详情；每个步骤详情包含输入、输出、错误及产物引用位置。没有匹配步骤时，JSON 仍返回运行摘要且 `steps` 为空数组，Markdown 会显示未找到符合条件的步骤，并保留运行级成果路径及失败上下文。使用 `--output` 保存时，CLI 会在标准输出报告文件路径。日志可能包含任务输入、输出或错误中的敏感内容，分享导出文件前请先检查内容。
+
 以下从头执行一个本地三步工作流：生成文本、加前缀并写入成果文件；随后查看运行历史、重放时覆盖输入，并核对两次运行各自的文件内容。所有工作流 fixture、运行记录、产物和成果文件均写在 `$TMPDIR` 下，无需模型密钥：
 
 ```sh
