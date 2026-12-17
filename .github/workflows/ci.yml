@@ -52,8 +52,7 @@ jobs:
       - run: python scripts/smoke_run_timeline.py
       - run: python scripts/smoke_run_record_export.py
       - run: pytest -q --junitxml=pytest-results.xml
-      - run: cargo test --all-targets
-        working-directory: omniagent/trace_graph
+      - run: cargo test --manifest-path omniagent/trace_graph/Cargo.toml --all-targets
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: omniagent/trace_graph
       - name: Annotate failing pytest cases
