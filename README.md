@@ -273,12 +273,21 @@ uv run python scripts/smoke_current_head_ci_recovery.py
 FAILED_RUN_ID=替换为失败运行编号
 omniagent run-replay history --runs "$RUNS"
 omniagent run-replay show "$FAILED_RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
+RESUME_PREVIEW=$(omniagent run-replay resume "$FAILED_RUN_ID" --preview \
+  --runs "$RUNS" --artifacts "$ARTIFACTS")
+printf '%s\n' "$RESUME_PREVIEW"
 RESUME_JSON=$(omniagent run-replay resume "$FAILED_RUN_ID" \
   --runs "$RUNS" --artifacts "$ARTIFACTS")
 printf '%s\n' "$RESUME_JSON"
 ```
 
-修复导致失败的本地环境问题后，`resume` 会从失败、超时或取消的步骤继续同一条运行记录，并重新执行依赖这些步骤的后续步骤，复用其余已成功步骤的结果。输出中的 `run_id` 仍是原编号；恢复进度以简体中文写入标准错误，标准输出保留完整 JSON 结果。运行成功时，最终结果可在末端步骤的 `output` 中查看，再次运行 `show` 也能读取恢复后的状态与结果。
+`resume --preview` 只读取已有运行记录，报告失败步骤及原因、已完成并会复用的步骤，以及本次续跑会执行的步骤；它不会执行任务，也不会修改运行记录或产物。确认计划后，先修复导致失败的本地环境问题，再运行不带 `--preview` 的 `resume`：它会在同一条运行记录中重试失败、超时或取消的步骤及其下游，并复用其余已成功步骤的结果。正式续跑输出中的 `run_id` 仍是原编号；恢复进度以简体中文写入标准错误，标准输出保留完整 JSON 结果。运行成功时，最终结果可在末端步骤的 `output` 中查看，再次运行 `show` 也能读取续跑后的状态与结果。
+
+以下冒烟脚本通过真实 CLI 创建中断任务，确认预览前后运行记录和产物没有变化，再正式续跑并检查成功步骤未重跑、结果已保存。临时数据在 `$TMPDIR` 中创建并于退出时清理：
+
+```sh
+python scripts/smoke_resume_step_preview.py
+```
 
 以下冒烟脚本无需模型密钥，通过真实 CLI 创建三步本地任务，制造写文件失败、解除阻碍并恢复，验证成功步骤没有重跑且最终成果已保存。临时数据在 `$TMPDIR` 中创建并于退出时清理：
 
