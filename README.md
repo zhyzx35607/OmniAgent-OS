@@ -402,6 +402,15 @@ omniagent run-replay compare "$LEFT_RUN_ID" "$RIGHT_RUN_ID" \
 
 `--runs` 指向运行记录目录，`--artifacts` 指向对应的产物目录；默认分别为 `omniagent-runs` 和 `omniagent-artifacts`。比较会显示两次运行的状态、摘要、步骤计数，以及按步骤 ID 对齐的状态、输入、输出和耗时。步骤变化标签包括“有变化”“新增”“已移除”和“未变化”；某一侧没有对应步骤时，会显示“此运行中没有此步骤”。文本格式为默认输出，也可指定 `--format json` 供脚本处理。运行编号在指定目录中不存在时，命令会以退出码 2 返回错误，并在标准错误中提示“未找到运行记录 <运行编号>。”；请核对运行编号以及 `--runs` 目录。
 
+要导出简洁的 Markdown 比较报告，可将 `--format` 设为 `markdown` 并指定 `--output`。报告包含两次运行的状态、总体差异、目标与最终结果，以及每个步骤的变化、状态、耗时和输入输出；导出后可直接查看文件：
+
+```sh
+REPORT=run-comparison.md
+omniagent run-replay compare "$LEFT_RUN_ID" "$RIGHT_RUN_ID" \
+  --runs "$RUNS" --artifacts "$ARTIFACTS" --format markdown --output "$REPORT"
+cat "$REPORT"
+```
+
 CLI 也可直接比较文件任务工作区中保存的两次运行，不会重新执行任务或修改原运行。使用已有的运行编号，即可查看运行状态、摘要和按路径匹配的成果文件差异：
 
 ```sh
@@ -456,7 +465,7 @@ printf '运行记录：http://127.0.0.1:8765/run-replay\n首次运行编号：%s
 omniagent folder-tasks web --host 127.0.0.1 --port 8765 --data-dir "$DEMO_DIR"
 ```
 
-服务启动后，打开命令打印的运行记录地址。按编号打开首次运行详情，从“选择另一条运行”选定修订运行，点击“比较运行”。“最终结果”会并排列出 `publish` 的两份输出，分别是 `Launch update: The launch is scheduled for 18 June. [ready]` 和 `Revised launch: The launch moves to 25 June. [ready]`。需要保存这次对比时，点击“下载比较 Markdown 报告”。
+服务启动后，打开命令打印的运行记录地址。按编号打开首次运行详情，从“选择另一条运行”选定修订运行，点击“比较运行”。“最终结果”会并排列出 `publish` 的两份输出，分别是 `Launch update: The launch is scheduled for 18 June. [ready]` 和 `Revised launch: The launch moves to 25 June. [ready]`。比较成功后，可点击“预览比较 Markdown”先核对报告，再点击“下载比较 Markdown 报告”保存为 `.md` 文件。报告包含双方运行概览、比较摘要、任务目标、参数差异、最终结果，以及按步骤列出的状态、耗时、输入、输出和错误信息；文件名包含两侧运行编号，可用 Markdown 编辑器打开或归档。分享前请检查报告中是否含有不应公开的信息。
 
 在仓库根目录运行以下命令，可启动真实应用并创建两次真实运行，通过 Chromium 验证从运行列表进入详情、选择对照运行、比较阶段、耗时及最终输出。随后脚本会在临时工作区中移除部分持久化数据，再次比较并断言缺失阶段、耗时和最终输出的中文提示。
 

@@ -210,6 +210,32 @@ def test_compares_two_executed_workflows_and_aligns_unmatched_steps(tmp_path, ca
     assert cli_comparison["objective"] == comparison["objective"]
     assert cli_comparison["final_result"] == comparison["final_result"]
 
+    report_path = tmp_path / "comparison.md"
+    assert (
+        run_replay_main(
+            [
+                "compare",
+                before["run_id"],
+                after["run_id"],
+                "--runs",
+                str(runs),
+                "--artifacts",
+                str(artifacts),
+                "--format",
+                "markdown",
+                "--output",
+                str(report_path),
+            ]
+        )
+        == 0
+    )
+    assert capsys.readouterr().out == f"已保存 Markdown 比较报告：{report_path}\n"
+    report = report_path.read_text(encoding="utf-8")
+    assert report.startswith(f"# 运行比较：{before['run_id']} ↔ {after['run_id']}\n")
+    assert "运行状态：成功 ↔ 成功" in report
+    assert "耗时（秒）" in report
+    assert "有变化" in report
+
 
 def test_objective_only_change_marks_comparison_changed(tmp_path):
     runs = tmp_path / "runs"
