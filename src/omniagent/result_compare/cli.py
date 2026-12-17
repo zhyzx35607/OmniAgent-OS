@@ -70,12 +70,12 @@ def _status_label(status: str) -> str:
     return _STATUS_LABELS.get(status, status or "未知")
 
 
-def _artifact_availability(side: dict[str, Any] | None) -> str:
+def _file_availability(side: dict[str, Any] | None, label: str) -> str:
     if side is None:
-        return "此运行没有该产物"
+        return f"此运行没有该{label}"
     if side.get("missing"):
-        return "产物文件缺失（有记录，但无法读取实际文件）"
-    return "产物存在"
+        return f"{label}文件缺失（有记录，但无法读取实际文件）"
+    return f"{label}存在"
 
 
 def _comparison_error(error: Exception) -> str:
@@ -104,37 +104,40 @@ def _comparison_error(error: Exception) -> str:
     return f"比较失败：{error}"
 
 
-def _artifact_details(side: dict[str, Any] | None) -> dict[str, Any] | None:
+def _file_details(side: dict[str, Any] | None) -> dict[str, Any] | None:
     if side is None:
         return None
     return {key: value for key, value in side.items() if key != "data_url"}
 
 
-def _json_output(comparison: dict[str, Any]) -> dict[str, Any]:
-    left, right = comparison["left"], comparison["right"]
-    artifacts = []
-    for item in comparison["artifacts"]:
-        artifacts.append(
+def _json_file_diffs(items: list[dict[str, Any]], label: str) -> list[dict[str, Any]]:
+    result = []
+    for item in items:
+        result.append(
             {
-                "path": item["path"],
-                "status": item["status"],
-                "kind": item["kind"],
-                "left": _artifact_details(item.get("left")),
-                "right": _artifact_details(item.get("right")),
-                "diff": item.get("diff"),
+                **item,
+                "left": _file_details(item.get("left")),
+                "right": _file_details(item.get("right")),
                 "状态说明": _status_label(item["status"]),
-                "产物类型": _KIND_LABELS.get(item["kind"], item["kind"]),
-                "左侧": _artifact_availability(item.get("left")),
-                "右侧": _artifact_availability(item.get("right")),
+                f"{label}类型": _KIND_LABELS.get(item["kind"], item["kind"]),
+                "左侧": _file_availability(item.get("left"), label),
+                "右侧": _file_availability(item.get("right"), label),
                 "文本差异": item.get("diff"),
             }
         )
+    return result
+
+
+def _json_output(comparison: dict[str, Any]) -> dict[str, Any]:
+    left, right = comparison["left"], comparison["right"]
     return {
         "comparison_id": comparison["id"],
         "left_run_id": left["run_id"],
         "right_run_id": right["run_id"],
         "left_status": left["status"],
         "right_status": right["status"],
+        "left_instruction": left.get("instruction", ""),
+        "right_instruction": right.get("instruction", ""),
         "left_summary": left["summary"],
         "right_summary": right["summary"],
         "summary_status": comparison["summary_status"],
@@ -151,12 +154,13 @@ def _json_output(comparison: dict[str, Any]) -> dict[str, Any]:
             "右侧摘要": right["summary"],
             "差异": comparison["summary_diff"],
         },
-        "artifacts": artifacts,
+        "input_diffs": _json_file_diffs(comparison["input_diffs"], "输入"),
+        "artifacts": _json_file_diffs(comparison["artifacts"], "产物"),
     }
 
 
-def _artifact_description(side: dict[str, Any] | None) -> str:
-    details = [_artifact_availability(side)]
+def _file_description(side: dict[str, Any] | None, label: str) -> str:
+    details = [_file_availability(side, label)]
     if side is not None:
         details.append(f"媒体类型：{side['media_type']}")
         size = side.get("size")
@@ -164,6 +168,29 @@ def _artifact_description(side: dict[str, Any] | None) -> str:
         if side.get("content_hash"):
             details.append(f"SHA-256：{side['content_hash']}")
     return "；".join(details)
+
+
+def _text_file_diffs(
+    items: list[dict[str, Any]], label: str, *, show_text: bool = False
+) -> list[str]:
+    counts = {
+        status: sum(item["status"] == status for item in items)
+        for status in ("added", "removed", "changed", "unchanged", "missing")
+    }
+    lines = ["；".join(f"{_status_label(status)} {count}" for status, count in counts.items())]
+    if not items:
+        lines.append(f"左右运行都没有记录{label}。")
+    for item in items:
+        kind = _KIND_LABELS.get(item["kind"], item["kind"])
+        lines.append(f"[{_status_label(item['status'])}] {item['path']}（{kind}）")
+        for key, side_label in (("left", "左侧"), ("right", "右侧")):
+            side = item[key]
+            lines.append(f"  {side_label}：{_file_description(side, label)}")
+            if show_text and side is not None and "text" in side:
+                lines.extend([f"  {side_label}文本：", side["text"] or "（空文本）"])
+        if item["diff"]:
+            lines.extend(["  文本差异（- 为左侧，+ 为右侧）：", item["diff"].rstrip("\n")])
+    return lines
 
 
 def _text_output(output: dict[str, Any]) -> str:
@@ -181,26 +208,19 @@ def _text_output(output: dict[str, Any]) -> str:
     ]
     if output["summary_diff"]:
         lines.extend(["摘要差异（- 为左侧，+ 为右侧）：", output["summary_diff"].rstrip("\n")])
+    lines.extend(
+        [
+            "",
+            "输入对比（按路径匹配，以左侧为基准）：",
+            "左侧任务说明：",
+            output["left_instruction"] or "（无任务说明）",
+            "右侧任务说明：",
+            output["right_instruction"] or "（无任务说明）",
+        ]
+    )
+    lines.extend(_text_file_diffs(output["input_diffs"], "输入", show_text=True))
     lines.extend(["", "产物对比（按路径匹配，以左侧为基准）："])
-    artifacts = output["artifacts"]
-    counts = {
-        status: sum(item["status"] == status for item in artifacts)
-        for status in ("added", "removed", "changed", "unchanged", "missing")
-    }
-    lines.append("；".join(f"{_status_label(status)} {count}" for status, count in counts.items()))
-    if not artifacts:
-        lines.append("左右运行都没有记录产物。")
-    for item in artifacts:
-        kind = _KIND_LABELS.get(item["kind"], item["kind"])
-        lines.extend(
-            [
-                f"[{_status_label(item['status'])}] {item['path']}（{kind}）",
-                f"  左侧：{_artifact_description(item['left'])}",
-                f"  右侧：{_artifact_description(item['right'])}",
-            ]
-        )
-        if item["diff"]:
-            lines.extend(["  文本差异（- 为左侧，+ 为右侧）：", item["diff"].rstrip("\n")])
+    lines.extend(_text_file_diffs(output["artifacts"], "产物"))
     lines.extend(
         [
             "",
@@ -214,7 +234,7 @@ def _text_output(output: dict[str, Any]) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = _ChineseArgumentParser(
         prog="omniagent compare",
-        description="比较两个已保存且已结束的运行，显示摘要和实际产物差异。",
+        description="比较两个已保存且已结束的运行，显示任务说明、输入、摘要和实际产物差异。",
         add_help=False,
     )
     parser.add_argument("-h", "--help", action="help", help="显示此帮助信息并退出")

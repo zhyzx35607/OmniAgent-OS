@@ -51,6 +51,8 @@ jobs:
         run: python scripts/smoke_failed_run_retry.py
       - name: 验证多次任务运行的并排比较
         run: python scripts/smoke_run_comparison.py
+      - name: 验证任务运行结果对比入口
+        run: python scripts/smoke_run_output_compare.py
       - run: python scripts/smoke_run_timeline.py
       - run: python scripts/smoke_run_record_export.py
       - name: 验证工作流输入预览只读
