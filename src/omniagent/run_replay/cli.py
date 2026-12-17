@@ -44,6 +44,28 @@ _HISTORY_STATUS_LABELS = {
     "unknown": "未知",
 }
 
+_COMPARISON_STATUS_LABELS = {
+    **_HISTORY_STATUS_LABELS,
+    "awaiting_approval": "等待审批",
+    "awaiting_human_input": "等待人工输入",
+    "missing": "缺失",
+}
+
+_COMPARISON_CHANGE_LABELS = {
+    "changed": "有变化",
+    "added": "新增",
+    "removed": "已移除",
+    "unchanged": "未变化",
+}
+
+_COMPARISON_FIELD_LABELS = {
+    "step": "步骤",
+    "status": "状态",
+    "input": "输入",
+    "output": "输出",
+    "duration": "耗时",
+}
+
 
 def add_subcommands(commands: argparse._SubParsersAction) -> None:
     create = commands.add_parser("create", help="执行工作流并保存运行记录")
@@ -201,9 +223,15 @@ def run_command(args: argparse.Namespace) -> None:
             if not result:
                 print("未找到符合条件的运行记录。", file=sys.stderr)
         elif args.run_replay_command == "compare":
-            result = RunComparisonStore(args.runs, args.artifacts).compare(
-                args.left_run_id, args.right_run_id
-            )
+            try:
+                result = RunComparisonStore(args.runs, args.artifacts).compare(
+                    args.left_run_id, args.right_run_id
+                )
+            except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
+                message = _comparison_error_message(
+                    error, args.left_run_id, args.right_run_id
+                )
+                raise ValueError(message) from error
             if args.format == "text":
                 print(_render_comparison(result))
                 return
@@ -307,10 +335,26 @@ def _render_resume_preview(preview: dict[str, Any]) -> str:
 
 def _render_comparison(comparison: dict[str, Any]) -> str:
     """Render aligned step values while keeping the JSON form available for tooling."""
+    left_status = str(comparison["left"].get("status", "unknown"))
+    right_status = str(comparison["right"].get("status", "unknown"))
+    summary = comparison["summary"]
+    step_count = summary["step_count"]
+    changed_steps = summary["changed_steps"]
+    added_steps = summary["added_steps"]
+    removed_steps = summary["removed_steps"]
+    unchanged_steps = step_count - changed_steps - added_steps - removed_steps
     lines = [
         f"工作流运行比较：{comparison['left']['run_id']}  ↔  {comparison['right']['run_id']}",
-        f"状态：{comparison['left']['status']}  ↔  {comparison['right']['status']}",
+        "运行状态："
+        f"{_COMPARISON_STATUS_LABELS.get(left_status, left_status)}  ↔  "
+        f"{_COMPARISON_STATUS_LABELS.get(right_status, right_status)}",
         f"运行详情：左 {comparison['left']['detail_url']} | 右 {comparison['right']['detail_url']}",
+        "",
+        f"比较摘要：{_comparison_summary_status(summary.get('status', 'unknown'))}",
+        f"步骤总数：{step_count}，有变化：{changed_steps}，新增：{added_steps}，"
+        f"移除：{removed_steps}，未变化：{unchanged_steps}",
+        f"参数差异：{summary['parameter_differences']}",
+        f"失败步骤：{summary['failures']}",
         "",
     ]
     for field, title in (("objective", "任务目标"), ("final_result", "最终结果")):
@@ -323,7 +367,8 @@ def _render_comparison(comparison: dict[str, Any]) -> str:
                 rendered = (
                     json.dumps(outputs, ensure_ascii=False, sort_keys=True)
                     if outputs
-                    else f"未生成最终结果（状态：{value['status']}）"
+                    else "未生成最终结果（状态："
+                    f"{_COMPARISON_STATUS_LABELS.get(value['status'], value['status'])}）"
                 )
             else:
                 rendered = (
@@ -334,23 +379,56 @@ def _render_comparison(comparison: dict[str, Any]) -> str:
             lines.append(f"  {label}：{rendered}")
         lines.append("")
     for step in comparison["steps"]:
-        lines.append(f"步骤 {step['step_id']}：{step['change']}")
+        change_label = _COMPARISON_CHANGE_LABELS.get(step["change"], step["change"])
+        lines.append(f"步骤 {step['step_id']}：{change_label}")
         if step["differences"]:
-            lines.append(f"  差异：{', '.join(step['differences'])}")
+            differences = [
+                _COMPARISON_FIELD_LABELS.get(field, field)
+                for field in step["differences"]
+            ]
+            lines.append(f"  差异：{', '.join(differences)}")
         for side_name, label in (("left", "左"), ("right", "右")):
             value = step[side_name]
             if value is None:
                 lines.append(f"  {label}：此运行中没有此步骤")
                 continue
             lines.append(
-                f"  {label}：状态={value['status']}，耗时={value['duration']} 秒，"
+                f"  {label}：状态="
+                f"{_COMPARISON_STATUS_LABELS.get(value['status'], value['status'])}，"
+                f"耗时={value['duration']} 秒，"
                 f"详情={value['detail_url']}"
             )
-            for field in ("input", "output"):
+            for field, field_label in (("input", "输入"), ("output", "输出")):
                 encoded = json.dumps(value[field], ensure_ascii=False, sort_keys=True)
-                lines.append(f"    {field}：{encoded}")
+                lines.append(f"    {field_label}：{encoded}")
         lines.append("")
     return "\n".join(lines).rstrip()
+
+
+def _comparison_summary_status(status: str) -> str:
+    if status == "changed":
+        return "有差异"
+    if status == "unchanged":
+        return "相同"
+    return _COMPARISON_STATUS_LABELS.get(status, status)
+
+
+def _comparison_error_message(
+    error: Exception, left_run_id: str, right_run_id: str
+) -> str:
+    message = str(error)
+    if message == "run id must be a 32-character lowercase hexadecimal id":
+        return "运行 ID 格式无效，应为 32 位小写十六进制字符串。"
+    if isinstance(error, json.JSONDecodeError):
+        return "运行记录文件不是有效的 JSON，无法完成比较。"
+    for run_id in (left_run_id, right_run_id):
+        if message == f"saved run {run_id} was not found":
+            return f"未找到运行记录 {run_id}。"
+        if message == f"saved run {run_id} has an invalid run record":
+            return f"运行记录 {run_id} 无效或已损坏。"
+    if isinstance(error, OSError):
+        return "无法读取运行记录或比较所需的文件。"
+    return "运行记录内容无效或无法比较。"
 
 
 def _render_history(runs: list[dict[str, Any]]) -> str:

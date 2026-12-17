@@ -1,6 +1,8 @@
 import json
 import sys
 
+import pytest
+
 from omniagent.cli import main
 
 
@@ -106,10 +108,143 @@ def test_cli_replays_historical_saved_workflow_and_compares_outputs(
         "--artifacts",
         str(artifacts),
     )
-    assert "状态：succeeded  ↔  succeeded" in comparison
+    assert "运行状态：成功  ↔  成功" in comparison
+    assert "比较摘要：有差异" in comparison
     assert "最终结果：有差异" in comparison
     assert "The launch is scheduled for 18 June." in comparison
     assert "Launch update: The launch moves to 25 June." in comparison
+
+
+def test_cli_compare_localizes_step_changes_and_summary(tmp_path, monkeypatch, capsys):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow_paths = [tmp_path / "left.json", tmp_path / "right.json"]
+    workflows = [
+        {
+            "schema_version": 1,
+            "id": "left",
+            "objective": "Compare localized steps",
+            "tasks": [
+                {"id": "stable", "payload": {"operation": "copy", "input": "same"}},
+                {"id": "changed", "payload": {"operation": "copy", "input": "before"}},
+                {"id": "removed", "payload": {"operation": "copy", "input": "gone"}},
+            ],
+        },
+        {
+            "schema_version": 1,
+            "id": "right",
+            "objective": "Compare localized steps",
+            "tasks": [
+                {"id": "stable", "payload": {"operation": "copy", "input": "same"}},
+                {"id": "changed", "payload": {"operation": "copy", "input": "after"}},
+                {"id": "added", "payload": {"operation": "copy", "input": "new"}},
+            ],
+        },
+    ]
+    for path, workflow in zip(workflow_paths, workflows, strict=True):
+        path.write_text(json.dumps(workflow), encoding="utf-8")
+
+    def invoke(*arguments):
+        monkeypatch.setattr(sys, "argv", ["omniagent", "run-replay", *arguments])
+        main()
+        return capsys.readouterr()
+
+    created = []
+    for workflow_path in workflow_paths:
+        created.append(
+            json.loads(
+                invoke(
+                    "create",
+                    "--workflow",
+                    str(workflow_path),
+                    "--runs",
+                    str(runs),
+                    "--artifacts",
+                    str(artifacts),
+                ).out
+            )
+        )
+
+    for run in created:
+        record_path = runs / f"{run['run_id']}.json"
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        for step in record["steps"].values():
+            step["duration_ms"] = 0
+        record_path.write_text(
+            json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+
+    comparison = invoke(
+        "compare",
+        created[0]["run_id"],
+        created[1]["run_id"],
+        "--runs",
+        str(runs),
+        "--artifacts",
+        str(artifacts),
+    ).out
+
+    assert "运行状态：成功  ↔  成功" in comparison
+    assert "比较摘要：有差异" in comparison
+    assert "步骤总数：4，有变化：1，新增：1，移除：1，未变化：1" in comparison
+    assert "步骤 stable：未变化" in comparison
+    assert "步骤 changed：有变化" in comparison
+    assert "差异：输入, 输出" in comparison
+    assert "步骤 removed：已移除" in comparison
+    assert "步骤 added：新增" in comparison
+
+
+def test_cli_compare_reports_missing_run_in_chinese(tmp_path, monkeypatch, capsys):
+    missing_run_id = "f" * 32
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "omniagent",
+            "run-replay",
+            "compare",
+            missing_run_id,
+            "e" * 32,
+            "--runs",
+            str(tmp_path / "runs"),
+            "--artifacts",
+            str(tmp_path / "artifacts"),
+        ],
+    )
+
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert json.loads(captured.err) == {"error": f"未找到运行记录 {missing_run_id}。"}
+
+
+def test_cli_compare_explains_invalid_run_id_in_chinese(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "omniagent",
+            "run-replay",
+            "compare",
+            "invalid-id",
+            "e" * 32,
+            "--runs",
+            str(tmp_path / "runs"),
+            "--artifacts",
+            str(tmp_path / "artifacts"),
+        ],
+    )
+
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert json.loads(captured.err) == {
+        "error": "运行 ID 格式无效，应为 32 位小写十六进制字符串。"
+    }
 
 
 def test_cli_show_summarizes_failures_and_generated_file_paths(
