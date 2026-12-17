@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from ..run_rerun import resolve_source_run, safe_input_projection
 from . import TaskRecipeStore, submit_recipe
 
 
@@ -59,13 +60,26 @@ def add_recipe_parser(commands: argparse._SubParsersAction) -> None:
     _localize_parser(run)
     run.add_argument("recipe_id", metavar="配方ID", help="配方 ID")
     _add_inputs(run)
-    run.add_argument("--trace", default="omniagent.sqlite", metavar="文件", help="运行跟踪数据库")
-    run.add_argument("--scheduler", default="scheduler.jsonl", metavar="文件", help="调度记录文件")
-    run.add_argument("--artifacts", default="omniagent-artifacts", metavar="目录", help="产物目录")
-    run.add_argument("--policy", metavar="文件", help="能力策略文件")
-    run.add_argument("--approve", action="store_true", help="批准受策略控制的任务提交")
-    run.add_argument("--offline", action="store_true", help="使用确定性模拟提供方")
+    _add_run_options(run)
     _add_store(run)
+
+    rerun = actions.add_parser("rerun", help="复用历史运行参数并提交新任务")
+    _localize_parser(rerun)
+    rerun.add_argument("recipe_id", metavar="配方ID", help="配方 ID")
+    rerun.add_argument("run_id", metavar="运行ID", help="要复用参数的历史运行 ID")
+    _add_inputs(rerun)
+    _add_run_options(rerun)
+    _add_store(run)
+    _add_store(rerun)
+
+
+def _add_run_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--trace", default="omniagent.sqlite", metavar="文件", help="运行跟踪数据库")
+    parser.add_argument("--scheduler", default="scheduler.jsonl", metavar="文件", help="调度记录文件")
+    parser.add_argument("--artifacts", default="omniagent-artifacts", metavar="目录", help="产物目录")
+    parser.add_argument("--policy", metavar="文件", help="能力策略文件")
+    parser.add_argument("--approve", action="store_true", help="批准受策略控制的任务提交")
+    parser.add_argument("--offline", action="store_true", help="使用确定性模拟提供方")
 
 
 def _add_store(parser: argparse.ArgumentParser) -> None:
@@ -105,10 +119,13 @@ def _assignments(items: list[str], option: str) -> dict[str, str]:
     return values
 
 
-def _runtime_values(args: argparse.Namespace, recipe) -> dict[str, str]:
-    values = _assignments(args.input, "--input")
+def _runtime_values(
+    args: argparse.Namespace, recipe, base_values: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    values = dict(base_values or {})
+    values.update(_assignments(args.input, "--input"))
     files = _assignments(args.file, "--file")
-    duplicates = set(values) & set(files)
+    duplicates = set(args.input and _assignments(args.input, "--input")) & set(files)
     if duplicates:
         raise SystemExit(f"fields supplied more than once: {', '.join(sorted(duplicates))}")
     fields = {field.name: field for field in recipe.fields}
@@ -195,9 +212,15 @@ def run_recipe_command(args: argparse.Namespace) -> int:
 
     recipe = store.get(args.recipe_id)
     if args.recipe_command == "show":
+        history = []
+        for record in store.run_history(recipe.id):
+            safe_record = dict(record)
+            if isinstance(safe_record.get("inputs"), dict):
+                safe_record["inputs"] = safe_input_projection(safe_record["inputs"])
+            history.append(safe_record)
         print(
             json.dumps(
-                {"recipe": recipe.to_dict(), "history": store.run_history(recipe.id)},
+                {"recipe": recipe.to_dict(), "history": history},
                 ensure_ascii=False,
                 indent=2,
                 sort_keys=True,
@@ -205,7 +228,20 @@ def run_recipe_command(args: argparse.Namespace) -> int:
         )
         return 0
 
-    values = _runtime_values(args, recipe)
+    source_run_id = None
+    base_values = None
+    if args.recipe_command == "rerun":
+        source_run_id = args.run_id
+        try:
+            _, base_values = resolve_source_run(store, recipe.id, source_run_id)
+        except KeyError as error:
+            raise SystemExit(
+                f"配方 {recipe.id!r} 中找不到运行记录 {source_run_id!r}。"
+            ) from error
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
+
+    values = _runtime_values(args, recipe, base_values)
     if args.recipe_command == "preview":
         try:
             print(recipe.render(values))
@@ -213,24 +249,39 @@ def run_recipe_command(args: argparse.Namespace) -> int:
             raise SystemExit(str(error)) from error
         return 0
 
-    result = submit_recipe(
-        recipe,
-        values,
-        trace_path=args.trace,
-        scheduler_path=args.scheduler,
-        artifacts_path=args.artifacts,
-        policy_path=args.policy,
-        approved=args.approve,
-        offline=args.offline,
-    )
+    effective_values = {
+        field.name: values.get(field.name, field.default) for field in recipe.fields
+    }
+    try:
+        result = submit_recipe(
+            recipe,
+            effective_values,
+            trace_path=args.trace,
+            scheduler_path=args.scheduler,
+            artifacts_path=args.artifacts,
+            policy_path=args.policy,
+            approved=args.approve,
+            offline=args.offline,
+        )
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
     if result["status"] != "approval_required":
-        store.record_run(recipe.id, {"run_id": result["run_id"], "status": result["status"]})
+        record: dict[str, Any] = {
+            "run_id": result["run_id"],
+            "status": result["status"],
+            "inputs": safe_input_projection(effective_values),
+        }
+        if source_run_id:
+            record["source_run_id"] = source_run_id
+        store.record_run(recipe.id, record)
     visible: dict[str, Any] = {
         "run_id": result["run_id"],
         "status": result["status"],
         "decision": result.get("decision"),
         "artifacts": result.get("artifacts", []),
     }
+    if source_run_id:
+        visible["source_run_id"] = source_run_id
     print(json.dumps(visible, ensure_ascii=False, indent=2, sort_keys=True))
     return 0 if result["status"] == "completed" else 1
 
