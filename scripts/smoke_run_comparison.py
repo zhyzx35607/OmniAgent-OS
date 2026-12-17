@@ -94,6 +94,7 @@ def main() -> int:
 
         left_workflow = fixtures / "left.json"
         right_workflow = fixtures / "right.json"
+        third_workflow = fixtures / "third.json"
         write_workflow(
             left_workflow,
             "comparison-left",
@@ -112,6 +113,15 @@ def main() -> int:
                 {"id": "added", "payload": {"operation": "copy", "input": "new"}},
             ],
         )
+        write_workflow(
+            third_workflow,
+            "comparison-third",
+            [
+                {"id": "stable", "payload": {"operation": "copy", "input": "same"}},
+                {"id": "changed", "payload": {"operation": "copy", "input": "final"}},
+                {"id": "third-only", "payload": {"operation": "copy", "input": "extra"}},
+            ],
+        )
 
         left_run_id = create_run(
             left_workflow,
@@ -127,16 +137,111 @@ def main() -> int:
             cwd=workspace,
             env=env,
         )
+        third_run_id = create_run(
+            third_workflow,
+            runs,
+            artifacts,
+            cwd=workspace,
+            env=env,
+        )
+
+        run_ids = [left_run_id, right_run_id, third_run_id]
+        run_records = [
+            json.loads((runs / f"{run_id}.json").read_text(encoding="utf-8"))
+            for run_id in run_ids
+        ]
+        store_arguments = ["--runs", str(runs), "--artifacts", str(artifacts)]
+
+        many_json_result = run_cli(
+            "compare",
+            *run_ids,
+            *store_arguments,
+            "--format",
+            "json",
+            cwd=workspace,
+            env=env,
+        )
+        assert many_json_result.returncode == 0, many_json_result.stderr
+        many_comparison = json.loads(many_json_result.stdout)
+        assert many_comparison["baseline_run_id"] == left_run_id
+        assert [run["run_id"] for run in many_comparison["runs"]] == run_ids
+        assert [run["status"] for run in many_comparison["runs"]] == [
+            "succeeded",
+            "succeeded",
+            "succeeded",
+        ]
+        assert [run["duration"] for run, record in zip(
+            many_comparison["runs"], run_records, strict=True
+        )] == [record["duration_ms"] / 1000 for record in run_records]
+        assert len(many_comparison["comparisons"]) == 2
+
+        normalize_durations(run_ids, runs)
+        many_json_result = run_cli(
+            "compare",
+            *run_ids,
+            *store_arguments,
+            "--format",
+            "json",
+            cwd=workspace,
+            env=env,
+        )
+        assert many_json_result.returncode == 0, many_json_result.stderr
+        many_comparison = json.loads(many_json_result.stdout)
+        first_comparison, second_comparison = many_comparison["comparisons"]
+        first_steps = {step["step_id"]: step for step in first_comparison["steps"]}
+        second_steps = {step["step_id"]: step for step in second_comparison["steps"]}
+        assert first_steps["stable"]["change"] == "unchanged"
+        assert second_steps["stable"]["change"] == "unchanged"
+        assert first_steps["changed"]["change"] == "changed"
+        assert first_steps["changed"]["left"]["output"] == "before"
+        assert first_steps["changed"]["right"]["output"] == "after"
+        assert second_steps["changed"]["change"] == "changed"
+        assert second_steps["changed"]["left"]["output"] == "before"
+        assert second_steps["changed"]["right"]["output"] == "final"
+        assert first_steps["removed"]["change"] == "removed"
+        assert second_steps["removed"]["change"] == "removed"
+        assert first_steps["added"]["change"] == "added"
+        assert second_steps["third-only"]["change"] == "added"
+
+        many_text_result = run_cli(
+            "compare",
+            *run_ids,
+            *store_arguments,
+            "--format",
+            "text",
+            cwd=workspace,
+            env=env,
+        )
+        assert many_text_result.returncode == 0, many_text_result.stderr
+        run_header = f"| 项目 | {left_run_id}（基准） | {right_run_id} | {third_run_id} |"
+        assert run_header in many_text_result.stdout
+        assert "| 运行状态 | 成功 | 成功 | 成功 |" in many_text_result.stdout
+        assert "| changed |" in many_text_result.stdout
+        assert "third-only" in many_text_result.stdout
+
+        many_markdown_result = run_cli(
+            "compare",
+            *run_ids,
+            *store_arguments,
+            "--format",
+            "markdown",
+            cwd=workspace,
+            env=env,
+        )
+        assert many_markdown_result.returncode == 0, many_markdown_result.stderr
+        assert run_header in many_markdown_result.stdout
+        assert "## 按步骤对齐（相对基准）" in many_markdown_result.stdout
+        assert "| 运行状态 | 成功 | 成功 | 成功 |" in many_markdown_result.stdout
+        assert "| changed |" in many_markdown_result.stdout
+        assert "third-only" in many_markdown_result.stdout
+
         normalize_durations([left_run_id, right_run_id], runs)
 
         text_result = run_cli(
             "compare",
             left_run_id,
             right_run_id,
-            "--runs",
-            str(runs),
-            "--artifacts",
-            str(artifacts),
+            *store_arguments,
             "--format",
             "text",
             cwd=workspace,
@@ -155,10 +260,7 @@ def main() -> int:
             "compare",
             left_run_id,
             right_run_id,
-            "--runs",
-            str(runs),
-            "--artifacts",
-            str(artifacts),
+            *store_arguments,
             "--format",
             "json",
             cwd=workspace,
@@ -209,10 +311,7 @@ def main() -> int:
             "compare",
             left_run_id,
             right_run_id,
-            "--runs",
-            str(runs),
-            "--artifacts",
-            str(artifacts),
+            *store_arguments,
             "--format",
             "markdown",
             "--output",
@@ -240,10 +339,7 @@ def main() -> int:
             "compare",
             "invalid-id",
             right_run_id,
-            "--runs",
-            str(runs),
-            "--artifacts",
-            str(artifacts),
+            *store_arguments,
             cwd=workspace,
             env=env,
         )
@@ -259,10 +355,7 @@ def main() -> int:
             "compare",
             missing_run_id,
             right_run_id,
-            "--runs",
-            str(runs),
-            "--artifacts",
-            str(artifacts),
+            *store_arguments,
             cwd=workspace,
             env=env,
         )
@@ -273,8 +366,8 @@ def main() -> int:
         }
 
         print(
-            f"通过：CLI 比较 {left_run_id} 与 {right_run_id}，"
-            "验证了文本/JSON 差异、Markdown 文件导出及中文错误诊断。"
+            f"通过：CLI 比较 {left_run_id}、{right_run_id} 与 {third_run_id}，"
+            "验证了三运行文本/JSON/Markdown 输出，以及原双运行比较和错误诊断。"
         )
     return 0
 

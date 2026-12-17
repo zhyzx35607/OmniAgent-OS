@@ -1,4 +1,4 @@
-"""Compare steps from two saved workflow runs."""
+"""Compare steps from saved workflow runs."""
 
 from __future__ import annotations
 
@@ -406,6 +406,39 @@ class RunComparisonStore:
             "steps": steps,
         }
 
+    def compare_many(self, run_ids: list[str]) -> dict[str, Any]:
+        if not isinstance(run_ids, list):
+            raise ValueError("运行 ID 必须是列表")
+        if len(run_ids) < 2:
+            raise ValueError("比较至少需要两个运行 ID")
+        if any(not isinstance(run_id, str) or not run_id.strip() for run_id in run_ids):
+            raise ValueError("运行 ID 必须是非空字符串")
+        if len(set(run_ids)) != len(run_ids):
+            raise ValueError("运行 ID 不能重复")
+
+        comparisons = [self.compare(run_ids[0], run_id) for run_id in run_ids[1:]]
+        baseline = comparisons[0]
+        runs = [
+            {
+                **baseline["left"],
+                "objective": baseline["objective"]["left"],
+                "final_result": baseline["final_result"]["left"],
+            }
+        ]
+        runs.extend(
+            {
+                **comparison["right"],
+                "objective": comparison["objective"]["right"],
+                "final_result": comparison["final_result"]["right"],
+            }
+            for comparison in comparisons
+        )
+        return {
+            "baseline_run_id": run_ids[0],
+            "runs": runs,
+            "comparisons": comparisons,
+        }
+
     def _load_run(self, run_id: str) -> tuple[dict[str, Any], list[str], dict[str, dict[str, Any]]]:
         record = _read_record(self.runs_dir, run_id)
         graph = _graph_from_record(record)
@@ -609,6 +642,7 @@ class RunComparisonStore:
             "kind": record.get("kind", "unknown"),
             "detail_url": RunComparisonStore._detail_url(run_id),
             "step_count": len(steps),
+            "duration": RunComparisonStore._duration_seconds(record),
         }
 
     @staticmethod

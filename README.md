@@ -431,9 +431,9 @@ omniagent run-replay compare "$LEFT_RUN_ID" "$RIGHT_RUN_ID" \
   --runs "$RUNS" --artifacts "$ARTIFACTS" --format text
 ```
 
-`--runs` 指向运行记录目录，`--artifacts` 指向对应的产物目录；默认分别为 `omniagent-runs` 和 `omniagent-artifacts`。比较会显示两次运行的状态、摘要、步骤计数，以及按步骤 ID 对齐的状态、输入、输出和耗时。步骤变化标签包括“有变化”“新增”“已移除”和“未变化”；某一侧没有对应步骤时，会显示“此运行中没有此步骤”。文本格式为默认输出，也可指定 `--format json` 供脚本处理。运行编号在指定目录中不存在时，命令会以退出码 2 返回错误，并在标准错误中提示“未找到运行记录 <运行编号>。”；请核对运行编号以及 `--runs` 目录。
+`--runs` 指向运行记录目录，`--artifacts` 指向对应的产物目录；默认分别为 `omniagent-runs` 和 `omniagent-artifacts`。比较会显示两次运行的状态、摘要、步骤计数，以及按步骤 ID 对齐的状态、输入、输出和耗时。步骤变化标签包括“有变化”“新增”“已移除”和“未变化”；某一侧没有对应步骤时，会显示“此运行中没有此步骤”。`--format` 支持 `text`（默认，适合终端阅读）、`json`（适合脚本处理）和 `markdown`；`--output` 可将 Markdown 比较报告保存到文件，且仅适用于 `--format markdown`。运行编号缺失时，命令会以退出码 2 返回错误，并在标准错误中提示“未找到运行记录 <运行编号>。”；记录无效或损坏时会提示“运行记录 <运行编号> 无效或已损坏。”，重复指定运行编号时会提示“运行 ID 不可重复：<运行编号>。”。
 
-要导出简洁的 Markdown 比较报告，可将 `--format` 设为 `markdown` 并指定 `--output`。报告包含两次运行的状态、总体差异、目标与最终结果，以及每个步骤的变化、状态、耗时和输入输出；导出后可直接查看文件：
+要导出简洁的 Markdown 比较报告，可将 `--format` 设为 `markdown` 并指定 `--output`。报告包含参与比较的运行状态、耗时、任务目标和最终结果，以及各次运行相对首个基准的步骤差异、状态、耗时和输入输出；导出后可直接查看文件：
 
 ```sh
 REPORT=run-comparison.md
@@ -441,6 +441,37 @@ omniagent run-replay compare "$LEFT_RUN_ID" "$RIGHT_RUN_ID" \
   --runs "$RUNS" --artifacts "$ARTIFACTS" --format markdown --output "$REPORT"
 cat "$REPORT"
 ```
+
+也可将三次或更多运行放入同一份报告。第一个运行 ID 是基准，后续每次运行都与它逐步比较。以下示例用本地工作流创建基准，再从基准重放两次并分别修改 `research` 输入，无需模型服务或密钥：
+
+```sh
+set -eu
+DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/omniagent-compare-many.XXXXXX")
+RUNS="$DEMO_DIR/runs"
+ARTIFACTS="$DEMO_DIR/artifacts"
+
+BASELINE_JSON=$(omniagent run-replay create \
+  --workflow examples/run-replay/workflow.json \
+  --runs "$RUNS" --artifacts "$ARTIFACTS")
+BASELINE_ID=$(printf '%s' "$BASELINE_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
+
+FIRST_REPLAY_JSON=$(omniagent run-replay replay "$BASELINE_ID" \
+  --input 'research="The launch moves to 25 June."' \
+  --runs "$RUNS" --artifacts "$ARTIFACTS")
+FIRST_REPLAY_ID=$(printf '%s' "$FIRST_REPLAY_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
+
+SECOND_REPLAY_JSON=$(omniagent run-replay replay "$BASELINE_ID" \
+  --input 'research="The launch moves to 2 July."' \
+  --runs "$RUNS" --artifacts "$ARTIFACTS")
+SECOND_REPLAY_ID=$(printf '%s' "$SECOND_REPLAY_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
+
+omniagent run-replay compare "$BASELINE_ID" "$FIRST_REPLAY_ID" "$SECOND_REPLAY_ID" \
+  --runs "$RUNS" --artifacts "$ARTIFACTS" \
+  --format markdown --output "$DEMO_DIR/comparison.md"
+cat "$DEMO_DIR/comparison.md"
+```
+
+报告会展示三次运行各自的状态、耗时、任务目标和最终结果，并按步骤列出两次重放相对基准的变化、状态、耗时、输入和输出。
 
 CLI 也可直接比较文件任务工作区中保存的两次运行，不会重新执行任务或修改原运行。使用已有的运行编号，即可查看运行状态、摘要和按路径匹配的成果文件差异：
 
