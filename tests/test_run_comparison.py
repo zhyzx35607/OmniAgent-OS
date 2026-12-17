@@ -181,11 +181,11 @@ def test_compares_two_executed_workflows_and_aligns_unmatched_steps(tmp_path, ca
     assert "任务目标：有差异" in rendered
     assert "Prepare the May launch" in rendered
     assert "最终结果：有差异" in rendered
-    assert "步骤 research：changed" in rendered
+    assert "步骤 research：有变化" in rendered
     assert (
-        'input：{"dependencies": {}, "payload": {"input": "May", "operation": "copy"}}' in rendered
+        '输入：{"dependencies": {}, "payload": {"input": "May", "operation": "copy"}}' in rendered
     )
-    assert "步骤 publish：removed" in rendered
+    assert "步骤 publish：已移除" in rendered
     assert "此运行中没有此步骤" in rendered
     assert f"/run-replay/{before['run_id']}" in rendered
 

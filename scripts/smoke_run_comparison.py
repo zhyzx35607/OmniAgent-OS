@@ -1,193 +1,249 @@
-"""运行同一 CSV 工作流两次，并从运行记录界面验证并排比较与跳转。"""
+"""通过本地 CLI 创建并比较已保存的工作流运行。"""
 
 from __future__ import annotations
 
-import base64
 import json
 import os
+import subprocess
 import sys
 import tempfile
-import threading
-import time
-from http.server import ThreadingHTTPServer
 from pathlib import Path
-from urllib.request import Request, urlopen
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = ROOT / "examples" / "delivery_bundles" / "image" / "一月.csv"
-sys.path.insert(0, str(ROOT / "src"))
-
-from omniagent.folder_tasks.manager import FolderTaskManager  # noqa: E402
-from omniagent.folder_tasks.webapp import FolderTaskHandler  # noqa: E402
 
 
-def request(url: str, payload: dict | None = None) -> tuple[bytes, dict[str, str]]:
-    data = None if payload is None else json.dumps(payload).encode("utf-8")
-    headers = {} if data is None else {"Content-Type": "application/json"}
-    with urlopen(Request(url, data=data, headers=headers), timeout=30) as response:
-        return response.read(), dict(response.headers.items())
+def run_cli(*arguments: str, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-m", "omniagent.cli", "run-replay", *arguments],
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        check=False,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+    )
 
 
-def start_run(base: str, source: bytes, companion: bytes) -> str:
-    created, _ = request(f"{base}/api/runs", {
-        "instruction": "合并 CSV 并生成运行摘要、数值图和合并表格。",
-        "attachments": [
-            {
-                "path": name,
-                "media_type": "text/csv",
-                "content_base64": base64.b64encode(content).decode("ascii"),
-            }
-            for name, content in ((FIXTURE.name, source), ("二月.csv", companion))
-        ],
-        "execution": "local",
-    })
-    run_id = json.loads(created)["run_id"]
-    deadline = time.monotonic() + 15
-    while time.monotonic() < deadline:
-        raw, _ = request(f"{base}/api/runs/{run_id}")
-        detail = json.loads(raw)
-        if detail["status"] in {"completed", "failed"}:
-            break
-        time.sleep(0.05)
-    assert detail["status"] == "completed", detail
-    return run_id
+def write_workflow(path: Path, workflow_id: str, tasks: list[dict[str, Any]]) -> None:
+    workflow = {
+        "schema_version": 1,
+        "id": workflow_id,
+        "objective": "验证本地工作流运行比较",
+        "tasks": tasks,
+    }
+    path.write_text(json.dumps(workflow, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def open_comparison_from_history(base: str, left_id: str, right_id: str) -> None:
-    try:
-        from playwright.sync_api import expect, sync_playwright
-    except ImportError as error:
-        raise SystemExit(
-            "界面验证需要 Playwright 与 Chromium：安装 `.[browser]`，再运行 "
-            "`python -m playwright install chromium`。"
-        ) from error
+def create_run(
+    workflow_path: Path,
+    runs: Path,
+    artifacts: Path,
+    *,
+    cwd: Path,
+    env: dict[str, str],
+) -> str:
+    result = run_cli(
+        "create",
+        "--workflow",
+        str(workflow_path),
+        "--runs",
+        str(runs),
+        "--artifacts",
+        str(artifacts),
+        cwd=cwd,
+        env=env,
+    )
+    assert result.returncode == 0, result.stderr
+    run = json.loads(result.stdout)
+    assert run["status"] == "succeeded", run
+    return run["run_id"]
 
-    with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(
-            executable_path=os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE")
+
+def normalize_durations(run_ids: list[str], runs: Path) -> None:
+    """Remove incidental wall-clock timing from this value-comparison smoke test."""
+    for run_id in run_ids:
+        record_path = runs / f"{run_id}.json"
+        record = json.loads(record_path.read_text(encoding="utf-8"))
+        for step in record["steps"].values():
+            step["duration_ms"] = 0
+        record_path.write_text(
+            json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8"
         )
-        try:
-            page = browser.new_page()
-            page_errors: list[str] = []
-            page.on("pageerror", lambda error: page_errors.append(str(error)))
-            page.goto(f"{base}/folder-tasks")
-            left_select = page.locator("#compare-left")
-            right_select = page.locator("#compare-right")
-            expect(left_select).to_be_visible()
-            expect(right_select).to_be_visible()
-            expect(left_select.locator(f'option[value="{left_id}"]')).to_have_count(1)
-            expect(right_select.locator(f'option[value="{right_id}"]')).to_have_count(1)
-            left_select.select_option(value=left_id)
-            right_select.select_option(value=right_id)
-            page.locator("#compare-selected").click()
-            view = page.locator("#comparison-view")
-            expect(view).to_be_visible()
-            expect(view).to_contain_text(left_id)
-            expect(view).to_contain_text(right_id)
-            expect(view).to_contain_text("已完成")
-            input_diff = view.locator(".comparison-differences").nth(0)
-            output_diff = view.locator(".comparison-differences").nth(1)
-            expect(input_diff).to_contain_text("内容已变化")
-            expect(input_diff.locator(".comparison-diff")).to_be_visible()
-            expect(output_diff).to_contain_text("输出差异")
-            expect(output_diff.locator(".comparison-diff")).to_be_visible()
-
-            # Verify text and image artifacts render in the browser comparison.
-            text_previews = view.locator(".comparison-artifact-side pre")
-            expect(text_previews.first).to_be_visible()
-            assert text_previews.evaluate_all(
-                "nodes => nodes.some(node => node.textContent.trim().length > 0)"
-            ), "比较页没有显示文本产物预览"
-            image_previews = view.locator(".comparison-artifact-side img")
-            expect(image_previews.first).to_be_visible()
-            for index in range(image_previews.count()):
-                image = image_previews.nth(index)
-                expect(image).to_be_visible()
-                assert image.evaluate(
-                    "element => element.complete && element.naturalWidth > 0"
-                ), f"图片产物预览未加载：{image.get_attribute('alt')}"
-
-            # The comparison links each side back to its run detail and exposes
-            # artifact URLs that work for both preview and download.
-            detail_links = view.locator('a[href*="run_id="]')
-            hrefs = detail_links.evaluate_all("links => links.map(link => link.href)")
-            assert any(f"run_id={left_id}" in href for href in hrefs), hrefs
-            assert any(f"run_id={right_id}" in href for href in hrefs), hrefs
-            artifact_links = view.locator('a[href*="/artifacts/"][href$="/download"]')
-            artifact_hrefs = artifact_links.evaluate_all("links => links.map(link => link.href)")
-            assert any("/artifacts/" in href for href in artifact_hrefs), artifact_hrefs
-            with page.expect_download() as artifact_download:
-                artifact_links.first.click()
-            download = artifact_download.value
-            assert download.suggested_filename, "产物链接没有触发下载"
-            assert download.failure() is None, download.failure()
-
-            first_detail = next(href for href in hrefs if f"run_id={left_id}" in href)
-            detail_index = hrefs.index(first_detail)
-            with page.expect_navigation():
-                detail_links.nth(detail_index).click()
-            expect(page.locator("#open-run-id")).to_have_value(left_id)
-            expect(page.locator("#run-state")).to_contain_text("已完成")
-            assert not page_errors, f"页面脚本报错：{page_errors}"
-        finally:
-            browser.close()
 
 
 def main() -> int:
-    with tempfile.TemporaryDirectory(prefix=".run-comparison-", dir=ROOT) as directory:
-        manager = FolderTaskManager(Path(directory))
-        handler = type("SmokeHandler", (FolderTaskHandler,), {
-            "manager": manager, "log_message": lambda *_args: None,
-        })
-        server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        base = f"http://127.0.0.1:{server.server_port}"
-        try:
-            original = FIXTURE.read_bytes()
-            companion = "类别,金额\n视频,140\n".encode()
-            left_id = start_run(base, original, companion)
-            changed = original.rstrip() + "\n新增行,42\n".encode()
-            right_id = start_run(base, changed, companion)
+    with tempfile.TemporaryDirectory(prefix="omniagent-run-comparison-") as directory:
+        workspace = Path(directory)
+        fixtures = workspace / "fixtures"
+        runs = workspace / "runs"
+        artifacts = workspace / "artifacts"
+        environment_tmp = workspace / "tmp"
+        fixtures.mkdir()
+        environment_tmp.mkdir()
 
-            runs_bytes, _ = request(f"{base}/api/result-comparisons/runs")
-            listed = {item["run_id"] for item in json.loads(runs_bytes)["runs"]}
-            assert {left_id, right_id} <= listed, listed
-            created, _ = request(f"{base}/api/result-comparisons", {
-                "left_run_id": left_id,
-                "right_run_id": right_id,
-            })
-            comparison = json.loads(created)
-            left, right = comparison["left"], comparison["right"]
-            assert left["status"] == right["status"] == "completed"
-            assert left["metrics"]["elapsed_seconds"] >= 0
-            assert right["metrics"]["elapsed_seconds"] >= 0
-            assert left["inputs"][0]["text"] != right["inputs"][0]["text"]
-            assert left["summary"] != right["summary"]
-            assert any(item["status"] == "changed" for item in comparison["input_diffs"])
-            assert comparison["summary_status"] == "changed"
-            assert comparison["summary_diff"]
-            changed_artifacts = [
-                item for item in comparison["artifacts"] if item["status"] == "changed"
-            ]
-            assert changed_artifacts, comparison["artifacts"]
+        env = os.environ.copy()
+        env.update(
+            {
+                "PYTHONPATH": str(ROOT / "src"),
+                "TMPDIR": str(environment_tmp),
+                "PYTHONDONTWRITEBYTECODE": "1",
+            }
+        )
 
-            for artifact in comparison["artifacts"]:
-                for side in (artifact["left"], artifact["right"]):
-                    if side is None or side.get("missing"):
-                        continue
-                    for key in ("preview_url", "download_url"):
-                        url = side.get(key)
-                        if url:
-                            body, _ = request(base + url)
-                            assert body, (artifact["path"], key)
+        left_workflow = fixtures / "left.json"
+        right_workflow = fixtures / "right.json"
+        write_workflow(
+            left_workflow,
+            "comparison-left",
+            [
+                {"id": "stable", "payload": {"operation": "copy", "input": "same"}},
+                {"id": "changed", "payload": {"operation": "copy", "input": "before"}},
+                {"id": "removed", "payload": {"operation": "copy", "input": "gone"}},
+            ],
+        )
+        write_workflow(
+            right_workflow,
+            "comparison-right",
+            [
+                {"id": "stable", "payload": {"operation": "copy", "input": "same"}},
+                {"id": "changed", "payload": {"operation": "copy", "input": "after"}},
+                {"id": "added", "payload": {"operation": "copy", "input": "new"}},
+            ],
+        )
 
-            open_comparison_from_history(base, left_id, right_id)
-            print(f"通过：运行记录已并排比较 {left_id} 与 {right_id}，且详情和产物链接可用。")
-        finally:
-            server.shutdown()
-            server.server_close()
-            thread.join(timeout=2)
+        left_run_id = create_run(
+            left_workflow,
+            runs,
+            artifacts,
+            cwd=workspace,
+            env=env,
+        )
+        right_run_id = create_run(
+            right_workflow,
+            runs,
+            artifacts,
+            cwd=workspace,
+            env=env,
+        )
+        normalize_durations([left_run_id, right_run_id], runs)
+
+        text_result = run_cli(
+            "compare",
+            left_run_id,
+            right_run_id,
+            "--runs",
+            str(runs),
+            "--artifacts",
+            str(artifacts),
+            "--format",
+            "text",
+            cwd=workspace,
+            env=env,
+        )
+        assert text_result.returncode == 0, text_result.stderr
+        assert "运行状态：成功  ↔  成功" in text_result.stdout
+        assert "比较摘要：有差异" in text_result.stdout
+        assert "步骤总数：4，有变化：1，新增：1，移除：1，未变化：1" in text_result.stdout
+        assert "步骤 stable：未变化" in text_result.stdout
+        assert "步骤 changed：有变化" in text_result.stdout
+        assert "步骤 removed：已移除" in text_result.stdout
+        assert "步骤 added：新增" in text_result.stdout
+
+        json_result = run_cli(
+            "compare",
+            left_run_id,
+            right_run_id,
+            "--runs",
+            str(runs),
+            "--artifacts",
+            str(artifacts),
+            "--format",
+            "json",
+            cwd=workspace,
+            env=env,
+        )
+        assert json_result.returncode == 0, json_result.stderr
+        comparison = json.loads(json_result.stdout)
+        steps = {step["step_id"]: step for step in comparison["steps"]}
+        assert {
+            key: comparison["summary"][key]
+            for key in (
+                "status",
+                "step_count",
+                "changed_steps",
+                "added_steps",
+                "removed_steps",
+                "failures",
+            )
+        } == {
+            "status": "changed",
+            "step_count": 4,
+            "changed_steps": 1,
+            "added_steps": 1,
+            "removed_steps": 1,
+            "failures": 0,
+        }, comparison["summary"]
+
+        stable = steps["stable"]
+        assert stable["change"] == "unchanged", stable
+        assert stable["left"]["input"] == stable["right"]["input"]
+        assert stable["left"]["output"] == stable["right"]["output"] == "same"
+
+        changed = steps["changed"]
+        assert changed["change"] == "changed", changed
+        assert "output" in changed["differences"], changed["differences"]
+        assert changed["left"]["input"]["payload"]["input"] == "before"
+        assert changed["right"]["input"]["payload"]["input"] == "after"
+        assert changed["left"]["output"] == "before"
+        assert changed["right"]["output"] == "after"
+
+        assert steps["removed"]["change"] == "removed"
+        assert steps["removed"]["right"] is None
+        assert steps["added"]["change"] == "added"
+        assert steps["added"]["left"] is None
+
+        invalid_result = run_cli(
+            "compare",
+            "invalid-id",
+            right_run_id,
+            "--runs",
+            str(runs),
+            "--artifacts",
+            str(artifacts),
+            cwd=workspace,
+            env=env,
+        )
+        assert invalid_result.returncode != 0
+        assert invalid_result.stdout == ""
+        assert json.loads(invalid_result.stderr) == {
+            "error": "运行 ID 格式无效，应为 32 位小写十六进制字符串。"
+        }
+
+        missing_run_id = "f" * 32
+        assert not (runs / f"{missing_run_id}.json").exists()
+        missing_result = run_cli(
+            "compare",
+            missing_run_id,
+            right_run_id,
+            "--runs",
+            str(runs),
+            "--artifacts",
+            str(artifacts),
+            cwd=workspace,
+            env=env,
+        )
+        assert missing_result.returncode != 0
+        assert missing_result.stdout == ""
+        assert json.loads(missing_result.stderr) == {
+            "error": f"未找到运行记录 {missing_run_id}。"
+        }
+
+        print(
+            f"通过：CLI 比较 {left_run_id} 与 {right_run_id}，"
+            "并验证了步骤标签、JSON 差异和中文错误诊断。"
+        )
     return 0
 
 

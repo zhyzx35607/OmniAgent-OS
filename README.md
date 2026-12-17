@@ -341,6 +341,21 @@ python3 scripts/smoke_failed_run_recovery.py
 
 某一侧缺少对应阶段时，该侧显示“此运行中没有对应阶段”。没有计时数据的阶段显示“暂无耗时记录”。运行缺少最终输出时，“最终结果”显示“未生成最终结果”，已有阶段的状态和输出仍可查看。
 
+也可使用 `run-replay` CLI 比较已保存的工作流运行。先查看可用运行编号，再指定左右两侧的运行 ID：
+
+```sh
+RUNS=omniagent-runs
+ARTIFACTS=omniagent-artifacts
+LEFT_RUN_ID=替换为左侧运行编号
+RIGHT_RUN_ID=替换为右侧运行编号
+
+omniagent run-replay history --runs "$RUNS" --format text
+omniagent run-replay compare "$LEFT_RUN_ID" "$RIGHT_RUN_ID" \
+  --runs "$RUNS" --artifacts "$ARTIFACTS" --format text
+```
+
+`--runs` 指向运行记录目录，`--artifacts` 指向对应的产物目录；默认分别为 `omniagent-runs` 和 `omniagent-artifacts`。比较会显示两次运行的状态、摘要、步骤计数，以及按步骤 ID 对齐的状态、输入、输出和耗时。步骤变化标签包括“有变化”“新增”“已移除”和“未变化”；某一侧没有对应步骤时，会显示“此运行中没有此步骤”。文本格式为默认输出，也可指定 `--format json` 供脚本处理。运行编号在指定目录中不存在时，命令会以退出码 2 返回错误，并在标准错误中提示“未找到运行记录 <运行编号>。”；请核对运行编号以及 `--runs` 目录。
+
 CLI 也可直接比较文件任务工作区中保存的两次运行，不会重新执行任务或修改原运行。使用已有的运行编号，即可查看运行状态、摘要和按路径匹配的成果文件差异：
 
 ```sh
