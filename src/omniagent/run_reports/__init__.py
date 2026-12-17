@@ -466,8 +466,9 @@ def _single_line(value: str) -> str:
 
 
 _SENSITIVE_FIELD = re.compile(
-    r"(?:api[_-]?key|access[_-]?token|authorization|credential|password|private[_-]?key|"
-    r"refresh[_-]?token|secret|token)",
+    r"(?:^|[^a-z0-9])(?:api[_-]?key|access[_-]?(?:key|token)|"
+    r"auth(?:entication|orization)?|credential|password|private[_-]?key|"
+    r"refresh[_-]?token|secret|token|cookie|session[_-]?id)(?:$|[^a-z0-9])",
     re.I,
 )
 _TOKEN_METRIC_FIELD = re.compile(
@@ -475,25 +476,58 @@ _TOKEN_METRIC_FIELD = re.compile(
     r"tokens?[_-]?(?:count|used|usage|total))$",
     re.I,
 )
+_AUTHORIZATION_ASSIGNMENT = re.compile(
+    r"(\b(?:auth|authorization)\s*[:=]\s*)[^\r\n]+",
+    re.I,
+)
+_ENV_SECRET_ASSIGNMENT = re.compile(
+    r"(?P<name>(?:\b[A-Z][A-Z0-9]*[_-])*"
+    r"(?:API[_-]?KEY|ACCESS[_-]?(?:KEY|TOKEN)|AUTH(?:ORIZATION)?|CREDENTIALS?|"
+    r"PASSWORD|PRIVATE[_-]?KEY|REFRESH[_-]?TOKEN|SECRET|TOKEN|COOKIE)"
+    r"(?:[_-][A-Z0-9]+)*)\s*[:=]\s*"
+    r"(?:Bearer\s+[^\s,;]+|\"[^\"]*\"|'[^']*'|[^\s,;]+)",
+    re.I,
+)
+
+
+def _is_environment_field(field: str) -> bool:
+    normalized = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", field).lower()
+    return any(
+        part in {"env", "environment", "environments"}
+        for part in re.split(r"[^a-z0-9]+", normalized)
+    )
+
+
+def _redact_text(value: str) -> str:
+    value = _AUTHORIZATION_ASSIGNMENT.sub(r"\1[redacted]", value)
+    value = _ENV_SECRET_ASSIGNMENT.sub(
+        lambda match: match.group(0)
+        if _TOKEN_METRIC_FIELD.fullmatch(match.group("name"))
+        else "[redacted]",
+        value,
+    )
+    return redact_credentials(value)
 
 
 def _sanitize(value: Any, field: Any = None) -> Any:
-    if (
-        isinstance(field, str)
-        and _SENSITIVE_FIELD.search(field)
-        and not _TOKEN_METRIC_FIELD.fullmatch(field)
-    ):
-        return "[redacted]"
+    if isinstance(field, str):
+        normalized_field = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", field).lower()
+        if _SENSITIVE_FIELD.search(normalized_field) and not _TOKEN_METRIC_FIELD.fullmatch(
+            normalized_field
+        ):
+            return "[redacted]"
     if isinstance(value, Mapping):
         sanitized = {}
         for key, item in value.items():
-            sanitized_key = redact_credentials(key) if isinstance(key, str) else key
+            if isinstance(key, str) and _is_environment_field(key):
+                continue
+            sanitized_key = _redact_text(key) if isinstance(key, str) else key
             sanitized[sanitized_key] = _sanitize(item, key)
         return sanitized
     if isinstance(value, Sequence) and not isinstance(value, str | bytes):
         return [_sanitize(item) for item in value]
     if isinstance(value, str):
-        return redact_credentials(value)
+        return _redact_text(value)
     return value
 
 

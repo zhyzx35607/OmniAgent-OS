@@ -516,20 +516,17 @@ printf '报告目录：%s\n' "$DEMO_DIR"
 
 导出已有运行时，将 `RUN_ID` 替换为实际运行编号，并使用创建该运行时相同的 `--runs` 和 `--artifacts` 目录。`--format` 支持 `markdown` 和 `html`，默认为 Markdown；不提供 `--output` 时，报告保存在当前目录，文件名为 `omniagent-run-<运行编号>.md` 或 `.html`。网页工作区中的运行请使用详情页下载入口，不要将 `--data-dir` 直接作为 `run-report --runs`。
 
-运行报告包含输入、各步骤的状态与输入输出，以及最终结果；对于已重试的步骤，报告也会列出各次尝试的状态、错误和输出，重试记录还会显示开始与结束时间。分享前请检查是否包含不应公开的信息。可在本仓库运行以下命令，验证报告生成与网页下载接口：
+运行报告包含任务摘要、输入、各步骤的状态与输入输出，以及最终结果；对于已重试的步骤，报告也会列出各次尝试的状态、错误和输出，重试记录还会显示开始与结束时间。导出时会省略环境变量映射，并脱敏凭据类字段和值；分享前仍请检查报告中是否有不应公开的信息。可在本仓库运行以下命令，验证报告生成：
 
 ```sh
 python3 -m pytest tests/test_run_reports.py -q
 ```
 
-也可复制以下命令运行端到端冒烟：脚本通过真实工作区入口，在 Chromium 中创建上述示例并点击“运行工作流”，随后从运行详情点击预览及 Markdown、HTML 下载。它会核验下载的 Markdown 中的任务目标、每个阶段的成功状态与实际输出、最终结果，并确认预览与下载一致；无需模型服务或密钥，临时数据和下载文件在结束时自动清理（使用 `$TMPDIR`，未设置时使用系统临时目录）。
+也可运行以下端到端冒烟：脚本通过真实 `run-replay` CLI 创建本地运行记录，再用 `run-report` 分别导出 Markdown 和 HTML。脚本会核验运行详情、报告中的任务目标、每个阶段的成功状态与实际输出、最终结果、CLI 回显的报告路径，并检查运行记录和报告没有泄露环境变量名或哨兵值；无需模型服务或密钥，临时数据在结束时自动清理（使用 `$TMPDIR`，未设置时使用系统临时目录）。
 
 ```sh
-python3 -m pip install -e '.[browser]'
 python scripts/smoke_run_report_export.py
 ```
-
-脚本会复用现有 Chromium，不会自动下载或跳过浏览器验证。可设置 `PLAYWRIGHT_BROWSERS_PATH` 或 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指向现有浏览器。
 
 示例报告：[合成数据 Markdown 示例](examples/run-reports/synthetic-workflow-report.md) · [Markdown](examples/run-reports/launch-brief.md) · [HTML](examples/run-reports/launch-brief.html)
 

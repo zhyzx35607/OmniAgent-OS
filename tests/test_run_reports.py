@@ -305,6 +305,25 @@ def test_report_redacts_secrets_without_redacting_token_metrics():
         assert "42" in report
 
 
+def test_report_preserves_ordinary_assignments_and_author_fields():
+    detail = {
+        "inputs": {"author": "Alice"},
+        "steps": [
+            {
+                "status": "succeeded",
+                "output": "VERSION=preview token_count=17 API_TOKEN=hidden-value",
+            }
+        ],
+    }
+
+    report = render_run_report(detail)
+
+    assert "Alice" in report
+    assert "VERSION=preview" in report
+    assert "token_count=17" in report
+    assert "hidden-value" not in report
+
+
 def test_report_handles_non_string_mapping_keys():
     detail = {"inputs": {("custom", "key"): "value"}}
 
