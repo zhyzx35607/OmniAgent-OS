@@ -95,7 +95,7 @@ class AgentJoin:
         if self.policy == JoinPolicy.QUORUM and quorum is None:
             raise ValueError("quorum policy requires a quorum count")
         if timeout_seconds is not None and (isinstance(timeout_seconds, bool) or
-                not isinstance(timeout_seconds, (int, float)) or timeout_seconds < 0):
+                not isinstance(timeout_seconds, int | float) or timeout_seconds < 0):
             raise ValueError("timeout_seconds must be non-negative")
         self._deadline = None if timeout_seconds is None else time.monotonic() + timeout_seconds
         self._outcomes = {branch.branch_id: BranchOutcome(branch.branch_id, BranchState.PENDING)

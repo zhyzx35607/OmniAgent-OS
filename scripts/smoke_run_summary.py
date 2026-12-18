@@ -123,7 +123,7 @@ def main() -> int:
         duration = record.get("duration_ms")
         if (
             isinstance(duration, bool)
-            or not isinstance(duration, (int, float))
+            or not isinstance(duration, int | float)
             or not math.isfinite(duration)
             or duration < 0
         ):

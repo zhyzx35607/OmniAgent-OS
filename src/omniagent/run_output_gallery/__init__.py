@@ -258,7 +258,7 @@ def _iso_utc_timestamp(value: object, fallback: float) -> str:
     try:
         if isinstance(value, bool):
             raise ValueError("boolean is not a timestamp")
-        if isinstance(value, (int, float)):
+        if isinstance(value, int | float):
             timestamp = datetime.fromtimestamp(value, tz=UTC)
         elif isinstance(value, str):
             timestamp = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))

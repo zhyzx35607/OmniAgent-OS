@@ -40,7 +40,7 @@ def test_run_summary_uses_saved_duration_and_final_successful_output(tmp_path):
         created["run_id"], runs=tmp_path / "runs", artifacts=tmp_path / "artifacts"
     )
 
-    assert isinstance(record["duration_ms"], (int, float))
+    assert isinstance(record["duration_ms"], int | float)
     assert 0 <= record["duration_ms"] <= elapsed_ms
     assert created["duration_ms"] == shown["duration_ms"] == record["duration_ms"]
 

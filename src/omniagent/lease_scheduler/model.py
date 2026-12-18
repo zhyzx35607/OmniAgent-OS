@@ -40,7 +40,7 @@ class Completion:
 def validate_duration(duration: float, maximum: float) -> None:
     if (
         isinstance(duration, bool)
-        or not isinstance(duration, (int, float))
+        or not isinstance(duration, int | float)
         or not math.isfinite(duration)
     ):
         raise ValueError("lease duration must be a finite number")

@@ -20,7 +20,7 @@ class TenantPolicy:
             raise ValueError("tenant weight must be finite and positive")
         if type(self.max_concurrent) is not int or self.max_concurrent <= 0:
             raise ValueError("tenant max_concurrent must be a positive integer")
-        if not isinstance(self.capabilities, (set, frozenset)) or any(
+        if not isinstance(self.capabilities, set | frozenset) or any(
             not isinstance(item, str) or not item for item in self.capabilities
         ):
             raise ValueError("capabilities must be a set of non-empty strings")
@@ -48,7 +48,7 @@ class RunRequest:
             raise ValueError("resource_estimate must be finite and positive")
         if isinstance(self.budget, bool) or self.budget <= 0 or math.isnan(self.budget):
             raise ValueError("budget must be positive")
-        if not isinstance(self.capabilities, (set, frozenset)) or any(
+        if not isinstance(self.capabilities, set | frozenset) or any(
             not isinstance(item, str) or not item for item in self.capabilities
         ):
             raise ValueError("capabilities must be a set of non-empty strings")
@@ -118,7 +118,7 @@ class FairAdmissionScheduler:
             raise ValueError("cost must be finite and positive")
         if isinstance(budget, bool) or budget <= 0 or math.isnan(budget):
             raise ValueError("budget must be positive")
-        if not isinstance(capabilities, (set, frozenset)) or any(
+        if not isinstance(capabilities, set | frozenset) or any(
             not isinstance(item, str) or not item for item in capabilities
         ):
             raise ValueError("capabilities must be a set of non-empty strings")

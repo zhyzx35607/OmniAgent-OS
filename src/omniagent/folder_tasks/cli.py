@@ -66,7 +66,7 @@ def _results_report(manager: FolderTaskManager, run_id: str) -> tuple[str, bool]
     created_at = state.get("created_at")
     created = (
         datetime.fromtimestamp(created_at, UTC).isoformat(timespec="seconds")
-        if isinstance(created_at, (int, float))
+        if isinstance(created_at, int | float)
         else "未记录"
     )
     run_status = status_labels.get(state.get("status", "未知"), state.get("status", "未知"))

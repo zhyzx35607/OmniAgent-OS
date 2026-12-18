@@ -64,7 +64,7 @@ def test_cli_export_writes_saved_run_record_as_json(tmp_path, monkeypatch, capsy
     assert exported["status"] == "succeeded"
     assert exported["steps"][0]["step_id"] == "publish"
     assert exported["steps"][0]["output"] == "Exported workflow output"
-    assert isinstance(exported["steps"][0]["duration_ms"], (int, float))
+    assert isinstance(exported["steps"][0]["duration_ms"], int | float)
     assert record_path.read_bytes() == original_record
     capsys.readouterr()
 

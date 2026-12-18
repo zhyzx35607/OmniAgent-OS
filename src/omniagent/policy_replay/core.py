@@ -40,7 +40,7 @@ def _bounded(value: Any, depth: int = 0) -> None:
             _bounded(item, depth + 1)
     elif isinstance(value, str) and len(value.encode("utf-8")) > MAX_LINE_BYTES:
         raise ReplayError("string exceeds maximum size")
-    elif not (value is None or isinstance(value, (str, int, float, bool))):
+    elif not (value is None or isinstance(value, str | int | float | bool)):
         raise ReplayError("unsupported JSON value")
 
 

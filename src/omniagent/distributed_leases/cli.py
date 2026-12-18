@@ -41,7 +41,7 @@ def run_scenario(records: list[dict[str, Any]], seed: int = 0) -> list[dict[str,
             delta = record["seconds"]
             if (
                 isinstance(delta, bool)
-                or not isinstance(delta, (int, float))
+                or not isinstance(delta, int | float)
                 or not math.isfinite(delta)
                 or delta < 0
             ):

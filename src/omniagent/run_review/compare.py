@@ -111,7 +111,7 @@ def _load_measurements(value: Any) -> dict[str, int | float]:
             continue
         if (
             isinstance(measurement, bool)
-            or not isinstance(measurement, (int, float))
+            or not isinstance(measurement, int | float)
             or not math.isfinite(measurement)
             or measurement < 0
         ):

@@ -21,7 +21,7 @@ def _freeze(value: Any) -> Any:
         if any(not isinstance(key, str) for key in value):
             raise ValueError("payload object keys must be strings")
         return MappingProxyType({key: _freeze(item) for key, item in value.items()})
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, list | tuple):
         return tuple(_freeze(item) for item in value)
     return value
 
@@ -40,7 +40,7 @@ def _canonical_value(value: Any, active: set[int] | None = None) -> Any:
             return {key: _canonical_value(item, active) for key, item in value.items()}
         finally:
             active.remove(identity)
-    if isinstance(value, (list, tuple)):
+    if isinstance(value, list | tuple):
         identity = id(value)
         if identity in active:
             raise ValueError("JSON data cannot contain circular references")
@@ -117,7 +117,7 @@ class Event:
         }[kind]
         if self.actor_type != expected_actor_type:
             raise ValueError(f"{kind.value} events require actor_type {expected_actor_type}")
-        if not isinstance(self.parents, (tuple, list)):
+        if not isinstance(self.parents, tuple | list):
             raise ValueError("parents must be a sequence of causal references")
         parents = tuple(parent if isinstance(parent, CausalReference)
                         else CausalReference(parent) for parent in self.parents)

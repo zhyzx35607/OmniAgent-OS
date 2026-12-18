@@ -111,7 +111,7 @@ class CapabilityNetwork:
         """
         import math
 
-        if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, (int, float)):
+        if isinstance(timeout_seconds, bool) or not isinstance(timeout_seconds, int | float):
             raise ValueError(f"timeout_seconds must be in (0, {_MAX_TIMEOUT_SECONDS}]")
         try:
             timeout = float(timeout_seconds)

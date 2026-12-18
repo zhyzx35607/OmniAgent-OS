@@ -46,7 +46,7 @@ def validate_scenario(scenario: dict[str, Any]) -> None:
             raise ValueError("criterion ids must be unique non-empty strings")
         if kind not in _CRITERIA:
             raise ValueError(f"unsupported criterion kind: {kind}")
-        if (isinstance(weight, bool) or not isinstance(weight, (int, float))
+        if (isinstance(weight, bool) or not isinstance(weight, int | float)
                 or not math.isfinite(weight) or weight <= 0):
             raise ValueError("criterion weights must be finite positive numbers")
         if kind == "task_contains" and not isinstance(item.get("text"), str):

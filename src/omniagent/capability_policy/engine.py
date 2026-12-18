@@ -52,7 +52,7 @@ def _freeze_limits(value: Any, label: str) -> Mapping[str, float]:
         not isinstance(value, Mapping)
         or set(value) - _LIMITS
         or any(
-            not isinstance(amount, (int, float))
+            not isinstance(amount, int | float)
             or isinstance(amount, bool)
             or not _is_finite(amount)
             or amount < 0
@@ -64,7 +64,7 @@ def _freeze_limits(value: Any, label: str) -> Mapping[str, float]:
 
 
 def _freeze_names(value: Any, label: str, *, maximum: int = 128) -> tuple[str, ...]:
-    if not isinstance(value, (tuple, list)) or not 1 <= len(value) <= maximum:
+    if not isinstance(value, tuple | list) or not 1 <= len(value) <= maximum:
         raise ValueError(f"{label} must contain 1 to {maximum} entries")
     for item in value:
         _name(item, label)
@@ -73,7 +73,7 @@ def _freeze_names(value: Any, label: str, *, maximum: int = 128) -> tuple[str, .
 
 def _freeze_capabilities(value: Any, label: str) -> tuple[Capability, ...]:
     if (
-        not isinstance(value, (tuple, list))
+        not isinstance(value, tuple | list)
         or len(value) > 128
         or not all(isinstance(capability, Capability) for capability in value)
     ):
@@ -90,7 +90,7 @@ class Capability:
     def __post_init__(self) -> None:
         _name(self.name, "capability name")
         _name(self.resource, "capability resource")
-        if not isinstance(self.operations, (tuple, list)) or not 1 <= len(self.operations) <= 64:
+        if not isinstance(self.operations, tuple | list) or not 1 <= len(self.operations) <= 64:
             raise ValueError("capability operations must contain 1 to 64 entries")
         for operation in self.operations:
             _name(operation, "capability operation")
@@ -145,7 +145,7 @@ class EvaluationContext:
         )
         object.__setattr__(self, "resources", _freeze_limits(self.resources, "requested resources"))
         if (
-            not isinstance(self.now, (int, float))
+            not isinstance(self.now, int | float)
             or isinstance(self.now, bool)
             or not _is_finite(self.now)
         ):
@@ -184,7 +184,7 @@ class PolicyRule:
         )
         object.__setattr__(self, "limits", _freeze_limits(self.limits, "rule limits"))
         if self.expires_at is not None and (
-            not isinstance(self.expires_at, (int, float))
+            not isinstance(self.expires_at, int | float)
             or isinstance(self.expires_at, bool)
             or not _is_finite(self.expires_at)
         ):
@@ -201,7 +201,7 @@ class Policy:
     max_rules: int = 1000
 
     def __post_init__(self) -> None:
-        if not isinstance(self.rules, (tuple, list)):
+        if not isinstance(self.rules, tuple | list):
             raise ValueError("policy rules must be a bounded rule list")
         object.__setattr__(self, "rules", tuple(self.rules))
         if (
