@@ -23,7 +23,11 @@ from ..folder_inbox_ui import WEB_ROOT as FOLDER_INBOX_WEB_ROOT
 from ..policy import Policy
 from ..result_compare.core import ComparisonStore
 from ..result_compare.report import render_html
-from ..run_comparison import RunComparisonStore
+from ..run_comparison import (
+    RunComparisonStore,
+    render_run_logs_json,
+    render_run_logs_markdown,
+)
 from ..run_comparison.report import render_run_comparison_report
 from ..run_output_gallery import ArtifactViewer
 from ..run_reports import render_run_report
@@ -785,6 +789,59 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 self._error(str(error), 409)
                 return
             self._json({"run": run})
+            return
+        run_logs_match = re.fullmatch(
+            r"/api/run-replay/([a-f0-9]{32})/logs(?:\.(json|md))?", path
+        )
+        if run_logs_match:
+            run_id, extension = run_logs_match.groups()
+            query = parse_qs(parsed_url.query, keep_blank_values=True)
+            status_values = query.get("status", [])
+            if len(status_values) > 1:
+                self._error("status 筛选条件只能提供一次。", 400)
+                return
+            try:
+                result = self._run_workflow_store().filter_run_logs(
+                    run_id,
+                    step_ids=query.get("step", []),
+                    status=status_values[0] or None if status_values else None,
+                    keywords=query.get("keyword", []),
+                )
+            except (FileNotFoundError, KeyError):
+                self._error("未找到此工作流运行。", 404)
+                return
+            except ValueError as error:
+                if str(error) == f"saved run {run_id} was not found":
+                    self._error("未找到此工作流运行。", 404)
+                else:
+                    self._error(str(error), 409)
+                return
+            except OSError as error:
+                self._error(str(error), 409)
+                return
+
+            if extension is None:
+                self._json(result)
+                return
+            if extension == "json":
+                content = render_run_logs_json(result)
+                media_type = "application/json"
+            else:
+                content = render_run_logs_markdown(result)
+                media_type = "text/markdown"
+            body = content.encode("utf-8")
+            filename = quote(
+                f"workflow-run-{run_id}-logs.{extension}", safe=""
+            )
+            self.send_response(200)
+            self.send_header("Content-Type", f"{media_type}; charset=utf-8")
+            self.send_header(
+                "Content-Disposition",
+                f"attachment; filename*=UTF-8''{filename}",
+            )
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
         report_match = re.fullmatch(
             r"/api/run-replay/([a-f0-9]{32})/report\.(md|html)", path
