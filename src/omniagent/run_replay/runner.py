@@ -1422,7 +1422,8 @@ def export_run_artifacts(
     ]
     if exported:
         lines.extend(
-            f"- `{item['filename']}`（步骤 `{item['task_id']}`，{item['size_bytes']} 字节，位置：`{item['path']}`）"
+            f"- `{item['filename']}`（步骤 `{item['task_id']}`），"
+            f"{item['size_bytes']} 字节，位置：`{item['path']}`"
             for item in exported
         )
     else:
@@ -1440,20 +1441,26 @@ def export_run_artifacts(
             for item in missing_artifacts
         )
     lines.append("")
-    description_path = root / "运行产物说明.md"
-    try:
-        with description_path.open("x", encoding="utf-8") as description_file:
-            description_file.write("\n".join(lines))
-    except FileExistsError:
-        skipped_conflicts.append({
-            "task_id": "说明文件",
-            "filename": description_path.name,
-            "path": str(description_path),
-        })
-    except OSError as error:
-        raise ValueError(f"无法写入产物说明文件：{description_path}") from error
-    else:
+    description_name = "运行产物说明.md"
+    duplicate_index = 2
+    while True:
+        description_path = root / description_name
+        try:
+            with description_path.open("x", encoding="utf-8") as description_file:
+                description_file.write("\n".join(lines))
+        except FileExistsError:
+            skipped_conflicts.append({
+                "task_id": "说明文件",
+                "filename": description_path.name,
+                "path": str(description_path),
+            })
+            description_name = f"运行产物说明 ({duplicate_index}).md"
+            duplicate_index += 1
+            continue
+        except OSError as error:
+            raise ValueError(f"无法写入产物说明文件：{description_path}") from error
         written_files.append(description_path.name)
+        break
 
     return {
         "run_id": run_id,

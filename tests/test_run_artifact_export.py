@@ -65,6 +65,10 @@ def test_export_run_artifacts_copies_existing_recorded_source_and_explanation(
     explanation = (output_directory / explanation_name).read_text(encoding="utf-8")
     assert filename in explanation
     assert run["run_id"] in explanation
+    assert (
+        f"- `{filename}`（步骤 `write_report`），{len(content.encode('utf-8'))} 字节，"
+        f"位置：`{artifact_path}`"
+    ) in explanation
 
 
 def test_export_run_artifacts_explains_when_run_has_no_file_outputs(
@@ -213,6 +217,17 @@ def test_export_run_artifacts_does_not_overwrite_existing_explanation(
     generated_explanation = output_directory / explanation_files[0]
     assert generated_explanation.is_file()
     assert run["run_id"] in generated_explanation.read_text(encoding="utf-8")
+    assert explanation_files == ["运行产物说明 (2).md"]
+    generated_bytes = generated_explanation.read_bytes()
+    repeated = export_run_artifacts(
+        run["run_id"],
+        runs=runs,
+        artifacts=artifacts,
+        output_directory=output_directory,
+    )
+    assert repeated["files"] == ["运行产物说明 (3).md"]
+    assert existing_explanation.read_text(encoding="utf-8") == "Keep this explanation"
+    assert generated_explanation.read_bytes() == generated_bytes
 
 
 def test_export_run_artifacts_reports_missing_run_record_and_skips_export(tmp_path):
