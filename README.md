@@ -85,7 +85,7 @@ omniagent workflow-preview "$WORKFLOW_ID" \
 
 从工作流运行详情点击“使用原参数重跑”，可以把该次运行实际使用的输入载入可编辑表单。检查或修改字段后提交，会启动同一个工作流的新运行。新运行拥有独立编号，原运行及其输入保持不变；运行历史会关联两次运行，并显示输入参数差异，方便检查修改对结果的影响。
 
-以下示例使用无需模型服务或密钥的“本地文件摘要”工作流。先在仓库根目录导入示例并启动本地工作区：
+以下示例使用无需模型服务或密钥的“本地文件摘要”工作流。首次使用该工作区时，在仓库根目录导入示例配方并启动本地工作区；重复导入会在配方库中新增配方。配方库和运行记录必须使用同一个数据目录：
 
 ```sh
 PYTHONPATH=src python3 -m omniagent.cli recipe import examples/workflow_forms/file-summary.json \
@@ -94,13 +94,33 @@ PYTHONPATH=src OMNIAGENT_PROVIDER=local-text python3 -m omniagent.cli folder-tas
   --host 127.0.0.1 --port 8765 --data-dir .folder_tasks
 ```
 
-打开 <http://127.0.0.1:8765/>，在“工作流”中选择“本地文件摘要”，为 `document`、`style`、`count`、`title` 配置填写表单。打开 <http://127.0.0.1:8765/workflow-forms/file-summary>，填写摘要内容并提交。运行完成后，在详情页点击“使用原参数重跑”，将“要点数量”从 `3` 改为 `5`，再提交。新运行会保留原来的摘要要求并使用修改后的要点数量，可在运行历史中查看两次运行及其参数差异。
+打开 <http://127.0.0.1:8765/>，在“工作流”中选择“本地文件摘要”，为 `document`、`style`、`count`、`title` 配置填写表单。打开 <http://127.0.0.1:8765/workflow-forms/file-summary>，填写摘要内容并提交。
+
+要验证服务重启后仍能复用输入，先完成一次运行，再按 `Ctrl+C` 停止服务。重启时只运行下面的服务启动命令，不要再次导入配方；保留 `.folder_tasks`，并继续使用相同的 `--data-dir`：
+
+```sh
+PYTHONPATH=src OMNIAGENT_PROVIDER=local-text python3 -m omniagent.cli folder-tasks web \
+  --host 127.0.0.1 --port 8765 --data-dir .folder_tasks
+```
+
+从运行历史打开原运行详情，点击“使用原参数重跑”，将“要点数量”从 `3` 改为 `5`，再提交；若页面要求审批，按提示批准。复用会创建一个有独立编号、关联源运行的新运行；原运行及其输入保持不变，可在运行历史查看两次运行和输入差异。
+
+复用要求原运行保存在当前工作区中、属于同一工作流，且记录包含当前表单所需的全部字段输入。缺少已保存输入或当前表单字段不匹配的旧记录无法载入；此操作会新建运行，不会恢复或修改原运行。表单值会保存在本地运行记录中，请勿填写密钥等敏感凭据。
 
 也可直接打开带有原运行输入的表单，将 `RUN_ID` 替换为运行详情中的编号：
 
 ```text
 http://127.0.0.1:8765/workflow-forms/file-summary?source_run_id=RUN_ID
 ```
+
+可运行以下冒烟脚本检查服务重启后载入原运行输入、编辑并提交新运行的流程。安装浏览器依赖后，需要本机已有的 Chromium；脚本不会自动下载浏览器：
+
+```sh
+python3 -m pip install -e '.[browser]'
+python3 scripts/smoke_reuse_run_inputs.py
+```
+
+脚本会在临时目录创建独立工作区，执行真实浏览器流程，并保留证据 JSON 与截图供检查；证据 JSON 中的输入值会脱敏。若 Chromium 不在 Playwright 默认缓存路径，可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指向现有 Chromium 可执行文件。
 
 ## 使用 CLI 运行可重复使用的任务配方
 
@@ -839,19 +859,6 @@ python scripts/smoke_run_report_export.py
 
 - `omniagent: command not found`：确认已在当前 Python 环境执行 `python3 -m pip install -e .`；也可按上文使用 `PYTHONPATH=src python3 -m omniagent.cli ...` 从仓库根目录运行。
 - `ModuleNotFoundError: omniagent`：确认当前目录是仓库根目录，并使用 `PYTHONPATH=src` 源码运行方式，或在当前 Python 环境安装项目。
-- Ruff 历史故障记录：PR #64 的运行 `49897175822`（提交 `48d6803`）在归档的原始工作树执行 `ruff check .`，实际返回码为 `1`，输出两条诊断：
-
-  ```text
-  E501 Line too long (103 > 100)
-     --> scripts/smoke-task-recipe-cli.py:137:101
-  I001 [*] Import block is un-sorted or un-formatted
-    --> tests/test_task_recipes.py:1:1
-  Found 2 errors.
-  [*] 1 fixable with the `--fix` option.
-  ```
-
-  `E501` 对应的原始长行是检查替换内容是否出现在提示词中的条件；现脚本 `scripts/smoke_task_run_recipe.py:137-139` 先读取 `prompt` 局部变量再验证内容。`I001` 对应 `tests/test_task_recipes.py` 的导入块；现导入顺序按 Ruff 排序（`omniagent.cli` 位于 `omniagent.distributed_execution` 之前）。这些修复保留现有规则，没有忽略文件或关闭检查。验证命令为 `ruff check .`，成功输出 `All checks passed!`。
-- 配方 CLI 回归验证：`pytest -q tests/test_task_recipes.py tests/test_run_reports.py tests/test_run_replay_cli.py` 应显示 `35 passed`；`python scripts/smoke_task_run_recipe.py` 应输出 `"ok": true`、`"provider": "local-text"` 和 `"approval": "required before dispatch and explicitly approved"`。密钥脱敏回归可用 `pytest -q tests/test_task_recipes.py::test_recipe_persistence_drops_credentials_and_run_inputs tests/test_run_reports.py::test_report_redacts_secrets_without_redacting_token_metrics tests/test_run_replay_cli.py::test_cli_show_redacts_credentials_from_failure_details` 单独验证。
 - `ruff check .` 报错：保留仓库现有 Ruff 规则，根据输出中的文件、行号和规则修复代码或配置；不要通过忽略文件、禁用规则或跳过检查消除告警。修复后运行 `ruff check . && python -m pytest -q`，再运行 `python scripts/smoke_task_run_recipe.py` 核对本地配方 CLI 流程。
 - 任务回放冒烟失败：检查输出中的失败子命令和断言；脚本使用隔离临时数据，不依赖模型密钥或网络服务。确认 `TMPDIR` 可写后重试，并以输出中的 `head_sha` 对照需要验证的提交。
 - 浏览器无法连接或提示端口已占用：确认工作区进程仍在运行；启动时改用 `--port 8766`，并在浏览器访问 `http://127.0.0.1:8766/`。

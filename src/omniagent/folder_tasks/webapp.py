@@ -31,7 +31,7 @@ from ..run_comparison import (
 from ..run_comparison.report import render_run_comparison_report
 from ..run_output_gallery import ArtifactViewer
 from ..run_reports import render_run_report
-from ..run_rerun import relate_run_history, resolve_source_run
+from ..run_rerun import is_sensitive_input_name, relate_run_history, resolve_source_run
 from ..run_to_workflow import RunWorkflowDefinition, create_recipe_from_run
 from ..run_to_workflow.service import RunWorkflowService
 from ..submission import open_artifact
@@ -443,7 +443,9 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         if record is not None and record.get("status") in {"completed", "failed"}:
             result["status"] = record["status"]
         if record is not None:
-            for key in ("source_run_id", "replay_run_ids", "input_differences"):
+            for key in (
+                "source_run_id", "replay_run_ids", "input_differences", "sensitive_input_names"
+            ):
                 if key in record:
                     result[key] = record[key]
             result.setdefault("replay_run_ids", [])
@@ -1813,6 +1815,13 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                         for name, value in source_inputs.items()
                         if name in configured_fields
                     }
+                    inherited_values.update(
+                        {
+                            name: ""
+                            for name in configured_fields
+                            if is_sensitive_input_name(name)
+                        }
+                    )
                     values = {**inherited_values, **values}
                 mapped = map_form_values(form, recipe.fields, values)
                 recipe.render(mapped)

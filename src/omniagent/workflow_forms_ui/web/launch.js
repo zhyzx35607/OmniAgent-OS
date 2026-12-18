@@ -35,7 +35,11 @@ async function request(path, options) {
     headers: { "Content-Type": "application/json", ...(options?.headers || {}) },
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(payload.error || "请求未完成。");
+  if (!response.ok) {
+    const error = new Error(payload.error || "请求未完成。");
+    error.status = response.status;
+    throw error;
+  }
   return payload;
 }
 
@@ -270,7 +274,8 @@ function renderField(field, index) {
   input.id = controlId;
   input.name = field.variable;
   input.required = Boolean(field.required);
-  input.value = field.default === undefined || field.default === null ? "" : String(field.default);
+  const initialValue = sourceRunId ? "" : field.default;
+  input.value = initialValue === undefined || initialValue === null ? "" : String(initialValue);
   wrapper.append(label, input);
   if (field.description) wrapper.append(element("p", "field-hint", field.description));
   return wrapper;
@@ -379,10 +384,19 @@ async function submitRun(approved) {
 
 async function load() {
   if (!/^[A-Za-z0-9_-]+$/.test(workflowId)) throw new Error("工作流编号无效。");
-  const [detail, formPayload] = await Promise.all([
-    request(`/api/task-recipes/${encodeURIComponent(workflowId)}`),
-    request(`/api/workflow-forms/${encodeURIComponent(workflowId)}`),
-  ]);
+  const detail = await request(`/api/task-recipes/${encodeURIComponent(workflowId)}`);
+  let formPayload;
+  try {
+    formPayload = await request(`/api/workflow-forms/${encodeURIComponent(workflowId)}`);
+  } catch (error) {
+    if (error.status === 404) {
+      throw new Error("此工作流尚未配置可用的填写表单，请先配置表单后再试。");
+    }
+    if (error.status === 409) {
+      throw new Error(`此工作流的填写表单配置无法使用：${error.message || "请检查表单配置后重试。"}`);
+    }
+    throw error;
+  }
   const recipe = detail.recipe;
   const form = formPayload.form;
   workflowName.textContent = recipe.name;
@@ -405,14 +419,34 @@ async function load() {
       if (source.workflow_id !== workflowId) {
         throw new Error("原运行属于其他工作流，无法复制输入。");
       }
-      if (!source.inputs || typeof source.inputs !== "object" || Array.isArray(source.inputs)
-        || formFields.some((field) => !Object.hasOwn(source.inputs, field.variable))) {
-        throw new Error("原运行未保存完整的表单输入，无法再次运行。");
+      const sensitiveFields = new Set(Array.isArray(source.sensitive_input_names)
+        ? source.sensitive_input_names : []);
+      if (!source.inputs || typeof source.inputs !== "object" || Array.isArray(source.inputs)) {
+        throw new Error("此历史运行未保存可复用的输入参数，无法再次运行。");
       }
-      applyInputValues(source.inputs);
+      const missingRequiredFields = formFields.filter((field) => (
+        field.required
+        && !sensitiveFields.has(field.variable)
+        && (!Object.hasOwn(source.inputs, field.variable)
+          || source.inputs[field.variable] === null
+          || source.inputs[field.variable] === "")
+      ));
+      applyInputValues({
+        ...source.inputs,
+        ...Object.fromEntries([...sensitiveFields].map((name) => [name, ""])),
+        ...Object.fromEntries(missingRequiredFields.map((field) => [field.variable, ""])),
+      });
       sourceRunReady = true;
       launchButton.disabled = false;
-      showMessage("已载入原运行的输入，可按需调整后启动新运行。");
+      const completionGuidance = [];
+      if (missingRequiredFields.length) {
+        const labels = missingRequiredFields.map((field) => field.label || field.variable).join("、");
+        completionGuidance.push(`以下必填项缺少历史值，请补充：${labels}。`);
+      }
+      if (sensitiveFields.size) completionGuidance.push("敏感输入未预填，请重新填写。");
+      showMessage(completionGuidance.length
+        ? `已载入可复用的原运行输入。${completionGuidance.join("")}填写完成后可启动新运行。`
+        : "已载入原运行的输入，可按需调整后启动新运行。");
     } catch (error) {
       showMessage(`无法载入原运行输入：${error.message || "请确认运行记录仍可访问。"}`, "error");
     }

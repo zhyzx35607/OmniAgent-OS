@@ -111,6 +111,7 @@ def relate_run_history(
     for record in records:
         inputs = record.get("inputs")
         if isinstance(inputs, Mapping):
+            record["sensitive_input_names"] = sensitive_input_names(inputs)
             record["inputs"] = safe_input_projection(inputs)
         elif "inputs" in record:
             record["inputs"] = {}

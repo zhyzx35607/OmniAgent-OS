@@ -11,6 +11,7 @@ import pytest
 from omniagent.folder_tasks.manager import FolderTaskManager
 from omniagent.folder_tasks.webapp import FolderTaskHandler
 from omniagent.task_recipes import RecipeField, TaskRecipe, TaskRecipeStore
+from omniagent.trace import EventLedger
 from omniagent.workflow_forms import FormField, WorkflowForm, WorkflowFormStore
 
 
@@ -148,3 +149,109 @@ def test_rerun_detail_and_form_scripts_preserve_source_run_id(workflow_form_serv
     assert status == 200
     assert 'new URLSearchParams(location.search).get("source_run_id")' in form_script
     assert '...(sourceRunId ? { source_run_id: sourceRunId } : {})' in form_script
+
+
+def test_sensitive_rerun_requires_fresh_input_and_explicit_approval(workflow_form_server):
+    base_url, _, recipes, manager = workflow_form_server
+    recipe = recipes.save(
+        TaskRecipe.create(
+            name="敏感输入复用验证",
+            instruction_template="主题 {{topic}}，凭据 {{api_key}}。",
+            fields=(RecipeField("topic", "主题"), RecipeField("api_key", "访问凭据")),
+        )
+    )
+    WorkflowFormStore(manager.root / "workflow-forms").save(
+        WorkflowForm.create(
+            recipe.id,
+            [
+                FormField("topic", "主题"),
+                FormField("api_key", "访问凭据", default="synthetic-default-only"),
+            ],
+        ),
+        recipe.fields,
+    )
+    run_path = f"/api/workflow-forms/{recipe.id}/runs"
+    status, original = _request(
+        base_url,
+        run_path,
+        {"values": {"topic": "原主题", "api_key": "synthetic-original-only"}, "approved": True},
+    )
+    assert status == 201
+    source_id = original["run_id"]
+    _, before = _request(base_url, f"/api/runs/{source_id}")
+    assert before["inputs"] == {"topic": "原主题"}
+    assert before["sensitive_input_names"] == ["api_key"]
+    history = recipes.run_history(recipe.id)
+    ledger = EventLedger(manager.root / "task-recipe-traces.sqlite")
+    original_events = ledger.events(source_id)
+
+    status, error = _request(
+        base_url, run_path, {"source_run_id": source_id, "values": {"topic": "新主题"}}
+    )
+    assert status == 400
+    assert error["error"] == "请填写必填项“访问凭据”。"
+    assert recipes.run_history(recipe.id) == history
+
+    values = {"topic": "新主题", "api_key": "synthetic-replacement-only"}
+    body = {"source_run_id": source_id, "values": values}
+    status, pending = _request(base_url, run_path, body)
+    assert status == 202
+    assert pending["status"] == "approval_required"
+    assert recipes.run_history(recipe.id) == history
+    assert ledger.events(pending["run_id"]) == []
+
+    status, rerun = _request(base_url, run_path, {**body, "approved": True})
+    assert status == 201
+    assert rerun["status"] == "completed"
+    assert rerun["run_id"] != source_id
+    assert recipes.run_history(recipe.id)[-1]["inputs"] == values
+    _, after = _request(base_url, f"/api/runs/{source_id}")
+    for key in ("inputs", "status", "output"):
+        assert after[key] == before[key]
+    assert recipes.run_history(recipe.id)[0] == history[0]
+    assert ledger.events(source_id) == original_events
+
+
+def test_rerun_missing_input_and_unavailable_form_do_not_create_runs(workflow_form_server):
+    base_url, recipe, recipes, manager = workflow_form_server
+    run_path = f"/api/workflow-forms/{recipe.id}/runs"
+    _, original = _request(
+        base_url,
+        run_path,
+        {"values": {"topic": "原主题", "tone": "正式"}, "approved": True},
+    )
+    incomplete_source_id = "legacy-source-without-tone"
+    recipes.record_run(
+        recipe.id,
+        {
+            "run_id": incomplete_source_id,
+            "status": "completed",
+            "inputs": {"topic": "旧主题"},
+        },
+    )
+    history = recipes.run_history(recipe.id)
+    status, error = _request(
+        base_url,
+        run_path,
+        {
+            "source_run_id": incomplete_source_id,
+            "values": {},
+            "approved": True,
+        },
+    )
+    assert status == 400
+    assert error["error"] == "请填写必填项“语气”。"
+    assert recipes.run_history(recipe.id) == history
+
+    body = {"source_run_id": original["run_id"], "values": {"topic": ""}, "approved": True}
+    status, error = _request(base_url, run_path, body)
+    assert status == 400
+    assert error["error"] == "请填写必填项“主题”。"
+    (manager.root / "workflow-forms" / f"{recipe.id}.json").unlink()
+    status, error = _request(base_url, f"/api/workflow-forms/{recipe.id}")
+    assert status == 404
+    assert error["error"] == "未找到此工作流填写表单。"
+    status, error = _request(base_url, run_path, body)
+    assert status == 404
+    assert error["error"] == "未找到此工作流或填写表单。"
+    assert recipes.run_history(recipe.id) == history
