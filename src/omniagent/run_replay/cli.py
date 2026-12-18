@@ -161,6 +161,13 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
         "--runs", type=Path, default=Path("omniagent-runs"), metavar="目录", help="运行记录目录"
     )
     history.add_argument(
+        "--artifacts",
+        type=Path,
+        default=Path("omniagent-artifacts"),
+        metavar="目录",
+        help="产物目录",
+    )
+    history.add_argument(
         "--name", metavar="关键词", help="按任务或工作流名称、ID 不区分大小写地筛选"
     )
     history.add_argument("--status", metavar="状态", help="按运行状态筛选")
@@ -251,6 +258,12 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
     )
     _localize_groups(rerun)
     rerun.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
+    rerun.add_argument(
+        "--input",
+        action="append",
+        metavar="TASK=JSON",
+        help="覆盖指定步骤的输入；可重复指定",
+    )
     _stores(rerun)
 
     retry_failed = commands.add_parser(
@@ -328,23 +341,23 @@ def _input_overrides(items: list[str] | None) -> dict[str, Any]:
     for item in items or []:
         task_id, separator, encoded = item.partition("=")
         if not separator or not task_id or not encoded:
-            raise ValueError("full-run --input expects TASK=JSON")
+            raise ValueError("完整运行重放时，--input 格式应为 TASK=JSON。")
         if task_id in overrides:
-            raise ValueError(f"duplicate input override for task {task_id!r}")
+            raise ValueError(f"任务 {task_id!r} 的输入覆盖项重复。")
         try:
             overrides[task_id] = json.loads(encoded)
         except json.JSONDecodeError as error:
-            raise ValueError(f"input for task {task_id!r} must be valid JSON") from error
+            raise ValueError(f"任务 {task_id!r} 的输入必须是有效 JSON。") from error
     return overrides
 
 
 def _boundary_input(items: list[str] | None) -> Any:
     if not items or len(items) != 1:
-        raise ValueError("boundary replay needs exactly one --input JSON value")
+        raise ValueError("边界模式重放必须且只能提供一个 --input JSON 值。")
     try:
         return json.loads(items[0])
     except json.JSONDecodeError as error:
-        raise ValueError("--input must be a valid JSON value") from error
+        raise ValueError("--input 必须是有效的 JSON 值。") from error
 
 
 def run_command(args: argparse.Namespace) -> None:
@@ -381,14 +394,14 @@ def run_command(args: argparse.Namespace) -> None:
                 print(f"已保存筛选日志：{args.output}")
             return
         elif args.run_replay_command == "history":
-            result = RunComparisonStore(args.runs, Path("omniagent-artifacts")).list_runs(
+            result = RunComparisonStore(args.runs, args.artifacts).list_runs(
                 name=args.name,
                 status=args.status,
                 start=args.start,
                 end=args.end,
             )
             if args.format == "text":
-                print(_render_history(result))
+                print(_render_history(result, args.runs, args.artifacts))
                 return
             if not result:
                 print("未找到符合条件的运行记录。", file=sys.stderr)
@@ -534,6 +547,7 @@ def run_command(args: argparse.Namespace) -> None:
             source = show_run(args.run_id, runs=args.runs, artifacts=args.artifacts)
             replay = replay_saved_run(
                 args.run_id,
+                input_overrides=_input_overrides(args.input),
                 runs=args.runs,
                 artifacts=args.artifacts,
             )
@@ -712,7 +726,7 @@ def _timeline_record_incomplete(record: dict[str, Any]) -> bool:
 
 def _render_rerun_summary(source: dict[str, Any], rerun: dict[str, Any]) -> str:
     lines = ["工作流重跑摘要"]
-    for label, run in (("来源", source), ("新运行", rerun)):
+    for label, run in (("来源", source), ("新", rerun)):
         status = str(run.get("status", "unknown"))
         status_label = _HISTORY_STATUS_LABELS.get(status, status)
         lines.extend((
@@ -1180,7 +1194,9 @@ def _comparison_error_message(
     return "运行记录内容无效或无法比较。"
 
 
-def _render_history(runs: list[dict[str, Any]]) -> str:
+def _render_history(
+    runs: list[dict[str, Any]], runs_dir: Path, artifacts_dir: Path
+) -> str:
     if not runs:
         return "未找到符合条件的运行记录。"
 
@@ -1216,7 +1232,19 @@ def _render_history(runs: list[dict[str, Any]]) -> str:
         if isinstance(source_run_id, str) and source_run_id:
             lines.append(f"  来源运行 ID：{source_run_id}")
         lines.append(f"  结果摘要：{_render_history_result_summary(run, status_label)}")
-        lines.append(f"  查看详情：omniagent run-replay show {run.get('run_id', '运行ID')}")
+        show_command = shlex.join(
+            [
+                "omniagent",
+                "run-replay",
+                "show",
+                str(run.get("run_id", "运行ID")),
+                "--runs",
+                str(runs_dir),
+                "--artifacts",
+                str(artifacts_dir),
+            ]
+        )
+        lines.append(f"  查看详情：{show_command}")
     return "\n".join(lines)
 
 

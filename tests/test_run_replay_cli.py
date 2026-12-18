@@ -1,4 +1,5 @@
 import json
+import shlex
 import sys
 
 import pytest
@@ -107,13 +108,18 @@ def test_cli_timeline_distinguishes_incomplete_records(tmp_path, monkeypatch, ca
 
 
 def test_cli_reviews_and_replays_saved_run_with_an_input_override(tmp_path, monkeypatch, capsys):
-    runs = tmp_path / "runs"
-    artifacts = tmp_path / "artifacts"
+    runs = tmp_path / "run records"
+    artifacts = tmp_path / "artifact store"
 
     def invoke(*arguments):
         monkeypatch.setattr(sys, "argv", ["omniagent", "run-replay", *arguments])
         main()
         return json.loads(capsys.readouterr().out)
+
+    def invoke_command(command):
+        monkeypatch.setattr(sys, "argv", shlex.split(command))
+        main()
+        return capsys.readouterr().out
 
     source = invoke("create", "--workflow", "examples/run-replay/workflow.json",
                     "--runs", str(runs), "--artifacts", str(artifacts))
@@ -130,9 +136,119 @@ def test_cli_reviews_and_replays_saved_run_with_an_input_override(tmp_path, monk
     assert replay["source_run_id"] == source["run_id"]
     details = invoke("show", replay["run_id"], "--runs", str(runs),
                      "--artifacts", str(artifacts))
+    assert details["status"] == "succeeded"
+    assert details["失败步骤"] == []
+    assert details["错误摘要"] == "没有失败或超时步骤"
     assert details["steps"][1]["output"] == (
         "Launch update: The launch moves to 25 June."
     )
+
+    review_arguments = shlex.split(details["replay_action"]["review"])
+    assert review_arguments == [
+        "omniagent",
+        "run-replay",
+        "plan",
+        replay["run_id"],
+        "--runs",
+        str(runs),
+        "--artifacts",
+        str(artifacts),
+    ]
+    plan = json.loads(invoke_command(details["replay_action"]["review"]))
+    assert plan["source_run_id"] == replay["run_id"]
+
+    launch_arguments = shlex.split(details["replay_action"]["launch"])
+    assert launch_arguments == [
+        "omniagent",
+        "run-replay",
+        "rerun",
+        replay["run_id"],
+        "--runs",
+        str(runs),
+        "--artifacts",
+        str(artifacts),
+    ]
+    rerun_summary = invoke_command(details["replay_action"]["launch"])
+    assert f"来源运行 ID：{replay['run_id']}" in rerun_summary
+    assert "新运行状态：成功（succeeded）" in rerun_summary
+
+
+def test_cli_show_handles_missing_historical_input_and_keeps_rerun_available(
+    tmp_path, monkeypatch, capsys
+):
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow = tmp_path / "workflow.json"
+    workflow.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "missing-historical-input",
+                "tasks": [
+                    {
+                        "id": "copy",
+                        "payload": {
+                            "operation": "copy",
+                            "input": "Configured input remains available",
+                        },
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def invoke(*arguments):
+        monkeypatch.setattr(sys, "argv", ["omniagent", "run-replay", *arguments])
+        main()
+        return capsys.readouterr().out
+
+    def invoke_command(command):
+        monkeypatch.setattr(sys, "argv", shlex.split(command))
+        main()
+        return capsys.readouterr().out
+
+    source = json.loads(
+        invoke(
+            "create",
+            "--workflow",
+            str(workflow),
+            "--runs",
+            str(runs),
+            "--artifacts",
+            str(artifacts),
+        )
+    )
+    record_path = runs / f"{source['run_id']}.json"
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    record["steps"]["copy"].pop("input_ref")
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+
+    shown = json.loads(
+        invoke(
+            "show",
+            source["run_id"],
+            "--runs",
+            str(runs),
+            "--artifacts",
+            str(artifacts),
+        )
+    )
+    assert shown["steps"][0]["input"] is None
+    assert shown["steps"][0]["input_artifact"] is None
+    assert shlex.split(shown["replay_action"]["review"])[2] == "plan"
+    assert shlex.split(shown["replay_action"]["launch"])[2] == "rerun"
+
+    plan = json.loads(invoke_command(shown["replay_action"]["review"]))
+    assert plan["inputs"] == [
+        {
+            "step_id": "copy",
+            "value": "Configured input remains available",
+            "source": "configured",
+        }
+    ]
+    rerun_summary = invoke_command(shown["replay_action"]["launch"])
+    assert "新运行状态：成功（succeeded）" in rerun_summary
 
 
 def test_cli_rerun_reports_source_and_new_run_statuses_and_output_paths(
@@ -228,6 +344,78 @@ def test_cli_rerun_reports_source_and_new_run_statuses_and_output_paths(
     )
     assert new_output_file.is_file()
     assert rerun_output.count("succeeded") + rerun_output.count("成功") >= 2
+
+
+def test_cli_rerun_accepts_corrected_input_override(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    runs = tmp_path / "runs"
+    artifacts = tmp_path / "artifacts"
+    workflow = tmp_path / "workflow.json"
+    workflow.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "rerun-input-override",
+                "tasks": [
+                    {
+                        "id": "publish",
+                        "payload": {
+                            "operation": "write_file",
+                            "filename": "result.txt",
+                            "input": "Original content",
+                        },
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def invoke(*arguments):
+        monkeypatch.setattr(sys, "argv", ["omniagent", "run-replay", *arguments])
+        main()
+        return capsys.readouterr().out
+
+    source = json.loads(
+        invoke(
+            "create",
+            "--workflow",
+            str(workflow),
+            "--runs",
+            str(runs),
+            "--artifacts",
+            str(artifacts),
+        )
+    )
+    corrected_content = "Corrected content"
+    invoke(
+        "rerun",
+        source["run_id"],
+        "--input",
+        f"publish={json.dumps(corrected_content)}",
+        "--runs",
+        str(runs),
+        "--artifacts",
+        str(artifacts),
+    )
+
+    rerun_record = next(
+        json.loads(path.read_text(encoding="utf-8"))
+        for path in runs.glob("*.json")
+        if path.name != f"{source['run_id']}.json"
+    )
+    assert rerun_record["kind"] == "replay"
+    assert rerun_record["status"] == "succeeded"
+    assert rerun_record["source_run_id"] == source["run_id"]
+    assert rerun_record["input_overrides"] == {"publish": corrected_content}
+    assert rerun_record["workflow"]["tasks"][0]["payload"]["input"] == corrected_content
+    output_path = (
+        tmp_path
+        / "workflow-output"
+        / rerun_record["run_id"]
+        / "result.txt"
+    )
+    assert output_path.read_text(encoding="utf-8") == corrected_content
 
 
 def test_cli_replays_historical_saved_workflow_and_compares_outputs(
@@ -643,6 +831,26 @@ def test_cli_show_summarizes_failures_and_generated_file_paths(
     assert shown["错误摘要"] == (
         "步骤 unavailable 失败：missing capabilities: unavailable-capability"
     )
+    assert shlex.split(shown["replay_action"]["review"]) == [
+        "omniagent",
+        "run-replay",
+        "plan",
+        created["run_id"],
+        "--runs",
+        str(runs),
+        "--artifacts",
+        str(artifacts),
+    ]
+    assert shlex.split(shown["replay_action"]["launch"]) == [
+        "omniagent",
+        "run-replay",
+        "rerun",
+        created["run_id"],
+        "--runs",
+        str(runs),
+        "--artifacts",
+        str(artifacts),
+    ]
     assert shown["已生成成果路径"] == [
         str(tmp_path / "workflow-output" / created["run_id"] / "result.txt")
     ]
@@ -1006,8 +1214,8 @@ def test_cli_exports_saved_run_as_json_and_markdown(tmp_path, monkeypatch, capsy
 def test_cli_history_summarizes_runs_links_to_show_and_handles_empty_results(
     tmp_path, monkeypatch, capsys
 ):
-    runs = tmp_path / "runs"
-    artifacts = tmp_path / "artifacts"
+    runs = tmp_path / "custom runs"
+    artifacts = tmp_path / "custom artifacts"
     workflow = tmp_path / "workflow.json"
     workflow.write_text(
         json.dumps(
@@ -1058,6 +1266,8 @@ def test_cli_history_summarizes_runs_links_to_show_and_handles_empty_results(
         "history",
         "--runs",
         str(runs),
+        "--artifacts",
+        str(artifacts),
         "--name",
         "summary workflow",
         "--status",
@@ -1073,9 +1283,13 @@ def test_cli_history_summarizes_runs_links_to_show_and_handles_empty_results(
     assert record["created_at"] in history.out
     assert "步骤数：1" in history.out
     assert f"/run-replay/{created['run_id']}" in history.out
-    assert f"omniagent run-replay show {created['run_id']}" in history.out
-
-    shown = invoke(
+    detail_line = next(
+        line for line in history.out.splitlines() if line.startswith("  查看详情：")
+    )
+    detail_command = detail_line.split("：", 1)[1].strip()
+    detail_arguments = shlex.split(detail_command)
+    assert detail_arguments == [
+        "omniagent",
         "run-replay",
         "show",
         created["run_id"],
@@ -1083,7 +1297,9 @@ def test_cli_history_summarizes_runs_links_to_show_and_handles_empty_results(
         str(runs),
         "--artifacts",
         str(artifacts),
-    )
+    ]
+
+    shown = invoke(*detail_arguments[1:])
     details = json.loads(shown.out)
     assert details["run_id"] == created["run_id"]
     assert details["status"] == "succeeded"

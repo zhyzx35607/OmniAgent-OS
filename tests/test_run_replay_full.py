@@ -42,10 +42,12 @@ def test_full_replay_uses_saved_workflow_and_links_both_runs(tmp_path):
         "retry_run_ids": [],
     }
     assert saved_source["replay_action"]["review"] == (
-        f"omniagent run-replay plan {source['run_id']} [--input TASK=JSON]"
+        f"omniagent run-replay plan {source['run_id']} --runs {tmp_path / 'runs'} "
+        f"--artifacts {tmp_path / 'artifacts'}"
     )
     assert saved_source["replay_action"]["launch"] == (
-        f"omniagent run-replay replay {source['run_id']} [--input TASK=JSON]"
+        f"omniagent run-replay rerun {source['run_id']} --runs {tmp_path / 'runs'} "
+        f"--artifacts {tmp_path / 'artifacts'}"
     )
     assert saved_replay["linked_runs"]["source_run_id"] == source["run_id"]
     assert saved_replay["steps"][0]["output"] == "The launch moves to 25 June."
