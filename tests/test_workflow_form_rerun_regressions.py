@@ -220,8 +220,30 @@ def test_rerun_missing_input_and_unavailable_form_do_not_create_runs(workflow_fo
         run_path,
         {"values": {"topic": "原主题", "tone": "正式"}, "approved": True},
     )
-    body = {"source_run_id": original["run_id"], "values": {"topic": ""}, "approved": True}
+    incomplete_source_id = "legacy-source-without-tone"
+    recipes.record_run(
+        recipe.id,
+        {
+            "run_id": incomplete_source_id,
+            "status": "completed",
+            "inputs": {"topic": "旧主题"},
+        },
+    )
     history = recipes.run_history(recipe.id)
+    status, error = _request(
+        base_url,
+        run_path,
+        {
+            "source_run_id": incomplete_source_id,
+            "values": {},
+            "approved": True,
+        },
+    )
+    assert status == 400
+    assert error["error"] == "请填写必填项“语气”。"
+    assert recipes.run_history(recipe.id) == history
+
+    body = {"source_run_id": original["run_id"], "values": {"topic": ""}, "approved": True}
     status, error = _request(base_url, run_path, body)
     assert status == 400
     assert error["error"] == "请填写必填项“主题”。"

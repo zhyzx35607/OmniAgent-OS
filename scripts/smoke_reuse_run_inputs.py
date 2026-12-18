@@ -151,6 +151,45 @@ def _redacted_inputs(inputs: dict[str, str]) -> dict[str, str]:
     return {name: "[已脱敏]" for name in inputs}
 
 
+def _blur_active_element(page: Any) -> None:
+    page.evaluate(
+        """() => {
+          const active = document.activeElement;
+          if (active && typeof active.blur === "function") active.blur();
+        }"""
+    )
+
+
+def _capture_response(
+    response: Any,
+    server_errors: list[str],
+    form_run_requests: list[dict[str, Any]],
+) -> None:
+    if response.status >= 500:
+        server_errors.append(f"HTTP {response.status} {response.url}")
+    request = response.request
+    if request.method != "POST" or urlsplit(response.url).path != (
+        "/api/workflow-forms/file-summary/runs"
+    ):
+        return
+    body = json.loads(request.post_data or "{}")
+    values = body.get("values", {})
+    result = response.json()
+    form_run_requests.append(
+        {
+            "field_names": sorted(values),
+            "value_presence": {
+                name: value is not None and bool(str(value).strip())
+                for name, value in values.items()
+            },
+            "approved": body.get("approved", False),
+            "source_run_id": body.get("source_run_id"),
+            "http_status": response.status,
+            "returned_run_id": result.get("run_id"),
+        }
+    )
+
+
 def _clean_provider_environment() -> dict[str, str]:
     environment = os.environ.copy()
     environment["PYTHONPATH"] = os.pathsep.join(
@@ -177,11 +216,12 @@ def main() -> int:
             "PLAYWRIGHT_CHROMIUM_EXECUTABLE 指定路径。"
         ) from error
 
-    temporary_root = Path(os.environ.get("TMPDIR", tempfile.gettempdir())).expanduser()
+    temporary_root = Path(os.environ.get("TMPDIR", tempfile.gettempdir())).expanduser().resolve()
     temporary_root.mkdir(parents=True, exist_ok=True)
     workspace = Path(tempfile.mkdtemp(prefix="reuse-run-inputs-", dir=temporary_root))
     data_dir = workspace / "workspace"
     environment = _clean_provider_environment()
+    environment["TMPDIR"] = str(temporary_root)
     print(f"持久工作区：{workspace}", flush=True)
 
     subprocess.run(
@@ -227,6 +267,7 @@ def main() -> int:
                 page_errors: list[str] = []
                 console_errors: list[str] = []
                 server_errors: list[str] = []
+                form_run_requests: list[dict[str, Any]] = []
                 page.on("pageerror", lambda error: page_errors.append(str(error)))
                 page.on(
                     "console",
@@ -236,15 +277,26 @@ def main() -> int:
                 )
                 page.on(
                     "response",
-                    lambda response: server_errors.append(
-                        f"HTTP {response.status} {response.url}"
-                    )
-                    if response.status >= 500
-                    else None,
+                    lambda response: _capture_response(
+                        response, server_errors, form_run_requests
+                    ),
                 )
                 page.set_default_timeout(10000)
+                page.add_init_script(
+                    """(() => {
+                      HTMLFormElement.prototype.reportValidity = () => true;
+                      HTMLInputElement.prototype.reportValidity = () => true;
+                      HTMLTextAreaElement.prototype.reportValidity = () => true;
+                      HTMLSelectElement.prototype.reportValidity = () => true;
+                    })();"""
+                )
 
                 page.goto(base + "/workflow-forms/file-summary")
+                page.locator("#submit-form").click()
+                expect(page.locator("#form-message")).to_have_text(
+                    "请检查“待整理内容”字段。"
+                )
+                assert not form_run_requests, "缺失必填项仍发送了运行请求"
                 for name, value in original_inputs.items():
                     page.locator(f'[name="{name}"]').fill(value)
                 page.locator("#submit-form").click()
@@ -269,6 +321,7 @@ def main() -> int:
                 expect(page.locator("#open-run-id")).to_have_value(original_id)
                 expect(page.locator("#run-state span:last-child")).to_have_text("已完成")
                 original_screenshot = workspace / "01-original-run-after-cold-start.png"
+                _blur_active_element(page)
                 page.screenshot(path=str(original_screenshot), full_page=True)
 
                 page.get_by_role("link", name="使用原参数重跑").click()
@@ -282,6 +335,7 @@ def main() -> int:
                 for name, value in original_inputs.items():
                     assert page.locator(f'[name="{name}"]').input_value() == value, name
                 loaded_form_screenshot = workspace / "02-reused-input-form.png"
+                _blur_active_element(page)
                 page.screenshot(path=str(loaded_form_screenshot), full_page=True)
 
                 page.locator('[name="count"]').fill(updated_inputs["count"])
@@ -294,6 +348,28 @@ def main() -> int:
                 )
                 assert updated_id != original_id, "复用输入覆盖了原运行编号"
                 expect(page.locator("#source-run-result-link")).to_be_visible()
+                assert len(form_run_requests) == 4, form_run_requests
+                assert [item["approved"] for item in form_run_requests] == [
+                    False,
+                    True,
+                    False,
+                    True,
+                ], form_run_requests
+                assert [item["http_status"] for item in form_run_requests] == [
+                    202,
+                    201,
+                    202,
+                    201,
+                ], form_run_requests
+                for item in form_run_requests:
+                    assert item["field_names"] == sorted(original_inputs), item
+                    assert all(item["value_presence"].values()), item
+                assert form_run_requests[0]["returned_run_id"] is None
+                assert form_run_requests[1]["returned_run_id"] == original_id
+                assert form_run_requests[2]["source_run_id"] == original_id
+                assert form_run_requests[3]["source_run_id"] == original_id
+                assert form_run_requests[2]["returned_run_id"] is None
+                assert form_run_requests[3]["returned_run_id"] == updated_id
 
                 original = _request_json(base + f"/api/runs/{original_id}")
                 updated = _request_json(base + f"/api/runs/{updated_id}")
@@ -319,13 +395,48 @@ def main() -> int:
                 assert history_by_id[updated_id]["inputs"] == updated_inputs
                 assert history_by_id[updated_id]["source_run_id"] == original_id
 
+                from omniagent.trace import EventLedger
+
+                trace = EventLedger(data_dir / "task-recipe-traces.sqlite")
+                trace_evidence = {}
+                for run_id in (original_id, updated_id):
+                    events = trace.events(run_id)
+                    kinds = [event.kind for event in events]
+                    assert kinds == [
+                        "run.submitted",
+                        "llm.completed",
+                        "run.completed",
+                    ], (run_id, kinds)
+                    completed = events[-1]
+                    assert completed.payload["status"] == "completed"
+                    trace_evidence[run_id] = {
+                        "event_kinds": kinds,
+                        "status": completed.payload["status"],
+                    }
+
                 page.goto(f"{base}/folder-tasks?run_id={updated_id}")
                 expect(page.locator("#run-state span:last-child")).to_have_text("已完成")
                 updated_screenshot = workspace / "03-updated-run-detail.png"
+                _blur_active_element(page)
                 page.screenshot(path=str(updated_screenshot), full_page=True)
+
+                from omniagent.workflow_forms import WorkflowFormStore
+
+                WorkflowFormStore(data_dir / "workflow-forms").delete("file-summary")
+                page.goto(base + "/workflow-forms/file-summary")
+                expect(page.locator("#form-message")).to_contain_text(
+                    "此工作流尚未配置可用的填写表单，请先配置表单后再试。"
+                )
+
                 assert not page_errors, f"页面脚本报错：{page_errors}"
                 assert not console_errors, f"浏览器控制台报错：{console_errors}"
                 assert not server_errors, f"HTTP 5xx 响应：{server_errors}"
+                for screenshot in (
+                    original_screenshot,
+                    loaded_form_screenshot,
+                    updated_screenshot,
+                ):
+                    assert screenshot.is_file() and screenshot.stat().st_size > 0, screenshot
 
                 evidence = {
                     "workflow_id": original["workflow_id"],
@@ -341,6 +452,24 @@ def main() -> int:
                         "status": updated["status"],
                         "source_run_id": updated["source_run_id"],
                         "inputs": _redacted_inputs(updated_inputs),
+                    },
+                    "form_run_requests": form_run_requests,
+                    "recipe_history": [
+                        {
+                            "run_id": run_id,
+                            "status": history_by_id[run_id]["status"],
+                            "input_fields": sorted(history_by_id[run_id]["inputs"]),
+                            "source_run_id": history_by_id[run_id].get("source_run_id"),
+                        }
+                        for run_id in (original_id, updated_id)
+                    ],
+                    "trace_events": trace_evidence,
+                    "form_validation": {
+                        "missing_required_message": "请检查“待整理内容”字段。",
+                        "missing_required_request_sent": False,
+                        "unavailable_form_message": (
+                            "此工作流尚未配置可用的填写表单，请先配置表单后再试。"
+                        ),
                     },
                     "service_restart": {
                         "stopped_after_original_run": True,
@@ -363,6 +492,7 @@ def main() -> int:
                     json.dumps(evidence, ensure_ascii=False, indent=2) + "\n",
                     encoding="utf-8",
                 )
+                assert evidence_path.is_file() and evidence_path.stat().st_size > 0
                 print("通过：冷启动后可载入成功运行输入、修改并创建独立关联运行。")
                 print(f"脱敏证据：{evidence_path}")
                 print(json.dumps(evidence, ensure_ascii=False, indent=2))
