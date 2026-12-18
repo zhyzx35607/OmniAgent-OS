@@ -171,9 +171,146 @@ def main() -> int:
             ):
                 raise RuntimeError("工作流运行详情页面没有正确加载")
 
+            try:
+                from playwright.sync_api import Error, expect, sync_playwright
+            except ImportError as error:
+                raise RuntimeError(
+                    "详情页日志验证需要 Playwright 和 Chromium。请安装 `.[browser]`。"
+                ) from error
+
+            detail_logs_url = (
+                f"{base}/api/run-replay/{started['run_id']}/logs"
+            )
+            browser_errors: list[str] = []
+            failed_responses: list[str] = []
+            failed_requests: list[str] = []
+            with sync_playwright() as playwright:
+                try:
+                    browser = playwright.chromium.launch()
+                except Error as error:
+                    raise RuntimeError(
+                        "详情页日志验证需要已安装的 Chromium；脚本不会下载浏览器。"
+                    ) from error
+                try:
+                    page = browser.new_page()
+                    page.set_default_timeout(10000)
+                    page.on(
+                        "console",
+                        lambda message: browser_errors.append(
+                            f"console.error: {message.text}"
+                        )
+                        if message.type == "error"
+                        else None,
+                    )
+                    page.on(
+                        "pageerror",
+                        lambda error: browser_errors.append(f"pageerror: {error}"),
+                    )
+                    page.on(
+                        "response",
+                        lambda response: failed_responses.append(
+                            f"HTTP {response.status}: {response.url}"
+                        )
+                        if response.status >= 400
+                        else None,
+                    )
+                    page.on(
+                        "requestfailed",
+                        lambda failed: failed_requests.append(
+                            f"{failed.url}: {failed.failure}"
+                        ),
+                    )
+
+                    with page.expect_response(
+                        lambda response: response.url.split("?", 1)[0]
+                        == detail_logs_url
+                    ) as initial_logs_info:
+                        page.goto(f"{base}/run-replay/{started['run_id']}")
+                    initial_logs = initial_logs_info.value
+                    if initial_logs.status != 200:
+                        raise RuntimeError(
+                            f"详情页日志请求失败：HTTP {initial_logs.status} {initial_logs.url}"
+                        )
+                    initial_payload = initial_logs.json()
+                    if initial_payload.get("run_id") != started["run_id"]:
+                        raise RuntimeError(f"详情页日志响应运行 ID 不符：{initial_payload}")
+                    if initial_payload.get("match_count", 0) < 1:
+                        raise RuntimeError(f"详情页日志响应没有匹配步骤：{initial_payload}")
+                    expect(page.locator("#run-logs-empty")).to_be_hidden()
+
+                    empty_keyword = "i113-empty-log-sentinel"
+                    with page.expect_response(
+                        lambda response: response.url.split("?", 1)[0]
+                        == detail_logs_url
+                        and "keyword=i113-empty-log-sentinel" in response.url
+                    ) as empty_logs_info:
+                        page.locator("#run-log-keyword-filter").fill(empty_keyword)
+                        page.locator("#run-logs-submit").click()
+                    empty_logs = empty_logs_info.value
+                    empty_payload = empty_logs.json()
+                    if empty_logs.status != 200 or empty_payload.get(
+                        "match_count"
+                    ) != 0 or empty_payload.get("steps") != []:
+                        raise RuntimeError(
+                            "零匹配日志响应不正确："
+                            f"HTTP {empty_logs.status} {empty_logs.url} {empty_payload}"
+                        )
+                    expect(page.locator("#run-logs-empty")).to_be_visible()
+                    expect(page.locator("#run-logs-empty")).to_have_text(
+                        "没有符合条件的步骤日志。"
+                    )
+                    page_text = page.locator("body").inner_text()
+                    missing_resource_notices = (
+                        "未找到请求的页面或资源",
+                        "未找到请求的界面资源",
+                        "资源不存在",
+                    )
+                    if any(notice in page_text for notice in missing_resource_notices):
+                        raise RuntimeError("详情页显示资源不存在提示")
+                    if browser_errors:
+                        raise RuntimeError("浏览器报告错误：" + "; ".join(browser_errors))
+                    if failed_responses:
+                        raise RuntimeError(
+                            "详情页加载了失败资源：" + "; ".join(failed_responses)
+                        )
+                    if failed_requests:
+                        raise RuntimeError(
+                            "详情页存在失败请求：" + "; ".join(failed_requests)
+                        )
+                finally:
+                    browser.close()
+
             print(
                 "模板已导入并创建独立副本；工作流运行成功，"
                 "进度 API、运行详情 API 与详情页均可查看预期输出。"
+            )
+            print(
+                "详情日志请求记录："
+                + json.dumps(
+                    {
+                        "url": initial_logs.url,
+                        "status": initial_logs.status,
+                        "response": initial_payload,
+                    },
+                    ensure_ascii=False,
+                    sort_keys=True,
+                )
+            )
+            print(
+                "空日志验证："
+                + json.dumps(
+                    {
+                        "url": empty_logs.url,
+                        "status": empty_logs.status,
+                        "response": empty_payload,
+                        "empty_state": "没有符合条件的步骤日志。",
+                        "console_errors": browser_errors,
+                        "failed_responses": failed_responses,
+                        "failed_requests": failed_requests,
+                    },
+                    ensure_ascii=False,
+                    sort_keys=True,
+                )
             )
             return 0
         finally:
