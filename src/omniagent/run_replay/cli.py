@@ -251,6 +251,12 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
     )
     _localize_groups(rerun)
     rerun.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
+    rerun.add_argument(
+        "--input",
+        action="append",
+        metavar="TASK=JSON",
+        help="覆盖指定步骤的输入；可重复指定",
+    )
     _stores(rerun)
 
     retry_failed = commands.add_parser(
@@ -328,23 +334,23 @@ def _input_overrides(items: list[str] | None) -> dict[str, Any]:
     for item in items or []:
         task_id, separator, encoded = item.partition("=")
         if not separator or not task_id or not encoded:
-            raise ValueError("full-run --input expects TASK=JSON")
+            raise ValueError("完整运行重放时，--input 格式应为 TASK=JSON。")
         if task_id in overrides:
-            raise ValueError(f"duplicate input override for task {task_id!r}")
+            raise ValueError(f"任务 {task_id!r} 的输入覆盖项重复。")
         try:
             overrides[task_id] = json.loads(encoded)
         except json.JSONDecodeError as error:
-            raise ValueError(f"input for task {task_id!r} must be valid JSON") from error
+            raise ValueError(f"任务 {task_id!r} 的输入必须是有效 JSON。") from error
     return overrides
 
 
 def _boundary_input(items: list[str] | None) -> Any:
     if not items or len(items) != 1:
-        raise ValueError("boundary replay needs exactly one --input JSON value")
+        raise ValueError("边界模式重放必须且只能提供一个 --input JSON 值。")
     try:
         return json.loads(items[0])
     except json.JSONDecodeError as error:
-        raise ValueError("--input must be a valid JSON value") from error
+        raise ValueError("--input 必须是有效的 JSON 值。") from error
 
 
 def run_command(args: argparse.Namespace) -> None:
@@ -534,6 +540,7 @@ def run_command(args: argparse.Namespace) -> None:
             source = show_run(args.run_id, runs=args.runs, artifacts=args.artifacts)
             replay = replay_saved_run(
                 args.run_id,
+                input_overrides=_input_overrides(args.input),
                 runs=args.runs,
                 artifacts=args.artifacts,
             )
@@ -712,7 +719,7 @@ def _timeline_record_incomplete(record: dict[str, Any]) -> bool:
 
 def _render_rerun_summary(source: dict[str, Any], rerun: dict[str, Any]) -> str:
     lines = ["工作流重跑摘要"]
-    for label, run in (("来源", source), ("新运行", rerun)):
+    for label, run in (("来源", source), ("新", rerun)):
         status = str(run.get("status", "unknown"))
         status_label = _HISTORY_STATUS_LABELS.get(status, status)
         lines.extend((

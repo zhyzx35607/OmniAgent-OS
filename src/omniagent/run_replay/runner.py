@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import tempfile
 import threading
 import time
@@ -1292,8 +1293,14 @@ def show_run(
         "workflow": record.get("workflow", {}),
         "linked_runs": _linked_runs(runs, record),
         "replay_action": {
-            "review": f"omniagent run-replay plan {run_id} [--input TASK=JSON]",
-            "launch": f"omniagent run-replay replay {run_id} [--input TASK=JSON]",
+            "review": shlex.join([
+                "omniagent", "run-replay", "plan", run_id,
+                "--runs", str(runs), "--artifacts", str(artifacts),
+            ]),
+            "launch": shlex.join([
+                "omniagent", "run-replay", "rerun", run_id,
+                "--runs", str(runs), "--artifacts", str(artifacts),
+            ]),
         },
         "approval": approval,
         "human_input": _current_human_input(record, graph, details),
