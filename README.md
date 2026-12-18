@@ -845,20 +845,8 @@ python scripts/smoke_run_report_export.py
 
 - `omniagent: command not found`：确认已在当前 Python 环境执行 `python3 -m pip install -e .`；也可按上文使用 `PYTHONPATH=src python3 -m omniagent.cli ...` 从仓库根目录运行。
 - `ModuleNotFoundError: omniagent`：确认当前目录是仓库根目录，并使用 `PYTHONPATH=src` 源码运行方式，或在当前 Python 环境安装项目。
-- Ruff 历史故障记录：PR #64 的运行 `49897175822`（提交 `48d6803`）在归档的原始工作树执行 `ruff check .`，实际返回码为 `1`，输出两条诊断：
-
-  ```text
-  E501 Line too long (103 > 100)
-     --> scripts/smoke-task-recipe-cli.py:137:101
-  I001 [*] Import block is un-sorted or un-formatted
-    --> tests/test_task_recipes.py:1:1
-  Found 2 errors.
-  [*] 1 fixable with the `--fix` option.
-  ```
-
-  `E501` 对应的原始长行是检查替换内容是否出现在提示词中的条件；现脚本 `scripts/smoke_task_run_recipe.py:137-139` 先读取 `prompt` 局部变量再验证内容。`I001` 对应 `tests/test_task_recipes.py` 的导入块；现导入顺序按 Ruff 排序（`omniagent.cli` 位于 `omniagent.distributed_execution` 之前）。这些修复保留现有规则，没有忽略文件或关闭检查。验证命令为 `ruff check .`，成功输出 `All checks passed!`。
+- Ruff 检查报错：在仓库根目录运行 `uv run ruff check .`，根据输出中的文件、行号和规则修复代码或配置；不要通过忽略文件、禁用规则或跳过检查消除告警。修复后运行 `uv run ruff check . && uv run pytest -q`，再运行 `uv run python scripts/smoke_task_run_recipe.py` 核对本地配方 CLI 流程。
 - 配方 CLI 回归验证：`pytest -q tests/test_task_recipes.py tests/test_run_reports.py tests/test_run_replay_cli.py` 应显示 `35 passed`；`python scripts/smoke_task_run_recipe.py` 应输出 `"ok": true`、`"provider": "local-text"` 和 `"approval": "required before dispatch and explicitly approved"`。密钥脱敏回归可用 `pytest -q tests/test_task_recipes.py::test_recipe_persistence_drops_credentials_and_run_inputs tests/test_run_reports.py::test_report_redacts_secrets_without_redacting_token_metrics tests/test_run_replay_cli.py::test_cli_show_redacts_credentials_from_failure_details` 单独验证。
-- `ruff check .` 报错：保留仓库现有 Ruff 规则，根据输出中的文件、行号和规则修复代码或配置；不要通过忽略文件、禁用规则或跳过检查消除告警。修复后运行 `ruff check . && python -m pytest -q`，再运行 `python scripts/smoke_task_run_recipe.py` 核对本地配方 CLI 流程。
 - 任务回放冒烟失败：检查输出中的失败子命令和断言；脚本使用隔离临时数据，不依赖模型密钥或网络服务。确认 `TMPDIR` 可写后重试，并以输出中的 `head_sha` 对照需要验证的提交。
 - 浏览器无法连接或提示端口已占用：确认工作区进程仍在运行；启动时改用 `--port 8766`，并在浏览器访问 `http://127.0.0.1:8766/`。
 - 工作流失败：在运行详情查看失败步骤和错误信息。修复环境问题后可重试失败步骤；若需修改输入或工作流配置，使用“使用原参数重跑”创建新运行。模型服务相关任务还需配置对应服务商凭据；纯本地示例和 `--offline` 快速验证无需模型服务或密钥。
