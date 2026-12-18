@@ -1214,8 +1214,8 @@ def test_cli_exports_saved_run_as_json_and_markdown(tmp_path, monkeypatch, capsy
 def test_cli_history_summarizes_runs_links_to_show_and_handles_empty_results(
     tmp_path, monkeypatch, capsys
 ):
-    runs = tmp_path / "runs"
-    artifacts = tmp_path / "artifacts"
+    runs = tmp_path / "custom runs"
+    artifacts = tmp_path / "custom artifacts"
     workflow = tmp_path / "workflow.json"
     workflow.write_text(
         json.dumps(
@@ -1266,6 +1266,8 @@ def test_cli_history_summarizes_runs_links_to_show_and_handles_empty_results(
         "history",
         "--runs",
         str(runs),
+        "--artifacts",
+        str(artifacts),
         "--name",
         "summary workflow",
         "--status",
@@ -1281,9 +1283,13 @@ def test_cli_history_summarizes_runs_links_to_show_and_handles_empty_results(
     assert record["created_at"] in history.out
     assert "步骤数：1" in history.out
     assert f"/run-replay/{created['run_id']}" in history.out
-    assert f"omniagent run-replay show {created['run_id']}" in history.out
-
-    shown = invoke(
+    detail_line = next(
+        line for line in history.out.splitlines() if line.startswith("  查看详情：")
+    )
+    detail_command = detail_line.split("：", 1)[1].strip()
+    detail_arguments = shlex.split(detail_command)
+    assert detail_arguments == [
+        "omniagent",
         "run-replay",
         "show",
         created["run_id"],
@@ -1291,7 +1297,9 @@ def test_cli_history_summarizes_runs_links_to_show_and_handles_empty_results(
         str(runs),
         "--artifacts",
         str(artifacts),
-    )
+    ]
+
+    shown = invoke(*detail_arguments[1:])
     details = json.loads(shown.out)
     assert details["run_id"] == created["run_id"]
     assert details["status"] == "succeeded"

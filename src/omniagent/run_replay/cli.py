@@ -161,6 +161,13 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
         "--runs", type=Path, default=Path("omniagent-runs"), metavar="目录", help="运行记录目录"
     )
     history.add_argument(
+        "--artifacts",
+        type=Path,
+        default=Path("omniagent-artifacts"),
+        metavar="目录",
+        help="产物目录",
+    )
+    history.add_argument(
         "--name", metavar="关键词", help="按任务或工作流名称、ID 不区分大小写地筛选"
     )
     history.add_argument("--status", metavar="状态", help="按运行状态筛选")
@@ -387,14 +394,14 @@ def run_command(args: argparse.Namespace) -> None:
                 print(f"已保存筛选日志：{args.output}")
             return
         elif args.run_replay_command == "history":
-            result = RunComparisonStore(args.runs, Path("omniagent-artifacts")).list_runs(
+            result = RunComparisonStore(args.runs, args.artifacts).list_runs(
                 name=args.name,
                 status=args.status,
                 start=args.start,
                 end=args.end,
             )
             if args.format == "text":
-                print(_render_history(result))
+                print(_render_history(result, args.runs, args.artifacts))
                 return
             if not result:
                 print("未找到符合条件的运行记录。", file=sys.stderr)
@@ -1187,7 +1194,9 @@ def _comparison_error_message(
     return "运行记录内容无效或无法比较。"
 
 
-def _render_history(runs: list[dict[str, Any]]) -> str:
+def _render_history(
+    runs: list[dict[str, Any]], runs_dir: Path, artifacts_dir: Path
+) -> str:
     if not runs:
         return "未找到符合条件的运行记录。"
 
@@ -1223,7 +1232,19 @@ def _render_history(runs: list[dict[str, Any]]) -> str:
         if isinstance(source_run_id, str) and source_run_id:
             lines.append(f"  来源运行 ID：{source_run_id}")
         lines.append(f"  结果摘要：{_render_history_result_summary(run, status_label)}")
-        lines.append(f"  查看详情：omniagent run-replay show {run.get('run_id', '运行ID')}")
+        show_command = shlex.join(
+            [
+                "omniagent",
+                "run-replay",
+                "show",
+                str(run.get("run_id", "运行ID")),
+                "--runs",
+                str(runs_dir),
+                "--artifacts",
+                str(artifacts_dir),
+            ]
+        )
+        lines.append(f"  查看详情：{show_command}")
     return "\n".join(lines)
 
 

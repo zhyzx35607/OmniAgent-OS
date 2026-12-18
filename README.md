@@ -232,12 +232,17 @@ SOURCE_RUN_ID=替换为失败运行编号
 omniagent run-replay rerun "$SOURCE_RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
 ```
 
-修正输入后重跑时，可重复指定 `--input TASK=JSON`。以下示例对应仓库中的发布简报工作流：
+修正输入后，可先用 `plan` 检查覆盖后的输入，再用相同的 `--input TASK=JSON` 完整重跑。`TASK` 是步骤 ID；字符串值使用 JSON 双引号，示例用 shell 单引号包住整个参数。以下示例对应仓库中的发布简报工作流：
 
 ```sh
 RUNS=omniagent-runs
 ARTIFACTS=omniagent-artifacts
 SOURCE_RUN_ID=替换为失败运行编号
+
+omniagent run-replay plan "$SOURCE_RUN_ID" \
+  --input 'research="发布安排调整至6月25日。"' \
+  --input 'draft="请撰写一段简短的发布更新。"' \
+  --runs "$RUNS" --artifacts "$ARTIFACTS"
 
 omniagent run-replay rerun "$SOURCE_RUN_ID" \
   --input 'research="发布安排调整至6月25日。"' \
