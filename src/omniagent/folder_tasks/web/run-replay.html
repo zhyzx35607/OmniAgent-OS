@@ -128,6 +128,14 @@
                   <option value="cancelled">已取消</option>
                 </select>
               </label>
+              <label class="field-label" for="run-log-level-filter">级别
+                <select id="run-log-level-filter" class="rt-input">
+                  <option value="all">全部级别</option>
+                  <option value="error">错误</option>
+                  <option value="warning">警告</option>
+                  <option value="info">信息</option>
+                </select>
+              </label>
               <label class="field-label" for="run-log-keyword-filter">关键词
                 <input id="run-log-keyword-filter" class="rt-input" type="search" autocomplete="off" placeholder="搜索输入、输出或错误" aria-describedby="run-log-keyword-hint" />
                 <span id="run-log-keyword-hint" class="field-hint">多个关键词用逗号分隔，结果需同时包含所有关键词。</span>
@@ -136,7 +144,7 @@
             </form>
             <p class="rt-copy rt-run-logs-note">日志来自运行记录中保存的步骤数据；未捕获的 stdout 或 console 日志无法显示或导出。</p>
             <p id="run-logs-message" class="message" role="status" aria-live="polite" hidden></p>
-            <p id="run-logs-empty" class="rt-empty" hidden>没有符合条件的步骤日志。</p>
+            <p id="run-logs-empty" class="rt-empty" hidden>没有找到符合当前筛选条件的步骤日志。</p>
             <div id="run-logs-results" class="rt-run-log-list" aria-live="polite"></div>
           </section>
           <div id="run-steps" class="rt-steps"></div>
