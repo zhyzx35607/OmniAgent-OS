@@ -462,6 +462,12 @@ omniagent run-replay compare "$SOURCE_RUN_ID" "$REPLAY_RUN_ID" \
 uv run python scripts/smoke_task_replay.py
 ```
 
+要验证失败运行的 CLI 输入修正重跑流程，可运行以下冒烟脚本。它在隔离虚拟环境中安装项目，通过阻塞本地文件写入创建失败运行，再检查 `show`、`plan` 和 `replay_action.launch`；补入修正后的 `--input` 并解除阻塞后，验证关联新运行成功、原记录未变且成果内容正确。脚本还覆盖缺少历史输入产物时的详情显示和错误信息密钥脱敏，无需模型密钥；临时数据会在 `$TMPDIR` 中创建并于退出时清理：
+
+```sh
+python scripts/smoke_failed_run_rerun.py
+```
+
 要验证当前提交上的真实任务执行主路径，可运行专用回归冒烟脚本。脚本通过实际 CLI 创建三步工作流，执行完整输入覆盖重放和从 `decorate` 步骤开始的边界重放，再读取运行记录与文件成果；临时数据会在 `$TMPDIR` 中创建并于退出时清理。输出会包含验证时的 `head_sha`：
 
 ```sh
@@ -470,7 +476,7 @@ uv run python scripts/smoke_current_head_ci_recovery.py
 
 完整重放会重新执行全部三步；边界重放复用成功的上游 `source` 步骤，仅执行 `decorate` 和 `publish`。脚本同时确认重放结果与源运行记录、成果文件相互隔离。
 
-查看失败运行时，可用 `history --status failed --format text` 列出失败记录，再将运行编号传给 `show`。`show` 按步骤列出状态及输入、输出；`失败步骤` 列出失败或超时步骤的 ID、状态和错误，`错误摘要` 汇总这些错误，`已生成成果路径` 列出成功 `write_file` 步骤生成且可读取的文件路径：
+查看失败运行时，可用 `history --status failed --format text` 列出失败记录，再将运行编号传给 `show`。`show` 按步骤列出状态及输入、输出；旧运行记录若缺少输入产物引用，`input` 和 `input_artifact` 会为空。`失败步骤` 列出失败或超时步骤的 ID、状态和错误，`错误摘要` 汇总这些错误，`已生成成果路径` 列出成功 `write_file` 步骤生成且可读取的文件路径：
 
 旧运行记录若未保存某个失败步骤的错误，详情会显示“历史运行记录未保存错误信息”；没有失败或超时步骤时，`错误摘要` 显示“没有失败或超时步骤”。`已生成成果路径` 不会列出不存在或不可读取的文件。
 
