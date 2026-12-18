@@ -397,12 +397,15 @@ def main() -> int:
 
         # Supplemental compatibility checks for a historical record whose
         # input artifact is absent and whose saved error contains credentials.
+        legacy_runs = working_directory / "legacy run records"
+        legacy_runs.mkdir()
+        legacy_stores = ("--runs", str(legacy_runs), "--artifacts", str(artifacts))
         legacy_record = json.loads(source_path.read_text(encoding="utf-8"))
         legacy_record["steps"]["publish"].pop("input_ref", None)
         legacy_record["outcomes"]["outcomes"][0]["error"] = (
             f"request failed with api_key={API_SECRET} and Bearer {BEARER_SECRET}"
         )
-        source_path.write_text(
+        (legacy_runs / source_path.name).write_text(
             json.dumps(legacy_record, ensure_ascii=False, indent=2), encoding="utf-8"
         )
         legacy_show_result = run_cli(
@@ -412,7 +415,7 @@ def main() -> int:
             "run-replay",
             "show",
             source_id,
-            *stores,
+            *legacy_stores,
         )
         legacy_show = json.loads(legacy_show_result.stdout)
         legacy_step = {
@@ -435,17 +438,20 @@ def main() -> int:
             "run-replay",
             "plan",
             source_id,
-            *stores,
+            *legacy_stores,
         )
         if legacy_plan.get("inputs") != [expected_plan_input]:
             raise RuntimeError("CLI plan did not recover input from the saved workflow")
+        if source_path.read_bytes() != source_bytes_before_rerun:
+            raise RuntimeError("Compatibility checks modified the source run record")
 
         print_command_log(command_log, working_directory, source_id, rerun_id)
         print(
             "Passed: the CLI created and inspected a failed run, then executed its "
             "printed rerun command with corrected input. The rerun succeeded with "
             "linked run and successful task details, and legacy missing-input and "
-            "credential-redaction checks passed."
+            "credential-redaction checks passed. The original run record remained "
+            "byte-for-byte unchanged."
         )
 
     return 0
