@@ -176,3 +176,104 @@ def test_run_logs_http_route_filters_exports_and_returns_empty_results(tmp_path)
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+def test_run_logs_http_levels_filter_in_source_order_and_reject_duplicates(tmp_path):
+    runs = tmp_path / "workspace" / "run-replay"
+    artifacts = tmp_path / "workspace" / "run-replay-artifacts"
+    workflow_path = tmp_path / "levels-workflow.json"
+    statuses_and_levels = [
+        ("failed", "error"),
+        ("timed_out", "error"),
+        ("rejected", "error"),
+        ("skipped", "warning"),
+        ("cancelled", "warning"),
+        ("awaiting_approval", "warning"),
+        ("awaiting_input", "warning"),
+        ("succeeded", "info"),
+        ("pending", "info"),
+        ("custom_status", "info"),
+    ]
+    workflow_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "levels-workflow",
+                "tasks": [
+                    {
+                        "id": f"step-{index:02d}",
+                        "depends_on": [f"step-{index - 1:02d}"] if index > 1 else [],
+                        "payload": {
+                            "operation": "copy",
+                            "input": f"unique-level-input-{status}",
+                        },
+                    }
+                    for index, (status, _level) in enumerate(statuses_and_levels, start=1)
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    run = create_run(workflow_path, runs=runs, artifacts=artifacts)
+    record_path = runs / f"{run['run_id']}.json"
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    step_ids = []
+    for index, (status, _level) in enumerate(statuses_and_levels, start=1):
+        step_id = f"step-{index:02d}"
+        record["steps"][step_id]["status"] = status
+        step_ids.append(step_id)
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+
+    manager = FolderTaskManager(tmp_path / "workspace")
+    handler = type("RunLogLevelsHandler", (FolderTaskHandler,), {"manager": manager})
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    endpoint = f"http://127.0.0.1:{server.server_port}/api/run-replay/{run['run_id']}/logs"
+
+    def get(query: str = "") -> tuple[int, object]:
+        url = endpoint if not query else f"{endpoint}?{query}"
+        try:
+            with urlopen(Request(url), timeout=5) as response:
+                return response.status, json.loads(response.read())
+        except HTTPError as error:
+            return error.code, json.loads(error.read())
+
+    try:
+        status, payload = get()
+        assert status == 200
+        assert [step["step_id"] for step in payload["steps"]] == step_ids
+        assert [step["level"] for step in payload["steps"]] == [
+            level for _step_status, level in statuses_and_levels
+        ]
+
+        status, payload = get("level=warning")
+        assert status == 200
+        assert [step["step_id"] for step in payload["steps"]] == step_ids[3:7]
+
+        status, payload = get(
+            "level=warning&status=cancelled&keyword=unique-level-input-cancelled"
+        )
+        assert status == 200
+        assert payload["match_count"] == 1
+        assert [step["step_id"] for step in payload["steps"]] == [step_ids[4]]
+        assert payload["steps"][0]["level"] == "warning"
+        assert payload["filters"] == {
+            "step_ids": [],
+            "status": "cancelled",
+            "keywords": ["unique-level-input-cancelled"],
+            "level": "warning",
+        }
+
+        status, payload = get("level=error&keyword=does-not-match")
+        assert status == 200
+        assert payload["match_count"] == 0
+        assert payload["steps"] == []
+
+        status, payload = get("level=error&level=warning")
+        assert status == 400
+        assert payload["error"] == "level 筛选条件只能提供一次。"
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()

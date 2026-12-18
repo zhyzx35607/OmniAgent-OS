@@ -802,12 +802,21 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             if len(status_values) > 1:
                 self._error("status 筛选条件只能提供一次。", 400)
                 return
+            level_values = query.get("level", [])
+            if len(level_values) > 1:
+                self._error("level 筛选条件只能提供一次。", 400)
+                return
+            level = level_values[0] if level_values else None
+            if level is not None and level not in {"error", "warning", "info"}:
+                self._error("level 必须是 error、warning 或 info。", 400)
+                return
             try:
                 result = self._run_workflow_store().filter_run_logs(
                     run_id,
                     step_ids=query.get("step", []),
                     status=status_values[0] or None if status_values else None,
                     keywords=query.get("keyword", []),
+                    level=level,
                 )
             except (FileNotFoundError, KeyError):
                 self._error("未找到此工作流运行。", 404)

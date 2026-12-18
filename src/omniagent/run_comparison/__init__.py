@@ -159,10 +159,15 @@ class RunComparisonStore:
         step_ids: list[str] | None = None,
         status: str | None = None,
         keywords: list[str] | None = None,
+        level: str | None = None,
     ) -> dict[str, Any]:
         """Return artifact-resolved step logs matching the supplied filters."""
         if status is not None and not isinstance(status, str):
             raise ValueError("status must be a string")
+        if level is not None and not isinstance(level, str):
+            raise ValueError("level must be a string")
+        if level is not None and level not in {"error", "warning", "info"}:
+            raise ValueError("level must be error, warning, or info")
         selected_ids = self._log_filter_values(step_ids, "step_ids")
         keyword_values = self._log_filter_values(keywords, "keywords")
         keyword_queries = [keyword.casefold() for keyword in keyword_values]
@@ -173,6 +178,9 @@ class RunComparisonStore:
             if selected_id_set and step.get("step_id") not in selected_id_set:
                 continue
             if status and step.get("status") != status:
+                continue
+            step_level = self._run_log_level(step.get("status"))
+            if level is not None and step_level != level:
                 continue
             searchable = "\n".join(
                 (
@@ -186,10 +194,18 @@ class RunComparisonStore:
                 query in searchable for query in keyword_queries
             ):
                 continue
-            matched_steps.append(step)
+            matched_steps.append({**step, "level": step_level})
 
         workflow = run.get("workflow", {})
         workflow_id = workflow.get("id") if isinstance(workflow, dict) else None
+        filters = {
+            "step_ids": selected_ids,
+            "status": status,
+            "keywords": keyword_values,
+        }
+        if level is not None:
+            filters["level"] = level
+
         return {
             "run_id": run.get("run_id"),
             "status": run.get("status", "unknown"),
@@ -197,17 +213,26 @@ class RunComparisonStore:
             "workflow_id": workflow_id,
             "workflow": workflow,
             "duration_ms": run.get("duration_ms"),
-            "filters": {
-                "step_ids": selected_ids,
-                "status": status,
-                "keywords": keyword_values,
-            },
+            "filters": filters,
             "match_count": len(matched_steps),
             "steps": matched_steps,
             "generated_output_paths": run.get("已生成成果路径", []),
             "failed_steps": run.get("失败步骤", []),
             "error_summary": run.get("错误摘要", "没有失败或超时步骤"),
         }
+
+    @staticmethod
+    def _run_log_level(status: Any) -> str:
+        if isinstance(status, str) and status in {"failed", "timed_out", "rejected"}:
+            return "error"
+        if isinstance(status, str) and status in {
+            "skipped",
+            "cancelled",
+            "awaiting_approval",
+            "awaiting_input",
+        }:
+            return "warning"
+        return "info"
 
     @staticmethod
     def _log_filter_values(values: list[str] | None, label: str) -> list[str]:
