@@ -85,7 +85,7 @@ omniagent workflow-preview "$WORKFLOW_ID" \
 
 从工作流运行详情点击“使用原参数重跑”，可以把该次运行实际使用的输入载入可编辑表单。检查或修改字段后提交，会启动同一个工作流的新运行。新运行拥有独立编号，原运行及其输入保持不变；运行历史会关联两次运行，并显示输入参数差异，方便检查修改对结果的影响。
 
-以下示例使用无需模型服务或密钥的“本地文件摘要”工作流。先在仓库根目录导入示例并启动本地工作区：
+以下示例使用无需模型服务或密钥的“本地文件摘要”工作流。首次初始化工作区时，在仓库根目录导入示例并启动本地工作区；配方库和运行记录都必须使用同一个数据目录：
 
 ```sh
 PYTHONPATH=src python3 -m omniagent.cli recipe import examples/workflow_forms/file-summary.json \
@@ -94,13 +94,24 @@ PYTHONPATH=src OMNIAGENT_PROVIDER=local-text python3 -m omniagent.cli folder-tas
   --host 127.0.0.1 --port 8765 --data-dir .folder_tasks
 ```
 
-打开 <http://127.0.0.1:8765/>，在“工作流”中选择“本地文件摘要”，为 `document`、`style`、`count`、`title` 配置填写表单。打开 <http://127.0.0.1:8765/workflow-forms/file-summary>，填写摘要内容并提交。运行完成后，在详情页点击“使用原参数重跑”，将“要点数量”从 `3` 改为 `5`，再提交。新运行会保留原来的摘要要求并使用修改后的要点数量，可在运行历史中查看两次运行及其参数差异。
+打开 <http://127.0.0.1:8765/>，在“工作流”中选择“本地文件摘要”，为 `document`、`style`、`count`、`title` 配置填写表单。打开 <http://127.0.0.1:8765/workflow-forms/file-summary>，填写摘要内容并提交。若要验证服务冷启动后仍可复用，先完成一次运行，再用 `Ctrl+C` 停止服务，并按上面的命令重新启动；不要删除 `.folder_tasks` 或改用其他 `--data-dir`。从运行历史打开原运行详情，点击“使用原参数重跑”，将“要点数量”从 `3` 改为 `5`，再提交；若策略要求审批，按页面提示批准。新运行有独立编号并关联源运行，原运行及其输入保持不变，可在运行历史查看两次运行和参数差异。
+
+复用要求原运行保存在当前工作区中、属于同一工作流，且记录包含当前表单所需的全部字段输入。缺少已保存输入或当前表单字段不匹配的旧记录无法载入；此操作会新建运行，不会恢复或修改原运行。表单值会保存在本地运行记录中，请勿填写密钥等敏感凭据。
 
 也可直接打开带有原运行输入的表单，将 `RUN_ID` 替换为运行详情中的编号：
 
 ```text
 http://127.0.0.1:8765/workflow-forms/file-summary?source_run_id=RUN_ID
 ```
+
+可运行以下冒烟脚本检查历史运行输入在冷启动后载入、编辑并提交新运行的流程。需要 Playwright 和本机已有的 Chromium；脚本不会自动下载浏览器：
+
+```sh
+python3 -m pip install -e '.[dev,browser]'
+python3 scripts/smoke_reuse_run_inputs.py
+```
+
+若 Chromium 不在 Playwright 默认缓存路径，可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指向现有 Chromium 可执行文件。
 
 ## 使用 CLI 运行可重复使用的任务配方
 
