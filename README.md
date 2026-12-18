@@ -211,25 +211,41 @@ PYTHONPATH=src python3 -m omniagent.cli task-app history "$APP_ID" --store "$STO
 
 CLI 可直接读取已保存运行中的工作流和输入，无需重新提供工作流文件。用 `history` 列出运行并取得编号，再用 `show` 查看记录；`replay` 可一条命令重新执行整个工作流。省略 `--input` 会沿用原输入，也可用 `TASK=JSON` 覆盖一个或多个步骤的输入。重放会创建独立的新运行，不会改写原记录。
 
-可用 `rerun` 沿用历史输入完整重跑；若需修正输入，可重复传入 `--input TASK=JSON` 覆盖指定步骤。先用 `history --status failed` 或 `history --status succeeded` 查找失败或已完成的运行，再将运行编号传给 `rerun`。命令会返回原运行与新运行的状态、编号和成果文件路径；新记录通过 `source_run_id` 关联原运行，原记录保持不变：
+处理失败运行时，先用 `history --status failed --format text` 查找运行编号，再用 `show` 查看失败步骤、错误摘要和已生成成果路径。`show` 默认输出 JSON，其中 `replay_action.launch` 是可直接复制执行的完整重跑命令。也可手动运行 `rerun`，沿用原输入完整重跑；需要修正输入时，重复传入 `--input TASK=JSON` 覆盖指定步骤：
 
 ```sh
+RUNS=omniagent-runs
+ARTIFACTS=omniagent-artifacts
+SOURCE_RUN_ID=替换为失败运行编号
+
+omniagent run-replay history --runs "$RUNS" --status failed --format text
+omniagent run-replay show "$SOURCE_RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
+```
+
+沿用历史输入完整重跑：
+
+```sh
+RUNS=omniagent-runs
+ARTIFACTS=omniagent-artifacts
+SOURCE_RUN_ID=替换为失败运行编号
+
 omniagent run-replay rerun "$SOURCE_RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
 ```
 
-例如，修正 `research` 步骤的输入并重跑：
+修正输入后重跑时，可重复指定 `--input TASK=JSON`。以下示例对应仓库中的发布简报工作流：
 
 ```sh
+RUNS=omniagent-runs
+ARTIFACTS=omniagent-artifacts
+SOURCE_RUN_ID=替换为失败运行编号
+
 omniagent run-replay rerun "$SOURCE_RUN_ID" \
-  --input 'research="The launch moves to 25 June."' \
+  --input 'research="发布安排调整至6月25日。"' \
+  --input 'draft="请撰写一段简短的发布更新。"' \
   --runs "$RUNS" --artifacts "$ARTIFACTS"
 ```
 
-`show` 的 JSON 输出中，`replay_action.launch` 提供可直接执行的完整 `rerun` 命令，并带上运行记录和产物目录；目录包含空格时也会正确引用。该命令会创建与源记录关联的新运行，不会改写源记录。运行以下端到端冒烟脚本可验证失败运行详情提供的命令及其重跑结果：
-
-```sh
-python scripts/smoke_failed_run_rerun.py
-```
+`rerun` 会创建拥有新 `run_id` 的关联运行，并通过 `source_run_id` 指向源运行；源运行记录保持不变。`replay_action.launch` 中已包含该运行的 `--runs` 和 `--artifacts` 路径，路径包含空格时也会正确引用。
 
 `create` 默认向标准输出返回 JSON，未指定摘要选项时行为保持不变。附加 `--summary` 可改为输出易读运行摘要；使用 `--summary-output FILE` 时会输出摘要并将其写入文件。对于已有运行，可用 `summary RUN_ID --output FILE` 查看并保存摘要。摘要最多展示三个关键最终输出，长内容会截断，可用 `show RUN_ID` 查看完整记录。累计执行耗时不含人工等待；旧记录若未保存该耗时，摘要会显示 `未记录`。
 
@@ -408,13 +424,13 @@ uv run python scripts/smoke_current_head_ci_recovery.py
 
 完整重放会重新执行全部三步；边界重放复用成功的上游 `source` 步骤，仅执行 `decorate` 和 `publish`。脚本同时确认重放结果与源运行记录、成果文件相互隔离。
 
-检查失败运行时，先从历史记录中找到 `run_id`，再用 `show` 查看详情。`history` 显示运行编号、状态和步骤总数；`show` 按步骤列出状态及输入、输出，可据此查看进度。输出中的 `失败步骤` 列出失败或超时的步骤 ID、状态和错误，`错误摘要` 汇总这些错误，`已生成成果路径` 列出成功 `write_file` 步骤生成且可读取的文件路径：
+查看失败运行时，可用 `history --status failed --format text` 列出失败记录，再将运行编号传给 `show`。`show` 按步骤列出状态及输入、输出；`失败步骤` 列出失败或超时步骤的 ID、状态和错误，`错误摘要` 汇总这些错误，`已生成成果路径` 列出成功 `write_file` 步骤生成且可读取的文件路径：
 
 旧运行记录若未保存某个失败步骤的错误，详情会显示“历史运行记录未保存错误信息”；没有失败或超时步骤时，`错误摘要` 显示“没有失败或超时步骤”。`已生成成果路径` 不会列出不存在或不可读取的文件。
 
 ```sh
 FAILED_RUN_ID=替换为失败运行编号
-omniagent run-replay history --runs "$RUNS"
+omniagent run-replay history --runs "$RUNS" --status failed --format text
 omniagent run-replay show "$FAILED_RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
 RESUME_PREVIEW=$(omniagent run-replay resume "$FAILED_RUN_ID" --preview \
   --runs "$RUNS" --artifacts "$ARTIFACTS")

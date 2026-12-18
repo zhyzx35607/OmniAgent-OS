@@ -49,7 +49,7 @@ def run_command(
     )
     if result.returncode:
         raise RuntimeError(
-            f"Command failed ({result.returncode}): {' '.join(command)}\n"
+            f"Command failed ({result.returncode}): {shlex.join(command)}\n"
             f"{result.stderr.strip() or result.stdout.strip()}"
         )
     return result
@@ -73,6 +73,16 @@ def run_cli_json(
         value = json.loads(result.stdout)
     except json.JSONDecodeError as error:
         raise RuntimeError(f"CLI returned non-JSON output: {result.stdout!r}") from error
+    if not isinstance(value, dict):
+        raise RuntimeError(f"CLI did not return a JSON object: {value!r}")
+    return value
+
+
+def parse_cli_json(text: str) -> dict[str, Any]:
+    try:
+        value = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise RuntimeError(f"CLI returned non-JSON output: {text!r}") from error
     if not isinstance(value, dict):
         raise RuntimeError(f"CLI did not return a JSON object: {value!r}")
     return value
@@ -180,7 +190,21 @@ def main() -> int:
         if failed_step.get("status") != "failed":
             raise RuntimeError(f"Publish step did not fail: {failed_step!r}")
 
-        source = run_cli_json(
+        # Simulate an older saved record without its input artifact and a
+        # credential-bearing error supplied by an upstream executor. The CLI
+        # must still show enough workflow context to plan a corrected rerun,
+        # while redacting credentials from the failure details.
+        failed_step.pop("input_ref", None)
+        source_record["outcomes"]["outcomes"][0]["error"] = (
+            "request failed with api_key=smoke-api-secret and "
+            "Bearer smoke-bearer-secret"
+        )
+        source_path.write_text(
+            json.dumps(source_record, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
+        source_bytes_before_rerun = source_path.read_bytes()
+
+        source_result = run_cli(
             environment,
             working_directory,
             "run-replay",
@@ -188,10 +212,42 @@ def main() -> int:
             source_id,
             *stores,
         )
+        source = parse_cli_json(source_result.stdout)
         if source.get("status") != "failed":
-            raise RuntimeError(f"CLI did not show the failed source run: {source!r}")
+            raise RuntimeError("CLI did not show the failed source run")
         if source.get("steps", [{}])[0].get("status") != "failed":
-            raise RuntimeError(f"CLI did not show the failed publish step: {source!r}")
+            raise RuntimeError("CLI did not show the failed publish step")
+        source_step = source["steps"][0]
+        if source_step.get("input") is not None or source_step.get("input_artifact") is not None:
+            raise RuntimeError("CLI did not tolerate the missing saved input artifact")
+        safe_error = "request failed with api_key=[redacted] and Bearer [redacted]"
+        if source_step.get("error") != safe_error:
+            raise RuntimeError("CLI did not redact credentials in the failed step detail")
+        if (
+            "smoke-api-secret" in source_result.stdout
+            or "smoke-bearer-secret" in source_result.stdout
+        ):
+            raise RuntimeError("CLI show output exposed credential values")
+        if "[redacted]" not in source_result.stdout:
+            raise RuntimeError("CLI show output did not expose the redacted error detail")
+
+        plan = run_cli_json(
+            environment,
+            working_directory,
+            "run-replay",
+            "plan",
+            source_id,
+            *stores,
+        )
+        planned_inputs = plan.get("inputs", [])
+        if planned_inputs != [
+            {
+                "step_id": "publish",
+                "value": WORKFLOW["tasks"][0]["payload"]["input"],
+                "source": "configured",
+            }
+        ]:
+            raise RuntimeError("CLI plan did not recover the configured input")
 
         launch = source.get("replay_action", {}).get("launch")
         if not isinstance(launch, str):
@@ -223,6 +279,11 @@ def main() -> int:
             working_directory,
             rerun_command,
         )
+        if (
+            "smoke-api-secret" in rerun_result.stdout
+            or "smoke-bearer-secret" in rerun_result.stdout
+        ):
+            raise RuntimeError("Rerun CLI output exposed credential values")
         rerun_records = [
             json.loads(path.read_text(encoding="utf-8"))
             for path in runs.glob("*.json")
@@ -308,6 +369,7 @@ def main() -> int:
                 )
 
         print("Source run <SOURCE_RUN_ID>: status=failed, publish=failed")
+        print(f"  failure detail: {source_step['error']}")
         print(
             "Rerun run <RERUN_RUN_ID>: status=succeeded, source=<SOURCE_RUN_ID>, "
             "output="
