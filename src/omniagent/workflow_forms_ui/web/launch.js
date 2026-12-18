@@ -270,7 +270,8 @@ function renderField(field, index) {
   input.id = controlId;
   input.name = field.variable;
   input.required = Boolean(field.required);
-  input.value = field.default === undefined || field.default === null ? "" : String(field.default);
+  const initialValue = sourceRunId ? "" : field.default;
+  input.value = initialValue === undefined || initialValue === null ? "" : String(initialValue);
   wrapper.append(label, input);
   if (field.description) wrapper.append(element("p", "field-hint", field.description));
   return wrapper;
@@ -405,14 +406,22 @@ async function load() {
       if (source.workflow_id !== workflowId) {
         throw new Error("原运行属于其他工作流，无法复制输入。");
       }
+      const sensitiveFields = new Set(Array.isArray(source.sensitive_input_names)
+        ? source.sensitive_input_names : []);
       if (!source.inputs || typeof source.inputs !== "object" || Array.isArray(source.inputs)
-        || formFields.some((field) => !Object.hasOwn(source.inputs, field.variable))) {
+        || formFields.some((field) => !Object.hasOwn(source.inputs, field.variable)
+          && !sensitiveFields.has(field.variable))) {
         throw new Error("原运行未保存完整的表单输入，无法再次运行。");
       }
-      applyInputValues(source.inputs);
+      applyInputValues({
+        ...source.inputs,
+        ...Object.fromEntries([...sensitiveFields].map((name) => [name, ""])),
+      });
       sourceRunReady = true;
       launchButton.disabled = false;
-      showMessage("已载入原运行的输入，可按需调整后启动新运行。");
+      showMessage(sensitiveFields.size
+        ? "已载入原运行的输入；敏感输入未预填，请重新填写后启动新运行。"
+        : "已载入原运行的输入，可按需调整后启动新运行。");
     } catch (error) {
       showMessage(`无法载入原运行输入：${error.message || "请确认运行记录仍可访问。"}`, "error");
     }
