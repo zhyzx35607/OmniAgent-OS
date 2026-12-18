@@ -305,12 +305,45 @@ omniagent run-replay export "$RUN_ID" --runs "$RUNS" \
 
 ### 导出已保存运行的文件产物
 
-`export-artifacts` 会从已保存运行中导出成功的 `write_file` 步骤产物到 `--output` 目录，并生成中文清单 `运行产物说明.md`。即使运行没有可导出的文件产物，也会生成说明文件并注明这一情况；找不到运行记录时，命令会提示“未找到运行记录”。请将 `--runs` 和 `--artifacts` 指向创建该运行时使用的目录：
+`show` 的 `已生成成果` 只列出成功的 `write_file` 步骤中当前仍可读取的文件，并显示名称、字节数和原始位置。`export-artifacts` 将这些文件复制到 `--output` 指定的目标目录，并生成清单 `运行产物说明.md`；它只导出实际存在的文件产物和清单，不导出完整运行记录或运行报告。请将 `--runs` 和 `--artifacts` 指向创建该运行时使用的目录。以下示例在临时目录创建本地工作流、运行、查看原始产物，再导出并检查目标文件；无需模型服务或密钥：
 
 ```sh
-omniagent run-replay export-artifacts RUN_ID \
-  --output DIR --runs RUNS_DIR --artifacts ARTIFACTS_DIR
+set -eu
+DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/omniagent-artifact-export.XXXXXX")
+WORKFLOW="$DEMO_DIR/workflow.json"
+RUNS="$DEMO_DIR/runs"
+ARTIFACTS="$DEMO_DIR/artifacts"
+OUTPUT="$DEMO_DIR/exported"
+cat > "$WORKFLOW" <<'JSON'
+{
+  "schema_version": 1,
+  "id": "local-file-artifact",
+  "tasks": [
+    {
+      "id": "write_report",
+      "payload": {
+        "operation": "write_file",
+        "filename": "项目进展.md",
+        "input": "本周完成用户访谈，并整理出三个主要需求。"
+      }
+    }
+  ]
+}
+JSON
+
+cd "$DEMO_DIR"
+RUN_JSON=$(omniagent run-replay create --workflow "$WORKFLOW" \
+  --runs "$RUNS" --artifacts "$ARTIFACTS")
+RUN_ID=$(printf '%s' "$RUN_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
+omniagent run-replay show "$RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
+omniagent run-replay export-artifacts "$RUN_ID" --output "$OUTPUT" \
+  --runs "$RUNS" --artifacts "$ARTIFACTS"
+cat "$OUTPUT/运行产物说明.md"
+ls -l "$OUTPUT"
+cat "$OUTPUT/项目进展.md"
 ```
+
+`show` 输出中的位置是运行目录下的原始文件路径；导出清单列出目标目录中的实际路径。目标目录里若已有同名文件，命令会保留原文件、跳过该项并报告冲突；运行记录引用的源文件不存在或不可读时，也会跳过并在清单中说明。若没有可导出的文件，仍会生成 `运行产物说明.md`，注明本次没有可导出的文件产物；找不到运行记录时，命令会提示“未找到运行记录”。
 
 运行端到端冒烟验证：
 
