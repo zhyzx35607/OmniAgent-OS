@@ -121,8 +121,24 @@ async function request(path, options = {}) {
     ...options,
     headers: { "Content-Type": "application/json", ...(options.headers || {}) },
   });
-  const payload = await response.json();
-  if (!response.ok) throw new Error(payload.error || "请求未完成。");
+  const detail = await response.text();
+  const contentType = response.headers.get("content-type") || "";
+  let payload = {};
+  if (detail.trim() && (!response.ok || !contentType || contentType.includes("json"))) {
+    try {
+      payload = JSON.parse(detail);
+    } catch {
+      if (response.ok && contentType.includes("json")) {
+        throw new Error("服务器返回了无效的 JSON 响应。");
+      }
+    }
+  }
+  if (!response.ok) {
+    const error = payload && typeof payload === "object" && typeof payload.error === "string"
+      ? payload.error
+      : detail.trim();
+    throw new Error(error || `请求失败（${response.status}）`);
+  }
   return payload;
 }
 
