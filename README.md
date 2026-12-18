@@ -305,18 +305,59 @@ omniagent run-replay export "$RUN_ID" --runs "$RUNS" \
 
 ### 导出已保存运行的文件产物
 
-`export-artifacts` 会从已保存运行中导出成功的 `write_file` 步骤产物到 `--output` 目录，并生成中文清单 `运行产物说明.md`。即使运行没有可导出的文件产物，也会生成说明文件并注明这一情况；找不到运行记录时，命令会提示“未找到运行记录”。请将 `--runs` 和 `--artifacts` 指向创建该运行时使用的目录：
+执行 `create` 后，使用返回的运行编号执行 `show`，再用 `export-artifacts` 交付文件。`show` 的 `已生成成果` 只列出成功的 `write_file` 步骤中当前仍可读取的文件，并显示名称、字节数和原始位置。产物来源是已保存运行的步骤输出引用，不扫描工作目录或产物目录来猜测输出。`export-artifacts` 读取记录指向的真实文件并复制到 `--output` 指定的目标目录，同时生成清单 `运行产物说明.md`；它不会从步骤中的文本重建已丢失文件，也不导出完整运行记录或运行报告。请将 `--runs` 和 `--artifacts` 指向创建该运行时使用的目录。以下示例在临时目录创建本地工作流、运行、查看原始产物，再导出并核对文件；无需模型服务或密钥：
 
 ```sh
-omniagent run-replay export-artifacts RUN_ID \
-  --output DIR --runs RUNS_DIR --artifacts ARTIFACTS_DIR
+set -eu
+DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/omniagent-artifact-export.XXXXXX")
+WORKFLOW="$DEMO_DIR/workflow.json"
+RUNS="$DEMO_DIR/runs"
+ARTIFACTS="$DEMO_DIR/artifacts"
+OUTPUT="$DEMO_DIR/exported"
+cat > "$WORKFLOW" <<'JSON'
+{
+  "schema_version": 1,
+  "id": "local-file-artifact",
+  "tasks": [
+    {
+      "id": "write_report",
+      "payload": {
+        "operation": "write_file",
+        "filename": "项目进展.md",
+        "input": "本周完成用户访谈，并整理出三个主要需求。"
+      }
+    }
+  ]
+}
+JSON
+
+cd "$DEMO_DIR"
+RUN_JSON=$(omniagent run-replay create --workflow "$WORKFLOW" \
+  --runs "$RUNS" --artifacts "$ARTIFACTS")
+RUN_ID=$(printf '%s' "$RUN_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
+omniagent run-replay show "$RUN_ID" --runs "$RUNS" --artifacts "$ARTIFACTS"
+SOURCE="$DEMO_DIR/workflow-output/$RUN_ID/项目进展.md"
+ls -l "$SOURCE"
+omniagent run-replay export-artifacts "$RUN_ID" --output "$OUTPUT" \
+  --runs "$RUNS" --artifacts "$ARTIFACTS"
+cmp "$SOURCE" "$OUTPUT/项目进展.md"
+cat "$OUTPUT/运行产物说明.md"
+ls -l "$OUTPUT"
+cat "$OUTPUT/项目进展.md"
 ```
+
+`show` 输出中的位置是执行时工作目录下 `workflow-output/<运行编号>/<文件名>` 的绝对路径，不是 `--runs` 的记录目录；导出清单显示目标文件的名称、字节数和实际位置。`cmp` 无输出且退出码为 `0` 表示源文件与导出文件逐字节一致。目标目录里若已有同名成果文件，命令会保留原文件、跳过该项并提示“目标已存在同名文件，未覆盖”；已有同名清单也不会覆盖，新清单依次使用 `运行产物说明 (2).md`、`运行产物说明 (3).md`。
+
+没有文件产物的运行会提示“没有可导出的产物”，仍生成说明清单；已登记的源文件不存在或不可读时，除无可导出提示外，还会明确提示“源产物不存在或无法读取，已跳过”，并在清单的“源产物不可用”中记录原位置。后者不会冒用工作目录内的同名文件。找不到运行记录时，命令以非零退出码提示“未找到运行记录”，且不创建导出目录。
 
 运行端到端冒烟验证：
 
 ```sh
 python scripts/smoke_run_artifact_export.py
+python scripts/smoke_run_artifact_handoff.py
 ```
+
+第二条命令通过正式 `omniagent run-replay` 入口验证执行—查看—导出、字节一致、同名保护、无产物和源文件丢失，并输出可复核的实跑日志；[本轮验证记录](docs/run-artifact-handoff-verification.md) 包含原始失败和修复证据。
 
 ### 查看单次运行时间线
 

@@ -116,7 +116,9 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
     )
     _stores(plan)
 
-    show = commands.add_parser("show", help="查看已保存的步骤输入、结果和产物")
+    show = commands.add_parser(
+        "show", help="查看步骤结果及实际存在的产物名称、大小和位置"
+    )
     _localize_groups(show)
     show.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
     _stores(show)
@@ -142,7 +144,7 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
     _stores(export)
 
     export_artifacts = commands.add_parser(
-        "export-artifacts", help="导出已保存运行的产物文件"
+        "export-artifacts", help="将实际存在的运行产物复制到指定目录，不覆盖同名文件"
     )
     _localize_groups(export_artifacts)
     export_artifacts.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
@@ -151,7 +153,7 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
         type=Path,
         required=True,
         metavar="目录",
-        help="产物导出目录",
+        help="目标目录；同名文件会跳过并保留原文件",
     )
     _stores(export_artifacts)
 
@@ -469,6 +471,10 @@ def run_command(args: argparse.Namespace) -> None:
                 print(f"已导出运行 {args.run_id} 的 {artifact_count} 个产物。")
             else:
                 print(f"运行 {args.run_id} 没有可导出的产物。")
+            for item in result["skipped_conflicts"]:
+                print(f"目标已存在同名文件，未覆盖：{item['path']}")
+            for item in result["missing_artifacts"]:
+                print(f"源产物不存在或无法读取，已跳过：{item['path']}")
             print("文件清单：")
             for path in result["files"]:
                 print(f"- {path}")

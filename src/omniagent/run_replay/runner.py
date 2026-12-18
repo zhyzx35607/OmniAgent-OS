@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import tempfile
 import threading
 import time
@@ -1273,23 +1274,36 @@ def show_run(
         error_messages.append(f"步骤 {step['step_id']} {localized_status}：{error_text}")
 
     task_by_id = {task.task_id: task for task in graph.tasks}
-    artifact_paths = [
-        step["output"]["path"]
-        for step in details
+    generated_artifacts = []
+    for step in details:
+        output = step.get("output")
         if (
-            step["status"] == "succeeded"
-            and task_by_id[step["step_id"]].payload.get("operation") == "write_file"
-            and isinstance(step.get("output"), dict)
-            and isinstance(step["output"].get("path"), str)
-            and step["output"]["path"]
-            and _is_openable_file(step["output"]["path"])
-        )
-    ]
+            step["status"] != "succeeded"
+            or task_by_id[step["step_id"]].payload.get("operation") != "write_file"
+            or not isinstance(output, dict)
+            or not isinstance(output.get("path"), str)
+            or not output["path"]
+            or not _is_openable_file(output["path"])
+        ):
+            continue
+        path = Path(output["path"])
+        try:
+            size = path.stat().st_size
+        except OSError:
+            continue
+        generated_artifacts.append({
+            "步骤ID": step["step_id"],
+            "名称": output.get("filename") or path.name,
+            "大小（字节）": size,
+            "位置": str(path),
+        })
+    artifact_paths = [artifact["位置"] for artifact in generated_artifacts]
     return {
         **_summary(record),
         "失败步骤": failures,
         "错误摘要": "\n".join(error_messages) if error_messages else "没有失败或超时步骤",
         "已生成成果路径": artifact_paths,
+        "已生成成果": generated_artifacts,
         "workflow": record.get("workflow", {}),
         "linked_runs": _linked_runs(runs, record),
         "replay_action": {
@@ -1331,7 +1345,9 @@ def export_run_artifacts(
     root = Path(output_directory).expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
 
-    exported: list[dict[str, str]] = []
+    exported: list[dict[str, Any]] = []
+    skipped_conflicts: list[dict[str, str]] = []
+    missing_artifacts: list[dict[str, str]] = []
     written_files: list[str] = []
     used_names = {"运行产物说明.md"}
     for step in run.get("steps", []):
@@ -1343,11 +1359,20 @@ def export_run_artifacts(
             or not isinstance(payload, dict)
             or payload.get("operation") != "write_file"
             or not isinstance(output, dict)
-            or not isinstance(output.get("content"), str)
+            or not isinstance(output.get("path"), str)
+            or not output["path"]
         ):
             continue
         task_id = step["step_id"]
         filename = _validate_output_filename(task_id, output.get("filename"))
+        source = Path(output["path"]).expanduser()
+        if not _is_openable_file(str(source)):
+            missing_artifacts.append({
+                "task_id": task_id,
+                "filename": filename,
+                "path": str(source),
+            })
+            continue
         exported_name = filename
         duplicate_index = 2
         while exported_name in used_names:
@@ -1355,12 +1380,26 @@ def export_run_artifacts(
             exported_name = f"{name.stem} ({duplicate_index}){name.suffix}"
             duplicate_index += 1
         used_names.add(exported_name)
-        (root / exported_name).write_text(output["content"], encoding="utf-8")
+        destination = root / exported_name
+        try:
+            with source.open("rb") as source_file:
+                with destination.open("xb") as destination_file:
+                    shutil.copyfileobj(source_file, destination_file)
+        except FileExistsError:
+            skipped_conflicts.append({
+                "task_id": task_id,
+                "filename": exported_name,
+                "path": str(destination),
+            })
+            continue
+        except OSError:
+            raise ValueError(f"无法写入导出目标：{destination}") from None
         written_files.append(exported_name)
         exported.append({
             "task_id": task_id,
             "filename": exported_name,
-            "path": str(root / exported_name),
+            "path": str(destination),
+            "size_bytes": destination.stat().st_size,
         })
 
     workflow = run.get("workflow", {})
@@ -1383,20 +1422,53 @@ def export_run_artifacts(
     ]
     if exported:
         lines.extend(
-            f"- `{item['filename']}`（步骤 `{item['task_id']}`）" for item in exported
+            f"- `{item['filename']}`（步骤 `{item['task_id']}`），"
+            f"{item['size_bytes']} 字节，位置：`{item['path']}`"
+            for item in exported
         )
     else:
         lines.append("- 本次运行没有可导出的文件产物。")
+    if skipped_conflicts:
+        lines.extend(("", "## 同名文件未覆盖"))
+        lines.extend(
+            f"- `{item['filename']}` 已存在，保留原文件：`{item['path']}`"
+            for item in skipped_conflicts
+        )
+    if missing_artifacts:
+        lines.extend(("", "## 源产物不可用"))
+        lines.extend(
+            f"- `{item['filename']}`（步骤 `{item['task_id']}`）不存在或无法读取：`{item['path']}`"
+            for item in missing_artifacts
+        )
     lines.append("")
-    description_path = root / "运行产物说明.md"
-    description_path.write_text("\n".join(lines), encoding="utf-8")
-    written_files.append(description_path.name)
+    description_name = "运行产物说明.md"
+    duplicate_index = 2
+    while True:
+        description_path = root / description_name
+        try:
+            with description_path.open("x", encoding="utf-8") as description_file:
+                description_file.write("\n".join(lines))
+        except FileExistsError:
+            skipped_conflicts.append({
+                "task_id": "说明文件",
+                "filename": description_path.name,
+                "path": str(description_path),
+            })
+            description_name = f"运行产物说明 ({duplicate_index}).md"
+            duplicate_index += 1
+            continue
+        except OSError as error:
+            raise ValueError(f"无法写入产物说明文件：{description_path}") from error
+        written_files.append(description_path.name)
+        break
 
     return {
         "run_id": run_id,
         "output_directory": str(root),
         "artifact_count": len(exported),
         "artifacts": exported,
+        "skipped_conflicts": skipped_conflicts,
+        "missing_artifacts": missing_artifacts,
         "files": written_files,
     }
 
