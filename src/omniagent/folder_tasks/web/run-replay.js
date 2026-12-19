@@ -930,15 +930,25 @@ function runLogFilters() {
   };
 }
 
-function runLogsUrl(runId, format = "") {
+function runLogFilterQuery() {
   const { stepIds, status, level, keywords } = runLogFilters();
   const params = new URLSearchParams();
   for (const stepId of stepIds) params.append("step", stepId);
   if (status) params.set("status", status);
   if (level && level !== "all") params.set("level", level);
   for (const keyword of keywords) params.append("keyword", keyword);
-  const query = params.toString();
+  return params.toString();
+}
+
+function runLogsUrl(runId, format = "") {
+  const query = runLogFilterQuery();
   const path = `/api/run-replay/${encodeURIComponent(runId)}/logs${format ? `.${format}` : ""}`;
+  return query ? `${path}?${query}` : path;
+}
+
+function runReportMarkdownUrl(runId) {
+  const query = runLogFilterQuery();
+  const path = `/api/run-replay/${encodeURIComponent(runId)}/report.md`;
   return query ? `${path}?${query}` : path;
 }
 
@@ -948,6 +958,7 @@ function rawRunLogsUrl(runId) {
 
 function updateRunLogExportLinks() {
   const enabled = runLogsAvailable && Boolean(currentRunId);
+  if (currentRunId) runReportMarkdownLink.href = runReportMarkdownUrl(currentRunId);
   for (const [link, format] of [[runLogsJsonLink, "json"], [runLogsMarkdownLink, "md"]]) {
     if (enabled) {
       link.href = runLogsUrl(currentRunId, format);
@@ -1270,7 +1281,7 @@ function updateRunHeader(run, runId) {
   runStatus.textContent = statusName(run.status);
   runStatus.dataset.status = run.status || "";
   const encodedRunId = encodeURIComponent(run.run_id || runId);
-  runReportMarkdownLink.href = `/api/run-replay/${encodedRunId}/report.md`;
+  runReportMarkdownLink.href = runReportMarkdownUrl(run.run_id || runId);
   runReportHtmlLink.href = `/api/run-replay/${encodedRunId}/report.html`;
 }
 
@@ -1278,7 +1289,7 @@ function resetRunReportPreview() {
   runReportPreviewRequestId += 1;
   runReportPreview.hidden = true;
   runReportPreviewButton.disabled = false;
-  runReportPreviewButton.textContent = "预览 Markdown 报告";
+  runReportPreviewButton.textContent = "预览当前筛选 Markdown 报告";
   runReportPreviewButton.setAttribute("aria-expanded", "false");
   runReportPreviewContent.textContent = "";
   message(runReportPreviewMessage, "");
@@ -1288,7 +1299,7 @@ async function toggleRunReportPreview() {
   if (!runReportPreview.hidden) {
     runReportPreview.hidden = true;
     runReportPreviewButton.setAttribute("aria-expanded", "false");
-    runReportPreviewButton.textContent = "预览 Markdown 报告";
+    runReportPreviewButton.textContent = "预览当前筛选 Markdown 报告";
     return;
   }
 
@@ -1301,7 +1312,7 @@ async function toggleRunReportPreview() {
   const requestId = ++runReportPreviewRequestId;
   message(runReportPreviewMessage, "正在加载 Markdown 报告…");
   try {
-    const response = await fetch(`/api/run-replay/${encodeURIComponent(runId)}/report.md`);
+    const response = await fetch(runReportMarkdownUrl(runId));
     const markdown = await response.text();
     if (!response.ok) {
       let error = markdown || "Markdown 报告加载失败。";

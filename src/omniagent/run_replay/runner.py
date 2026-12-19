@@ -2352,6 +2352,7 @@ def _summary(record: dict[str, Any]) -> dict[str, Any]:
         "source_run_id": record.get("source_run_id"),
         "boundary_step": record.get("boundary_step"),
         "status": record["status"],
+        "created_at": record.get("created_at"),
         "duration_ms": record.get("duration_ms"),
         "executed_steps": record.get("executed_steps", []),
         "reused_steps": record.get("reused_steps", []),

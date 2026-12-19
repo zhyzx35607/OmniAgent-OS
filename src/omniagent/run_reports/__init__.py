@@ -27,7 +27,12 @@ _ATTEMPT_KIND_LABELS = {
 }
 
 
-def render_run_report(run: Mapping[str, Any], format: str = "markdown") -> str:
+def render_run_report(
+    run: Mapping[str, Any],
+    format: str = "markdown",
+    *,
+    displayed_steps: Sequence[Mapping[str, Any]] | None = None,
+) -> str:
     """Render run details as JSON, Markdown, or standalone HTML."""
     if not isinstance(run, Mapping):
         raise ValueError("运行详情必须是对象。")
@@ -35,7 +40,16 @@ def render_run_report(run: Mapping[str, Any], format: str = "markdown") -> str:
     if format == "json":
         return _render_json(run)
     if format == "markdown":
-        return _render_markdown(run)
+        if displayed_steps is not None and (
+            not isinstance(displayed_steps, Sequence)
+            or isinstance(displayed_steps, str | bytes)
+            or any(not isinstance(step, Mapping) for step in displayed_steps)
+        ):
+            raise ValueError("显示步骤必须是对象序列。")
+        sanitized_steps = _sanitize(displayed_steps) if displayed_steps is not None else None
+        return _render_markdown(run, sanitized_steps)
+    if displayed_steps is not None:
+        raise ValueError("仅 Markdown 报告支持筛选步骤。")
     if format == "html":
         return _render_html(run)
     raise ValueError("报告格式必须是 json、markdown 或 html。")
@@ -54,9 +68,13 @@ def _render_json(run: Mapping[str, Any]) -> str:
         raise ValueError("运行详情必须只包含 JSON 兼容数据。") from error
 
 
-def _render_markdown(run: Mapping[str, Any]) -> str:
+def _render_markdown(
+    run: Mapping[str, Any],
+    displayed_steps: Sequence[Mapping[str, Any]] | None = None,
+) -> str:
     workflow = _mapping(run.get("workflow"))
-    steps = _run_steps(run)
+    complete_steps = _run_steps(run)
+    steps = list(displayed_steps) if displayed_steps is not None else complete_steps
     retries_by_step = _retries_by_step(run)
     title = _workflow_name(workflow)
     goal = _task_goal(run, workflow)
@@ -71,11 +89,20 @@ def _render_markdown(run: Mapping[str, Any]) -> str:
     if goal is not None:
         lines.extend(["", "## 任务目标", "", _code_block(_value_text(goal))])
     lines.extend(["", "## 运行输入", ""])
-    inputs = _run_inputs(run, workflow, steps)
+    inputs = _run_inputs(
+        run,
+        workflow,
+        steps,
+        include_workflow_defaults=displayed_steps is None,
+    )
     lines.append(_code_block(_json_text(inputs)))
     lines.extend(["", "## 步骤", ""])
     if not steps:
-        lines.append("此运行尚无步骤记录。")
+        lines.append(
+            "未找到符合条件的步骤。"
+            if displayed_steps is not None
+            else "此运行尚无步骤记录。"
+        )
     for index, step in enumerate(steps, 1):
         step_id = _step_id(step, index)
         status = _status(step.get("status"))
@@ -123,7 +150,14 @@ def _render_markdown(run: Mapping[str, Any]) -> str:
             "",
         ])
     lines.extend(["## 最终结果", ""])
-    final_result, explanation = _final_result(run, steps)
+    final_result, explanation = _final_result(run, complete_steps)
+    if displayed_steps is not None and run.get("status") == "failed":
+        failure_context = _run_failure_context(run, complete_steps)
+        if failure_context:
+            explanation = "\n".join(
+                item for item in (explanation, "运行失败摘要：", _value_text(failure_context))
+                if item
+            )
     if explanation:
         lines.append(explanation)
         lines.append("")
@@ -255,6 +289,10 @@ def _markdown_metadata(run: Mapping[str, Any], workflow: Mapping[str, Any]) -> l
     for key, label in (("kind", "运行类型"), ("source_run_id", "来源运行 ID")):
         if run.get(key) not in (None, ""):
             rows.append(f"- {label}：{_single_line(str(run[key]))}")
+    if run.get("created_at") not in (None, ""):
+        rows.append(f"- 创建时间：{_single_line(str(run['created_at']))}")
+    if run.get("duration_ms") not in (None, ""):
+        rows.append(f"- 运行耗时：{_duration(run['duration_ms'])}")
     return rows
 
 
@@ -267,6 +305,8 @@ def _html_metadata(run: Mapping[str, Any], workflow: Mapping[str, Any]) -> str:
     for key, label in (("kind", "运行类型"), ("source_run_id", "来源运行 ID")):
         if run.get(key) not in (None, ""):
             rows.append((label, str(run[key])))
+    if run.get("created_at") not in (None, ""):
+        rows.append(("创建时间", str(run["created_at"])))
     return "".join(
         f"<dt>{html.escape(label)}</dt><dd>{html.escape(value)}</dd>"
         for label, value in rows
@@ -274,7 +314,11 @@ def _html_metadata(run: Mapping[str, Any], workflow: Mapping[str, Any]) -> str:
 
 
 def _run_inputs(
-    run: Mapping[str, Any], workflow: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]
+    run: Mapping[str, Any],
+    workflow: Mapping[str, Any],
+    steps: Sequence[Mapping[str, Any]],
+    *,
+    include_workflow_defaults: bool = True,
 ) -> Any:
     for key in ("inputs", "input_overrides"):
         if isinstance(run.get(key), (Mapping, list)):
@@ -287,6 +331,9 @@ def _run_inputs(
     }
     if step_inputs:
         return step_inputs
+
+    if not include_workflow_defaults:
+        return {}
 
     tasks = workflow.get("tasks")
     if isinstance(tasks, list):
@@ -343,6 +390,43 @@ def _final_result(
             return output, ""
         return None, "最后一个成功步骤尚无输出，未生成最终结果。"
     return None, "尚无步骤生成最终结果。" if not steps else "尚无成功步骤生成结果。"
+
+
+def _run_failure_context(
+    run: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]
+) -> str | None:
+    error_summary = run.get("错误摘要")
+    if error_summary not in (None, "", "没有失败或超时步骤"):
+        return _value_text(error_summary)
+
+    failures = run.get("失败步骤")
+    if isinstance(failures, Sequence) and not isinstance(failures, str | bytes):
+        details = []
+        for failure in failures:
+            if not isinstance(failure, Mapping):
+                continue
+            step_id = failure.get("步骤ID", failure.get("step_id"))
+            status = failure.get("状态", failure.get("status", "失败"))
+            error = failure.get("错误", failure.get("error"))
+            detail = f"步骤 {_text(step_id, '未知')} {_text(status, '失败')}"
+            if error not in (None, ""):
+                detail += f"：{_value_text(error)}"
+            details.append(detail)
+        if details:
+            return "\n".join(details)
+
+    details = []
+    for index, step in enumerate(steps, 1):
+        status = step.get("status")
+        if status not in {"failed", "timed_out"}:
+            continue
+        status_label = "超时" if status == "timed_out" else "失败"
+        detail = f"步骤 {_step_id(step, index)} {status_label}"
+        error = step.get("error")
+        if error not in (None, ""):
+            detail += f"：{_value_text(error)}"
+        details.append(detail)
+    return "\n".join(details) or None
 
 
 def _has_result(value: Any) -> bool:

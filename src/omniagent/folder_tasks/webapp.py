@@ -79,8 +79,18 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
     def _error(self, message: str, status: int) -> None:
         self._json({"error": message}, status)
 
-    def _send_run_report(self, run: dict[str, object], report_format: str) -> None:
-        content = render_run_report(run, report_format)
+    def _send_run_report(
+        self,
+        run: dict[str, object],
+        report_format: str,
+        displayed_steps: list[dict[str, Any]] | None = None,
+    ) -> None:
+        if report_format == "markdown" and displayed_steps is not None:
+            content = render_run_report(
+                run, report_format, displayed_steps=displayed_steps
+            )
+        else:
+            content = render_run_report(run, report_format)
         body = content.encode("utf-8")
         extension = "md" if report_format == "markdown" else "html"
         media_type = "text/markdown" if report_format == "markdown" else "text/html"
@@ -94,6 +104,28 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def _run_log_filters(
+        self, query: dict[str, list[str]]
+    ) -> dict[str, Any] | None:
+        status_values = query.get("status", [])
+        if len(status_values) > 1:
+            self._error("status 筛选条件只能提供一次。", 400)
+            return None
+        level_values = query.get("level", [])
+        if len(level_values) > 1:
+            self._error("level 筛选条件只能提供一次。", 400)
+            return None
+        level = level_values[0] if level_values else None
+        if level is not None and level not in {"error", "warning", "info"}:
+            self._error("level 必须是 error、warning 或 info。", 400)
+            return None
+        return {
+            "step_ids": query.get("step", []),
+            "status": (status_values[0] or None) if status_values else None,
+            "keywords": query.get("keyword", []),
+            "level": level,
+        }
 
     def _send_run_comparison_report(self, comparison: dict[str, Any]) -> None:
         content = render_run_comparison_report(comparison)
@@ -798,25 +830,12 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         if run_logs_match:
             run_id, extension = run_logs_match.groups()
             query = parse_qs(parsed_url.query, keep_blank_values=True)
-            status_values = query.get("status", [])
-            if len(status_values) > 1:
-                self._error("status 筛选条件只能提供一次。", 400)
-                return
-            level_values = query.get("level", [])
-            if len(level_values) > 1:
-                self._error("level 筛选条件只能提供一次。", 400)
-                return
-            level = level_values[0] if level_values else None
-            if level is not None and level not in {"error", "warning", "info"}:
-                self._error("level 必须是 error、warning 或 info。", 400)
+            filters = self._run_log_filters(query)
+            if filters is None:
                 return
             try:
                 result = self._run_workflow_store().filter_run_logs(
-                    run_id,
-                    step_ids=query.get("step", []),
-                    status=status_values[0] or None if status_values else None,
-                    keywords=query.get("keyword", []),
-                    level=level,
+                    run_id, **filters
                 )
             except (FileNotFoundError, KeyError):
                 self._error("未找到此工作流运行。", 404)
@@ -859,6 +878,31 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         )
         if report_match:
             run_id, extension = report_match.groups()
+            displayed_steps = None
+            if extension == "md":
+                query = parse_qs(parsed_url.query, keep_blank_values=True)
+                recognized_filters = {"step", "status", "keyword", "level"}
+                if recognized_filters.intersection(query):
+                    filters = self._run_log_filters(query)
+                    if filters is None:
+                        return
+                    try:
+                        filtered_logs = self._run_workflow_store().filter_run_logs(
+                            run_id, **filters
+                        )
+                    except (FileNotFoundError, KeyError):
+                        self._error("未找到此工作流运行。", 404)
+                        return
+                    except ValueError as error:
+                        if str(error) == f"saved run {run_id} was not found":
+                            self._error("未找到此工作流运行。", 404)
+                        else:
+                            self._error(str(error), 409)
+                        return
+                    except OSError as error:
+                        self._error(str(error), 409)
+                        return
+                    displayed_steps = filtered_logs.get("steps", [])
             try:
                 run = self._run_workflow_service().detail(run_id)
             except KeyError:
@@ -867,7 +911,11 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             except ValueError as error:
                 self._error(str(error), 409)
                 return
-            self._send_run_report(run, "markdown" if extension == "md" else "html")
+            self._send_run_report(
+                run,
+                "markdown" if extension == "md" else "html",
+                displayed_steps,
+            )
             return
         if path == "/api/run-replay/compare/report.md":
             comparison = self._comparison_from_query(parsed_url.query)
