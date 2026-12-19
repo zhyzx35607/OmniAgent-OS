@@ -49,15 +49,15 @@ uv run python scripts/smoke_omni_current_ci_recovery.py
 
 已知失败运行：[PR #126 Actions 运行 #50509124793](https://github.com/zhyzx35607/OmniAgent-OS/actions/runs/50509124793)，对应 job [155849247804](https://github.com/zhyzx35607/OmniAgent-OS/actions/runs/50509124793/job/155849247804)，失败提交为完整 SHA `9c10211d9ede392e04b56d2c5cc1c12620c8962c`。这是 PR #126 的失败运行；目前没有证据证明它就是 Issue #127 所指的运行。运行页面元数据显示 `Run ruff check .` 失败，但本环境无法下载原始 job 日志：GitHub Actions 日志 API 返回 HTTP 403（未认证 API rate limit exceeded），网页日志也不可访问。因此，不将本地重放输出冒称为原始日志诊断。
 
-在该失败提交的干净快照上重跑 `ruff check .`，可复核首条诊断为 `src/omniagent/run_replay/cli.py:577` 的 `E501 Line too long (101 > 100)`；随后还有 `tests/test_run_replay_resume_preview.py:202` 的 `E501 Line too long (102 > 100)`。前序修复已包含在主线提交 [`effe7c1ea9292670827184056f5fc32352843d86`](https://github.com/zhyzx35607/OmniAgent-OS/commit/effe7c1ea9292670827184056f5fc32352843d86)：将 CLI 中文提示拆成相邻字符串，并把测试中的长调用改为多行；没有新增 Ruff 忽略、规则禁用或排除。可用 `git show --format=fuller effe7c1ea9292670827184056f5fc32352843d86 -- src/omniagent/run_replay/cli.py tests/test_run_replay_resume_preview.py` 查看修复差异，并用上方 `uv run ruff check .` 在当前修复树复验。
+在该失败提交的干净快照上重跑 `ruff check .`，首条诊断为 `src/omniagent/run_replay/cli.py:577` 的 `E501 Line too long (101 > 100)`；第二条为 `tests/test_run_replay_resume_preview.py:202` 的 `E501 Line too long (102 > 100)`。这两处的实际修复已在主线提交 [`effe7c1ea9292670827184056f5fc32352843d86`](https://github.com/zhyzx35607/OmniAgent-OS/commit/effe7c1ea9292670827184056f5fc32352843d86) 中：CLI 提示在 `src/omniagent/run_replay/cli.py:577` 拆为相邻字符串，测试调用在 `tests/test_run_replay_resume_preview.py:208` 拆为多行。也就是说修复已存在于本分支基线，而非本分支新增差异；本分支复验 `ruff check .` 通过。没有新增 Ruff 忽略、规则禁用或排除。可用 `git show --format=fuller effe7c1ea9292670827184056f5fc32352843d86 -- src/omniagent/run_replay/cli.py tests/test_run_replay_resume_preview.py` 查看修复差异。
 
 `scripts/smoke_omni_current_ci_recovery.py` 在 `$TMPDIR` 下创建并自动清理临时工作区，以实际调用 `python -m omniagent.cli run <提示> --trace <临时数据库> --scheduler <临时日志> --artifacts <临时目录> --offline`。新增检查核对 CLI 退出码为 0、JSON 状态为 `completed`、provider 为 `mock`、请求与预期一致、唯一产物字节与 CLI 输出完全一致，并验证 trace 数据库、scheduler 日志和 artifacts 目录确实生成。它会打印执行命令、完整标准输出/错误及退出码；无需模型密钥、浏览器或外部服务。发生故障时可先按上一段复验 Ruff，再单独重跑脚本并依据打印的命令、输出和退出码定位失败。
 
-2026-12-19 本地实测：`python scripts/smoke_omni_current_ci_recovery.py` 退出码为 `0`。CLI 返回 `status=completed`、`provider=mock`，唯一产物为 `115` 字节，SHA-256 为 `34f0a24fa03bb1f3833ebd580e191b54356f57d44408eab37b5d324dda8f0c2f`；输出为 `{"response": "确认当前 CI 恢复冒烟任务已完成。", "seed": 0}`。最近一次运行编号为 `ca927b9b168a45f0b865a6ad98d689d4`；trace 数据库、scheduler 日志和 artifacts 目录均在退出前验证存在，产物字节与 CLI 输出一致；临时目录随后自动清理。
+2026-12-19 本地实测：`python scripts/smoke_omni_current_ci_recovery.py` 真实退出码为 `0`。关键输出为 `status=completed`、`provider=mock`、运行编号 `53fc6aeb8ced40adb2ec99fecfb3ed58`，结果 `{"response": "确认当前 CI 恢复冒烟任务已完成。", "seed": 0}`；唯一产物为 `115` 字节，SHA-256 为 `34f0a24fa03bb1f3833ebd580e191b54356f57d44408eab37b5d324dda8f0c2f`。脚本在返回前验证 trace 数据库、scheduler 日志及 artifacts 目录已生成，且持久化产物与 CLI 输出字节一致；临时目录随后自动清理。
 
-同日按 `.github/workflows/ci.yml` 逐项执行本地检查：Ruff、选择性重执行验证（200 个图）、10,000 步基准、tool_sandbox 的测试/clippy/build/fixtures、13 个 CI 冒烟脚本、pytest（709 passed）以及 trace_graph 测试（5 passed）和 clippy 均退出码 `0`，总失败标记为 `0`。完整终端记录保存在本机临时文件 `/tmp/omniagent-ci-local.log`，恢复冒烟输出保存在 `/tmp/omniagent-recovery-smoke.log`；以上临时日志不是仓库文件。远端最终提交仍须核对 PR 针对其完整 head SHA 的全部必需检查链接和成功状态，不能用旧 SHA 的成功运行代替。
+同日按 `.github/workflows/ci.yml` 执行全部本地 CI 命令：Ruff、选择性重执行验证（200 个图）、10,000 步基准、tool_sandbox 的测试/clippy/build/fixtures、13 个 CI 冒烟脚本、pytest（709 passed）、trace_graph 测试（5 passed）和 clippy 最终均退出码 `0`。环境首次安装 Python 开发依赖因 PEP 668 限制失败，tool_sandbox 首次 fixture 运行也超时；之后改用隔离虚拟环境安装依赖并重跑受影响检查，两项均通过，未跳过或放宽任何 CI 检查。完整逐项记录及重跑结果分别保存在本机临时文件 `/tmp/omniagent-ci-round3.log` 和 `/tmp/omniagent-ci-round3-retry.log`，均非仓库文件。推送后仍须核对最终提交完整 head SHA 对应的全部必需 CI 检查链接及成功状态，不能以旧 SHA 的成功运行代替。
 
-2026-12-19 脱敏检查：Gitleaks 全仓库历史（52 个提交）与本次工作区差异扫描均未发现泄露（退出码 `0`）。
+2026-12-19 脱敏检查：Gitleaks 全仓库历史与当前工作区均未发现泄露（退出码 `0`）；同时通过 `git diff --check`。
 
 ## 一键启动本地工作区
 
