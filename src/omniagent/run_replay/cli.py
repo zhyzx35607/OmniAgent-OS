@@ -304,8 +304,10 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
             "  RUN_ID=替换为失败运行编号\n"
             "  # 只读预览续跑计划\n"
             "  omniagent run-replay resume \"$RUN_ID\" --preview\n"
-            "  # 确认计划后正式续跑\n"
-            "  omniagent run-replay resume \"$RUN_ID\""
+            "  # 查看计划并确认后正式续跑\n"
+            "  omniagent run-replay resume \"$RUN_ID\"\n"
+            "  # 自动化执行时显式跳过确认\n"
+            "  omniagent run-replay resume \"$RUN_ID\" --yes"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -315,6 +317,11 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
         "--preview",
         action="store_true",
         help="只读预览续跑计划；不执行步骤、不修改运行记录或产物",
+    )
+    resume.add_argument(
+        "--yes",
+        action="store_true",
+        help="跳过确认提示并重试计划中的失败步骤",
     )
     _stores(resume)
 
@@ -563,11 +570,38 @@ def run_command(args: argparse.Namespace) -> None:
             print(_render_rerun_summary(source, rerun))
             return
         elif args.run_replay_command == "resume":
+            source = show_run(args.run_id, runs=args.runs, artifacts=args.artifacts)
+            source_status = source.get("status")
+            if source_status == "running":
+                print(
+                    f"运行 {args.run_id} 仍在运行中，不能重复续跑；"
+                    "请等待当前执行结束后再查看状态。",
+                    file=sys.stderr,
+                )
+                raise SystemExit(2)
+            if source_status == "succeeded":
+                print(
+                    f"运行 {args.run_id} 已完成，无需续跑；请使用 show 查看已保存结果。",
+                    file=sys.stderr,
+                )
+                raise SystemExit(2)
             if args.preview:
                 result = preview_resume_run(
                     args.run_id, runs=args.runs
                 )
                 print(_render_resume_preview(result))
+                return
+            preview = preview_resume_run(args.run_id, runs=args.runs)
+            print(_render_resume_preview(preview), file=sys.stderr)
+            if not args.yes and not _confirm_resume(stream=sys.stderr):
+                print(
+                    json.dumps(
+                        {"cancelled": True, "run_id": args.run_id},
+                        ensure_ascii=False,
+                        indent=2,
+                        sort_keys=True,
+                    )
+                )
                 return
             result = resume_run(
                 args.run_id,
@@ -787,6 +821,12 @@ def _confirm_retry(*, stream: Any = sys.stdout) -> bool:
     return response.strip().lower() in {"y", "yes"}
 
 
+def _confirm_resume(*, stream: Any = sys.stderr) -> bool:
+    print("确认重试上述失败步骤并继续？[y/N] ", end="", file=stream, flush=True)
+    response = sys.stdin.readline()
+    return response.strip().lower() in {"y", "yes"}
+
+
 def _render_retry_preview(
     source: dict[str, Any], preview: dict[str, Any]
 ) -> str:
@@ -874,7 +914,7 @@ def _render_resume_preview(preview: dict[str, Any]) -> str:
         f"工作流标识：{preview.get('workflow_id', '未知')}",
         f"原运行状态：{_HISTORY_STATUS_LABELS.get(status, status)}",
         "未执行任何步骤，也未修改运行记录或产物。",
-        "失败步骤（续跑时将重试）：",
+        "失败步骤（确认后将重试）：",
     ]
     failed_steps = preview.get("failed_steps", [])
     if failed_steps:
@@ -887,10 +927,10 @@ def _render_resume_preview(preview: dict[str, Any]) -> str:
 
     for title, keys in (
         (
-            "待执行步骤（失败步骤及其下游）——正式续跑时将重新执行",
+            "本次将执行的步骤（失败步骤及其下游）",
             ("execute_steps", "pending_steps"),
         ),
-        ("复用的成功步骤（不会重新执行）", ("reuse_steps", "completed_steps")),
+        ("已完成并保留的步骤（不会重新执行）", ("reuse_steps", "completed_steps")),
         ("原记录中已跳过步骤（历史状态）", ("skipped_steps",)),
     ):
         step_ids = next((preview[key] for key in keys if key in preview), [])

@@ -22,6 +22,7 @@ def run_cli(
     workspace: Path,
     *arguments: str,
     captured_output: list[str] | None = None,
+    input_text: str | None = None,
 ) -> dict[str, Any]:
     command = [sys.executable, "-m", "omniagent.cli", *arguments]
     result = subprocess.run(
@@ -31,6 +32,7 @@ def run_cli(
         check=False,
         capture_output=True,
         text=True,
+        input=input_text,
     )
     if result.returncode:
         raise RuntimeError(
@@ -135,6 +137,7 @@ def main() -> int:
             run_id,
             *stores,
             captured_output=resume_output,
+            input_text="yes\n",
         )
         final = run_cli(
             environment, workspace, "run-replay", "show", run_id, *stores
@@ -163,6 +166,8 @@ def main() -> int:
         ):
             raise RuntimeError("Resume re-executed the already successful prepare step")
         progress_output = "".join(resume_output)
+        if "确认重试上述失败步骤并继续？[y/N]" not in progress_output:
+            raise RuntimeError("Resume CLI did not request explicit confirmation")
         for step_id in ("write_report", "finish"):
             progress_line = f"恢复进度：步骤 {step_id}，状态：成功"
             if progress_line not in progress_output:

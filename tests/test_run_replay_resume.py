@@ -74,6 +74,7 @@ def test_cli_resumes_failed_steps_in_the_original_run(
     resumed = invoke(
         "resume",
         source["run_id"],
+        "--yes",
         "--runs",
         str(runs),
         "--artifacts",
