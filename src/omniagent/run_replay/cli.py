@@ -574,7 +574,8 @@ def run_command(args: argparse.Namespace) -> None:
             source_status = source.get("status")
             if source_status == "running":
                 print(
-                    f"运行 {args.run_id} 仍在运行中，不能重复续跑；请等待当前执行结束后再查看状态。",
+                    f"运行 {args.run_id} 仍在运行中，不能重复续跑；"
+                    "请等待当前执行结束后再查看状态。",
                     file=sys.stderr,
                 )
                 raise SystemExit(2)

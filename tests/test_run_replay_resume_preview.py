@@ -123,8 +123,13 @@ def test_resume_requires_confirmation_and_can_be_cancelled_without_changes(
                 "tasks": [
                     {"id": "prepare", "payload": {"operation": "copy", "input": "保留成果"}},
                     {
-                        "id": "finish",
+                        "id": "write_report",
                         "depends_on": ["prepare"],
+                        "payload": {"operation": "write_file", "filename": "report.txt"},
+                    },
+                    {
+                        "id": "finish",
+                        "depends_on": ["write_report"],
                         "payload": {"operation": "append", "suffix": "已完成"},
                     },
                 ],
@@ -145,8 +150,9 @@ def test_resume_requires_confirmation_and_can_be_cancelled_without_changes(
     assert run_replay_main(
         ["resume", run["run_id"], "--runs", str(runs), "--artifacts", str(artifacts)]
     ) == 0
-    cancelled = json.loads(capsys.readouterr().out)
-    prompt = capsys.readouterr().err
+    cancelled_output = capsys.readouterr()
+    cancelled = json.loads(cancelled_output.out)
+    prompt = cancelled_output.err
 
     assert cancelled == {"cancelled": True, "run_id": run["run_id"]}
     assert "失败步骤（确认后将重试）" in prompt
@@ -162,11 +168,12 @@ def test_resume_requires_confirmation_and_can_be_cancelled_without_changes(
     assert run_replay_main(
         ["resume", run["run_id"], "--runs", str(runs), "--artifacts", str(artifacts)]
     ) == 0
-    resumed = json.loads(capsys.readouterr().out)
+    resume_output = capsys.readouterr()
+    resumed = json.loads(resume_output.out)
 
     assert resumed["run_id"] == run["run_id"]
     assert resumed["status"] == "succeeded"
-    assert "恢复进度：步骤 finish，状态：成功" in capsys.readouterr().err
+    assert "恢复进度：步骤 finish，状态：成功" in resume_output.err
 
 
 @pytest.mark.parametrize(
@@ -198,8 +205,9 @@ def test_resume_rejects_running_or_completed_runs_with_chinese_guidance(
     record["status"] = status
     record_path.write_text(json.dumps(record), encoding="utf-8")
 
-    with pytest.raises(SystemExit) as result:
-        run_replay_main(["resume", run["run_id"], "--runs", str(runs), "--artifacts", str(artifacts)])
+    result = run_replay_main(
+        ["resume", run["run_id"], "--runs", str(runs), "--artifacts", str(artifacts)]
+    )
 
-    assert result.value.code == 2
+    assert result == 2
     assert message in capsys.readouterr().err
