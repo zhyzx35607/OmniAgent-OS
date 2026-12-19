@@ -36,7 +36,7 @@
       <section id="run-view" hidden>
         <div class="page-heading">
           <div><p class="eyebrow">运行详情</p><h1 id="run-title">正在加载…</h1><p id="run-subtitle" class="heading-copy"></p></div>
-          <div class="rt-actions"><button id="run-favorite-toggle" class="text-button" type="button" disabled>正在读取收藏状态…</button><a id="run-result-link" class="text-button" href="#" hidden>查看完整运行结果</a><a id="run-report-markdown" class="text-button" href="#" download>下载 Markdown 报告</a><a id="run-report-html" class="text-button" href="#" download>下载 HTML 报告</a><button id="run-report-preview-button" class="text-button" type="button" aria-expanded="false" aria-controls="run-report-preview">预览 Markdown 报告</button><button id="run-refresh" class="text-button" type="button">刷新详情</button><a class="text-button" href="/run-replay">返回运行记录</a></div>
+          <div class="rt-actions"><button id="run-favorite-toggle" class="text-button" type="button" disabled>正在读取收藏状态…</button><a id="run-result-link" class="text-button" href="#" hidden>查看完整运行结果</a><a id="run-report-markdown" class="text-button" href="#" download>下载当前筛选 Markdown 报告</a><a id="run-report-html" class="text-button" href="#" download>下载 HTML 报告</a><button id="run-report-preview-button" class="text-button" type="button" aria-expanded="false" aria-controls="run-report-preview">预览当前筛选 Markdown 报告</button><button id="run-refresh" class="text-button" type="button">刷新详情</button><a class="text-button" href="/run-replay">返回运行记录</a></div>
         </div>
         <p id="run-message" class="message" role="status" aria-live="polite" hidden></p>
         <section id="run-report-preview" class="card rt-panel rt-report-preview" aria-labelledby="run-report-preview-title" hidden>
@@ -105,7 +105,7 @@
           <section id="run-logs-panel" class="rt-run-logs" aria-labelledby="run-logs-title">
             <div class="rt-run-logs-heading">
               <div><h3 id="run-logs-title">步骤日志筛选</h3><p class="rt-copy">按步骤、状态或关键词筛选已保存的步骤输入、输出与错误。</p></div>
-              <div class="rt-actions"><a id="run-logs-json" class="text-button" download aria-disabled="true" tabindex="-1">导出 JSON</a><a id="run-logs-markdown" class="text-button" download aria-disabled="true" tabindex="-1">导出 Markdown</a></div>
+              <div class="rt-actions"><a id="run-logs-json" class="text-button" download aria-disabled="true" tabindex="-1">导出 JSON</a><a id="run-logs-markdown" class="text-button" download aria-disabled="true" tabindex="-1">导出筛选后日志 Markdown</a></div>
             </div>
             <form id="run-logs-form" class="rt-run-logs-form">
               <label class="field-label" for="run-log-step-filter">步骤
@@ -142,6 +142,7 @@
               </label>
               <div class="rt-actions"><button id="run-logs-submit" class="primary-button" type="submit">筛选日志</button><button id="run-logs-reset" class="text-button" type="reset">清除筛选</button></div>
             </form>
+            <p class="rt-copy rt-run-logs-note">完整 Markdown 报告的步骤内容会使用当前筛选条件；报告由服务端基于已保存的运行数据生成并脱敏。</p>
             <p class="rt-copy rt-run-logs-note">日志来自运行记录中保存的步骤数据；未捕获的 stdout 或 console 日志无法显示或导出。</p>
             <p id="run-logs-message" class="message" role="status" aria-live="polite" hidden></p>
             <p id="run-logs-empty" class="rt-empty" hidden>没有找到符合当前筛选条件的步骤日志。</p>

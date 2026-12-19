@@ -277,3 +277,124 @@ def test_run_logs_http_levels_filter_in_source_order_and_reject_duplicates(tmp_p
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+def test_run_report_markdown_download_filters_steps_and_preserves_run_context(tmp_path):
+    runs = tmp_path / "workspace" / "run-replay"
+    artifacts = tmp_path / "workspace" / "run-replay-artifacts"
+    workflow_path = tmp_path / "filtered-report-workflow.json"
+    secret = "demo-sensitive-value-0123456789"
+    workflow_path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "id": "filtered-report-workflow",
+                "tasks": [
+                    {
+                        "id": step_id,
+                        "payload": {
+                            "operation": "copy",
+                            "input": input_value,
+                        },
+                    }
+                    for step_id, input_value in (
+                        (
+                            "selected-failure",
+                            {
+                                "message": "incident-42 selected report input",
+                                "api_key": secret,
+                            },
+                        ),
+                        ("other-failure", "other-failure-context"),
+                        ("successful-step", "successful report input"),
+                    )
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    run = create_run(workflow_path, runs=runs, artifacts=artifacts)
+    created_at = "2026-02-03T04:05:06+00:00"
+    record_path = runs / f"{run['run_id']}.json"
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    record["created_at"] = created_at
+    record["status"] = "failed"
+    outcomes_by_step = {
+        outcome["task_id"]: outcome
+        for outcome in record["outcomes"]["outcomes"]
+    }
+    for step_id, error in (
+        (
+            "selected-failure",
+            "incident-42 ownership-check password=report-secret-value",
+        ),
+        ("other-failure", "other-failure-context error"),
+    ):
+        record["steps"][step_id]["status"] = "failed"
+        outcomes_by_step[step_id]["state"] = "failed"
+        outcomes_by_step[step_id]["error"] = error
+        record["steps"][step_id]["error"] = error
+    record["steps"]["selected-failure"]["duration_ms"] = 321
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+
+    manager = FolderTaskManager(tmp_path / "workspace")
+    handler = type("RunReportHandler", (FolderTaskHandler,), {"manager": manager})
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    endpoint = f"http://127.0.0.1:{server.server_port}/api/run-replay/{run['run_id']}/report.md"
+
+    def get(query: list[tuple[str, str]]) -> tuple[int, str, str, str]:
+        url = f"{endpoint}?{urlencode(query)}"
+        with urlopen(Request(url), timeout=5) as response:
+            return (
+                response.status,
+                response.read().decode("utf-8"),
+                response.headers.get("content-type", ""),
+                response.headers.get("content-disposition", ""),
+            )
+
+    try:
+        status, report, content_type, content_disposition = get(
+            [
+                ("step", "selected-failure"),
+                ("status", "failed"),
+                ("level", "error"),
+                ("keyword", "incident-42"),
+                ("keyword", "ownership-check"),
+            ]
+        )
+        assert status == 200
+        assert content_type == "text/markdown; charset=utf-8"
+        assert "attachment" in content_disposition
+        assert f"workflow-run-{run['run_id']}.md" in content_disposition
+        assert run["run_id"] in report
+        assert created_at in report
+        assert "- 状态：失败" in report
+        assert "### 第 1 步：selected-failure" in report
+        selected_failure_report = report.split(
+            "### 第 1 步：selected-failure", 1
+        )[1].split("\n### ", 1)[0]
+        assert "- 耗时：321 毫秒" in selected_failure_report
+        assert "- 失败说明：" in selected_failure_report
+        assert "incident-42 ownership-check" in selected_failure_report
+        assert "other-failure-context" in report
+        assert "successful-step" not in report
+        assert secret not in report
+        assert "report-secret-value" not in report
+
+        status, report, content_type, _content_disposition = get(
+            [("keyword", "no-report-step-matches-this")]
+        )
+        assert status == 200
+        assert content_type == "text/markdown; charset=utf-8"
+        assert run["run_id"] in report
+        assert created_at in report
+        assert "- 状态：失败" in report
+        assert "other-failure-context" in report
+        assert "未找到符合条件的步骤。" in report
+        assert "### 第 1 步：" not in report
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
