@@ -465,7 +465,7 @@ def main() -> None:
 
     add_run_replay_parser(sub)
     next(action for action in sub._choices_actions if action.dest == "run-replay").help = (
-        "从指定步骤重新运行已保存的工作流"
+        "重放或续跑已保存的工作流运行"
     )
     report = sub.add_parser(
         "run-report",
