@@ -929,6 +929,28 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 return
             self._json({"comparison": comparison})
             return
+        retry_failed_preview_match = re.fullmatch(
+            r"/api/run-replay/([a-f0-9]{32})/retry-failed-preview", path
+        )
+        if retry_failed_preview_match:
+            run_id = retry_failed_preview_match.group(1)
+            try:
+                preview = self._run_workflow_service().preview_failed_run_retry(run_id)
+            except KeyError:
+                self._error("未找到此工作流运行。", 404)
+                return
+            except ValueError as error:
+                try:
+                    self._run_workflow_service().detail(run_id)
+                except KeyError:
+                    self._error("未找到此工作流运行。", 404)
+                    return
+                except ValueError:
+                    pass
+                self._error(str(error), 409)
+                return
+            self._json({"preview": preview})
+            return
         replay_match = re.fullmatch(r"/api/run-replay/([a-f0-9]{32})", path)
         if replay_match:
             try:

@@ -195,11 +195,25 @@
 .rt-variable-default { grid-column: 1 / -1; }
 .rt-step .rt-step-parameters { margin-top: 7px; color: #66768a; font: 11px/1.45 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .rt-dialog { width: min(560px, calc(100vw - 28px)); max-height: calc(100vh - 32px); overflow: auto; border: 1px solid #dfe5ee; border-radius: 13px; padding: 22px 24px; color: #263b55; box-shadow: 0 20px 70px #15243b33; }
+.rt-retry-failed-dialog { width: min(760px, calc(100vw - 28px)); }
 .rt-dialog::backdrop { background: #17263b77; }
 .rt-dialog .panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .rt-dialog .panel-heading h2 { margin: 0; color: #1b2d45; font-size: 20px; }
 .rt-dialog .field-label { margin: 14px 0 0; }
 .rt-dialog .rt-hint-inline { display: block; margin-top: 5px; }
+.rt-retry-failed-preview, .rt-retry-failed-plan { display: grid; gap: 12px; }
+.rt-retry-failed-section { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid #e1e7f0; border-radius: 8px; background: #fbfcfe; }
+.rt-retry-failed-section h3 { margin: 0; color: #40546e; font-size: 12px; }
+.rt-retry-failed-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.rt-retry-failed-item { min-width: 0; display: grid; gap: 7px; padding: 9px 11px; border-radius: 6px; background: #fff; }
+.rt-retry-failed-item > strong { color: #34475f; font: 12px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; }
+.rt-retry-failed-item > p { margin: 0; }
+.rt-retry-failed-detail { min-width: 0; }
+.rt-retry-failed-detail summary { color: #61738a; cursor: pointer; font-size: 11px; }
+.rt-retry-failed-detail pre { max-height: 190px; overflow: auto; margin: 6px 0 0; padding: 9px; border: 1px solid #edf0f4; border-radius: 5px; background: #fbfcfe; color: #34445a; font: 11px/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rt-retry-failed-result { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid #b9dcc5; border-radius: 8px; background: #f3faf5; }
+.rt-retry-failed-result[hidden] { display: none; }
+.rt-retry-failed-result .rt-copy { color: #328057; }
 @media (max-width: 680px) {
   .rt-panel { padding: 17px; }
   .rt-dialog { padding: 17px; }

@@ -14,6 +14,7 @@ from typing import Any
 from ..run_replay.runner import (
     _validate_operations,
     decide_approval,
+    preview_resume_run,
     retry_failed_run as retry_failed_run_record,
     show_run,
 )
@@ -157,6 +158,10 @@ class RunWorkflowService:
             artifacts=self.artifacts,
             output_directory=self.output_directory,
         )
+
+    def preview_failed_run_retry(self, run_id: str) -> dict[str, Any]:
+        """Preview which steps a linked retry of a saved run would execute."""
+        return preview_resume_run(run_id, runs=self.runs)
 
     def set_favorite(self, run_id: str, favorite: bool) -> dict[str, Any]:
         """Persist a run's favorite state and return its updated detail."""

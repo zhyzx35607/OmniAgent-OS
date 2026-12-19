@@ -36,7 +36,7 @@
       <section id="run-view" hidden>
         <div class="page-heading">
           <div><p class="eyebrow">运行详情</p><h1 id="run-title">正在加载…</h1><p id="run-subtitle" class="heading-copy"></p></div>
-          <div class="rt-actions"><button id="run-favorite-toggle" class="text-button" type="button" disabled>正在读取收藏状态…</button><a id="run-result-link" class="text-button" href="#" hidden>查看完整运行结果</a><a id="run-report-markdown" class="text-button" href="#" download>下载当前筛选 Markdown 报告</a><a id="run-report-html" class="text-button" href="#" download>下载 HTML 报告</a><button id="run-report-preview-button" class="text-button" type="button" aria-expanded="false" aria-controls="run-report-preview">预览当前筛选 Markdown 报告</button><button id="run-refresh" class="text-button" type="button">刷新详情</button><a class="text-button" href="/run-replay">返回运行记录</a></div>
+          <div class="rt-actions"><button id="run-favorite-toggle" class="text-button" type="button" disabled>正在读取收藏状态…</button><button id="retry-failed-open" class="text-button" type="button" hidden>预览并重试整次失败运行</button><a id="run-result-link" class="text-button" href="#" hidden>查看完整运行结果</a><a id="run-report-markdown" class="text-button" href="#" download>下载当前筛选 Markdown 报告</a><a id="run-report-html" class="text-button" href="#" download>下载 HTML 报告</a><button id="run-report-preview-button" class="text-button" type="button" aria-expanded="false" aria-controls="run-report-preview">预览当前筛选 Markdown 报告</button><button id="run-refresh" class="text-button" type="button">刷新详情</button><a class="text-button" href="/run-replay">返回运行记录</a></div>
         </div>
         <p id="run-message" class="message" role="status" aria-live="polite" hidden></p>
         <section id="run-report-preview" class="card rt-panel rt-report-preview" aria-labelledby="run-report-preview-title" hidden>
@@ -191,6 +191,19 @@
         </section>
       </section>
     </main>
+    <dialog id="retry-failed-dialog" class="rt-dialog rt-retry-failed-dialog" aria-labelledby="retry-failed-title">
+      <form id="retry-failed-form" class="rt-form">
+        <div class="panel-heading"><div><p class="eyebrow">关联重试</p><h2 id="retry-failed-title">预览整次失败运行的重试计划</h2></div><button id="retry-failed-close" class="text-button" type="button">关闭</button></div>
+        <p class="rt-copy">确认后会创建一条关联的新运行；此失败运行及其记录不会被修改。预览中的任务 payload 和输入可能包含敏感信息。</p>
+        <p id="retry-failed-message" class="message" role="status" aria-live="polite" hidden></p>
+        <div id="retry-failed-preview" class="rt-retry-failed-preview" aria-live="polite"></div>
+        <section id="retry-failed-result" class="rt-retry-failed-result" hidden>
+          <p class="rt-copy">新运行已创建，原运行保持不变。</p>
+          <a id="retry-failed-result-link" class="text-button" href="#">打开新运行</a>
+        </section>
+        <div class="rt-actions"><button id="retry-failed-confirm" class="primary-button" type="submit" disabled>确认并创建新运行</button></div>
+      </form>
+    </dialog>
     <footer class="page-footer"><span>OMNIAGENT</span><span>运行记录与工作流</span></footer>
   </body>
 </html>

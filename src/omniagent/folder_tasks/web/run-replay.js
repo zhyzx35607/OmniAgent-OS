@@ -7,6 +7,15 @@ const runsFavoritesFilter = document.querySelector("#runs-favorites-filter");
 const runTitle = document.querySelector("#run-title");
 const runSubtitle = document.querySelector("#run-subtitle");
 const runFavoriteToggle = document.querySelector("#run-favorite-toggle");
+const retryFailedOpen = document.querySelector("#retry-failed-open");
+const retryFailedDialog = document.querySelector("#retry-failed-dialog");
+const retryFailedForm = document.querySelector("#retry-failed-form");
+const retryFailedClose = document.querySelector("#retry-failed-close");
+const retryFailedMessage = document.querySelector("#retry-failed-message");
+const retryFailedPreview = document.querySelector("#retry-failed-preview");
+const retryFailedResult = document.querySelector("#retry-failed-result");
+const retryFailedResultLink = document.querySelector("#retry-failed-result-link");
+const retryFailedConfirm = document.querySelector("#retry-failed-confirm");
 const runStatus = document.querySelector("#run-status");
 const runProgressSummary = document.querySelector("#run-progress-summary");
 const runConditionPanel = document.querySelector("#run-condition-panel");
@@ -102,6 +111,8 @@ let compareReportMarkdown = null;
 let compareRequestId = 0;
 let compareReportPreviewRequestId = 0;
 let runReportPreviewRequestId = 0;
+let retryFailedPreviewRequestId = 0;
+let retryFailedPreviewRunId = null;
 let runLogsRequestId = 0;
 let runLogContextGeneration = 0;
 let runLogsAvailable = false;
@@ -220,6 +231,137 @@ function renderStepAttempts(card, attempts) {
     section.append(item);
   }
   if (section.querySelector(".rt-step-attempt")) card.append(section);
+}
+
+function resetRetryFailedDialog() {
+  retryFailedPreviewRequestId += 1;
+  retryFailedPreviewRunId = null;
+  retryFailedPreview.replaceChildren();
+  retryFailedResult.hidden = true;
+  retryFailedResultLink.removeAttribute("href");
+  retryFailedConfirm.disabled = true;
+  retryFailedConfirm.textContent = "确认并创建新运行";
+  message(retryFailedMessage, "");
+}
+
+function retryFailedSection(title, items, renderItem) {
+  const section = el("section", "rt-retry-failed-section");
+  section.append(el("h3", "", `${title}（${items.length}）`));
+  if (!items.length) {
+    section.append(el("p", "rt-copy", "无"));
+    return section;
+  }
+  const list = el("ul", "rt-retry-failed-list");
+  for (const item of items) list.append(renderItem(item));
+  section.append(list);
+  return section;
+}
+
+function renderRetryFailedPlan(plan, run) {
+  const tasks = new Map(workflowTasks(run).map((task) => [taskStepId(task), task]));
+  const details = stepMap(run);
+  const preview = el("div", "rt-retry-failed-plan");
+  preview.append(el(
+    "p",
+    "rt-copy",
+    `源运行状态：${statusName(plan.source_status || plan.status)}。成功步骤将从原运行复用。`
+  ));
+  preview.append(retryFailedSection("失败步骤", Array.isArray(plan.failed_steps) ? plan.failed_steps : [], (item) => {
+    const row = el("li", "rt-retry-failed-item");
+    row.append(el("strong", "", item.step_id || "未知步骤"));
+    row.append(el("p", "rt-step-error", item.reason || "未记录失败原因"));
+    return row;
+  }));
+  preview.append(retryFailedSection("将重新执行", Array.isArray(plan.execute_steps) ? plan.execute_steps : [], (stepId) => {
+    const row = el("li", "rt-retry-failed-item");
+    row.append(el("strong", "", stepId));
+    const task = tasks.get(stepId);
+    const step = details.get(stepId);
+    const payload = el("details", "rt-retry-failed-detail");
+    payload.append(el("summary", "", "任务 payload"));
+    payload.append(el("pre", "", formatJson(task?.payload ?? "未记录")));
+    row.append(payload);
+    const input = el("details", "rt-retry-failed-detail");
+    input.append(el("summary", "", "历史解析输入"));
+    input.append(el("pre", "", formatJson(step?.input ?? "未记录")));
+    row.append(input);
+    return row;
+  }));
+  preview.append(retryFailedSection("将复用的成功步骤", Array.isArray(plan.reuse_steps) ? plan.reuse_steps : [], (stepId) => {
+    return el("li", "rt-retry-failed-item", stepId);
+  }));
+  preview.append(retryFailedSection("已跳过步骤", Array.isArray(plan.skipped_steps) ? plan.skipped_steps : [], (stepId) => {
+    return el("li", "rt-retry-failed-item", stepId);
+  }));
+  retryFailedPreview.replaceChildren(preview);
+}
+
+async function openRetryFailedDialog() {
+  if (!currentRunId || String(currentRun?.status || "").toLowerCase() !== "failed") return;
+  resetRetryFailedDialog();
+  if (!retryFailedDialog.open) retryFailedDialog.showModal();
+  const runId = currentRunId;
+  const requestId = ++retryFailedPreviewRequestId;
+  message(retryFailedMessage, "正在加载重试计划…");
+  try {
+    const data = await request(`/api/run-replay/${encodeURIComponent(runId)}/retry-failed-preview`);
+    if (
+      requestId !== retryFailedPreviewRequestId
+      || currentRunId !== runId
+      || !retryFailedDialog.open
+    ) return;
+    if (!data.preview || typeof data.preview !== "object") {
+      throw new Error("预览响应中缺少重试计划。");
+    }
+    retryFailedPreviewRunId = runId;
+    renderRetryFailedPlan(data.preview, currentRun);
+    retryFailedConfirm.disabled = false;
+    message(retryFailedMessage, "请检查任务配置和历史输入，再确认创建关联的新运行。");
+  } catch (error) {
+    if (
+      requestId === retryFailedPreviewRequestId
+      && currentRunId === runId
+      && retryFailedDialog.open
+    ) message(retryFailedMessage, error.message, "error");
+  }
+}
+
+async function submitRetryFailed(event) {
+  event.preventDefault();
+  const runId = retryFailedPreviewRunId;
+  if (
+    !runId
+    || runId !== currentRunId
+    || !retryFailedDialog.open
+    || retryFailedConfirm.disabled
+  ) return;
+  retryFailedConfirm.disabled = true;
+  message(retryFailedMessage, "正在创建关联的新运行…");
+  try {
+    const data = await request(`/api/run-replay/${encodeURIComponent(runId)}/retry-failed`, {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
+    if (currentRunId !== runId || !retryFailedDialog.open) return;
+    const newRunId = data.run?.run_id || data.run?.retry_run_id;
+    if (typeof newRunId !== "string" || !newRunId) {
+      throw new Error("重试响应中缺少新运行编号。");
+    }
+    retryFailedResultLink.href = runDetailUrl(newRunId);
+    retryFailedResult.hidden = false;
+    retryFailedConfirm.textContent = "新运行已创建";
+    message(retryFailedMessage, "关联的新运行已创建，原失败运行及其记录保持不变。");
+  } catch (error) {
+    if (currentRunId === runId && retryFailedDialog.open) {
+      message(retryFailedMessage, error.message, "error");
+      retryFailedConfirm.disabled = false;
+    }
+  }
+}
+
+function closeRetryFailedDialog() {
+  resetRetryFailedDialog();
+  if (retryFailedDialog.open) retryFailedDialog.close();
 }
 
 function runDetailUrl(runId) {
@@ -1280,6 +1422,7 @@ function updateRunHeader(run, runId) {
   runSubtitle.textContent = `运行编号：${run.run_id || runId}`;
   runStatus.textContent = statusName(run.status);
   runStatus.dataset.status = run.status || "";
+  retryFailedOpen.hidden = String(run.status || "").toLowerCase() !== "failed";
   const encodedRunId = encodeURIComponent(run.run_id || runId);
   runReportMarkdownLink.href = runReportMarkdownUrl(run.run_id || runId);
   runReportHtmlLink.href = `/api/run-replay/${encodedRunId}/report.html`;
@@ -1407,6 +1550,7 @@ async function refreshProgress(runId) {
 }
 
 function loadRun(runId) {
+  closeRetryFailedDialog();
   compareRequestId += 1;
   if (progressTimer) clearTimeout(progressTimer);
   progressTimer = null;
@@ -1415,6 +1559,7 @@ function loadRun(runId) {
   resetRunReportPreview();
   lastScrolledStepHash = "";
   currentRun = null;
+  retryFailedOpen.hidden = true;
   currentRunFavorite = false;
   runFavoriteKnown = false;
   renderRunFavorite();
@@ -1477,6 +1622,11 @@ compareRunSelect.addEventListener("change", () => {
 compareRunButton.addEventListener("click", compareSelectedRun);
 compareReportPreviewButton.addEventListener("click", toggleCompareReportPreview);
 runReportPreviewButton.addEventListener("click", toggleRunReportPreview);
+retryFailedOpen.addEventListener("click", openRetryFailedDialog);
+retryFailedClose.addEventListener("click", closeRetryFailedDialog);
+retryFailedForm.addEventListener("submit", submitRetryFailed);
+retryFailedDialog.addEventListener("cancel", resetRetryFailedDialog);
+retryFailedDialog.addEventListener("close", resetRetryFailedDialog);
 
 saveForm.addEventListener("submit", async (event) => {
   event.preventDefault();
