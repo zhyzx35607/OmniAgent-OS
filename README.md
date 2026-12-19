@@ -87,6 +87,16 @@ omniagent workflow-preview "$WORKFLOW_ID" \
 
 没有匹配项时，页面会显示“没有找到符合当前筛选条件的步骤日志。”。对于错误级别的步骤，点击“复制错误及前后文”可将该错误步骤以及原始日志中前后相邻步骤的状态、输入、输出和错误信息复制到剪贴板；上下文取自未筛选的日志，因此即使相邻步骤被当前条件隐藏也会包含在内。日志仅包含运行记录保存的步骤数据，未捕获的 `stdout` 或 `console` 日志无法显示或导出。
 
+可使用真实 Chromium 浏览器验证日志筛选、错误上下文复制和筛选后 Markdown 下载。完成 README 中的依赖安装后，运行：
+
+```sh
+python3 -m pip install -e '.[browser]'
+PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" \
+  python3 scripts/smoke_run_details_ci_recovery.py
+```
+
+脚本启动真实工作区应用并创建独立的失败示例运行，使用真实 Chromium 验证级别与关键词筛选、无结果提示、错误上下文剪贴板复制及筛选后报告下载。脚本复用现有 Chromium，不会下载浏览器；默认将运行数据、`app.log`、`cli.log`、截图、`downloaded-report.md` 和 `verification.json` 保留在 `$TMPDIR` 下的新目录。可通过 `--output-dir "$TMPDIR/目录名"` 指定尚未包含本脚本工作区数据的临时目录。
+
 ## 复制运行输入并创建新运行
 
 从工作流运行详情点击“使用原参数重跑”，可以把该次运行实际使用的输入载入可编辑表单。检查或修改字段后提交，会启动同一个工作流的新运行。新运行拥有独立编号，原运行及其输入保持不变；运行历史会关联两次运行，并显示输入参数差异，方便检查修改对结果的影响。
