@@ -92,7 +92,7 @@ omniagent workflow-preview "$WORKFLOW_ID" \
 ```sh
 python3 -m pip install -e '.[browser]'
 PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}" \
-  python3 scripts/smoke_run_log_filter.py
+  python3 scripts/smoke_run_details_ci_recovery.py
 ```
 
 脚本启动真实工作区应用并创建独立的失败示例运行，使用真实 Chromium 验证级别与关键词筛选、无结果提示、错误上下文剪贴板复制，以及下载内容仅含匹配步骤的 Markdown 报告。运行数据、`app.log`、`cli.log`、`run-details.png`、`downloaded-report.md` 和 `verification.json` 会保留在证据目录中；指定的目录必须不存在或为空。若不传 `--output-dir`，脚本会在 `$TMPDIR` 下创建并保留唯一目录。失败时也会写入 `verification.json` 和已收集日志，以便复查。
@@ -393,7 +393,7 @@ python scripts/smoke_run_artifact_export.py
 python scripts/smoke_run_artifact_handoff.py
 ```
 
-第二条命令通过正式 `omniagent run-replay` 入口验证执行—查看—导出、字节一致、同名保护、无产物和源文件丢失，并输出可复核的实跑日志；[本轮验证记录](docs/run-artifact-handoff-verification.md) 包含原始失败和修复证据。
+第二条命令通过正式 `omniagent run-replay` 入口验证执行—查看—导出、字节一致、同名保护、无产物和源文件丢失，并输出可复核的实跑日志；[验证记录](docs/run-artifact-handoff-verification.md) 包含失败与修复过程。
 
 ### 查看单次运行时间线
 
@@ -498,7 +498,7 @@ omniagent run-replay compare "$SOURCE_RUN_ID" "$REPLAY_RUN_ID" \
 uv run python scripts/smoke_task_replay.py
 ```
 
-要验证当前提交上的真实任务执行主路径，可运行专用回归冒烟脚本。脚本通过实际 CLI 创建三步工作流，执行完整输入覆盖重放和从 `decorate` 步骤开始的边界重放，再读取运行记录与文件成果；临时数据会在 `$TMPDIR` 中创建并于退出时清理。输出会包含验证时的 `head_sha`：
+要验证当前提交上的真实任务执行主路径，可运行专用回归冒烟脚本。脚本通过实际 CLI 创建三步工作流，执行完整输入覆盖重放和从 `decorate` 步骤开始的边界重放，再读取运行记录与文件成果；临时数据会在 `$TMPDIR` 中创建并于退出时清理。输出会包含验证时的提交哈希：
 
 ```sh
 uv run python scripts/smoke_current_head_ci_recovery.py
@@ -878,7 +878,7 @@ python scripts/smoke_run_report_export.py
 - `omniagent: command not found`：确认已在当前 Python 环境执行 `python3 -m pip install -e .`；也可按上文使用 `PYTHONPATH=src python3 -m omniagent.cli ...` 从仓库根目录运行。
 - `ModuleNotFoundError: omniagent`：确认当前目录是仓库根目录，并使用 `PYTHONPATH=src` 源码运行方式，或在当前 Python 环境安装项目。
 - `ruff check .` 报错：保留仓库现有 Ruff 规则，根据输出中的文件、行号和规则修复代码或配置；不要通过忽略文件、禁用规则或跳过检查消除告警。修复后运行 `ruff check . && python -m pytest -q`，再运行 `python scripts/smoke_task_run_recipe.py` 核对本地配方 CLI 流程。
-- 任务回放冒烟失败：检查输出中的失败子命令和断言；脚本使用隔离临时数据，不依赖模型密钥或网络服务。确认 `TMPDIR` 可写后重试，并以输出中的 `head_sha` 对照需要验证的提交。
+- 任务回放冒烟失败：检查输出中的失败子命令和断言；脚本使用隔离临时数据，不依赖模型密钥或网络服务。确认 `TMPDIR` 可写后重试，并将输出中的提交哈希与需要验证的提交进行对照。
 - 浏览器无法连接或提示端口已占用：确认工作区进程仍在运行；启动时改用 `--port 8766`，并在浏览器访问 `http://127.0.0.1:8766/`。
 - 工作流失败：在运行详情查看失败步骤和错误信息。修复环境问题后可重试失败步骤；若需修改输入或工作流配置，使用“使用原参数重跑”创建新运行。模型服务相关任务还需配置对应服务商凭据；纯本地示例和 `--offline` 快速验证无需模型服务或密钥。
 
