@@ -37,6 +37,20 @@ PYTHONPATH=src python3 -B -m omniagent.cli run '本地冷启动验证' --offline
 
 成功时输出包含 `status: completed` 和 `provider: mock`。命令会在当前目录创建运行数据和产物目录；建议在临时目录运行，或用 `--trace`、`--scheduler`、`--artifacts` 指定文件位置。
 
+### 面向本机执行任务的开发者：CI 故障复验
+
+若希望确认当前 Python 环境、正式 CLI 入口和离线任务产物均可用，可在仓库根目录运行：
+
+```sh
+uv run python scripts/smoke_omni_current_ci_recovery.py
+```
+
+脚本会在 `$TMPDIR` 临时工作目录中通过 `python -m omniagent.cli run --offline` 执行真实任务，并检查完成状态、运行记录及持久化文件产物；输出包含实际命令、标准输出、标准错误和退出码。无需模型密钥或外部服务。
+
+目前可核实的历史 Ruff 失败候选是 [PR #126 的 GitHub Actions 运行 #50509124793](https://github.com/zhyzx35607/OmniAgent-OS/actions/runs/50509124793)，失败提交完整哈希为 `9c10211d9ede392e04b56d2c5cc1c12620c8962c`。运行元数据确认 `Run ruff check .` 步骤失败，但该运行属于 PR #126，尚不能确认它就是 Issue #127 所指的运行；本工作区也无法取得完整原始 job 日志，因此以下诊断是对该提交快照的本地重放结果，不冒充 CI 原始日志。
+
+本地重放的首条诊断是 `src/omniagent/run_replay/cli.py:577` 的 `E501`（101 列，超过 100 列）；另有 `tests/test_run_replay_resume_preview.py:202` 的 `E501`（102 列）。当前分支中的修复位置分别是拆分 `src/omniagent/run_replay/cli.py` 的中文提示字符串，以及将 `tests/test_run_replay_resume_preview.py` 的长调用改为多行；没有新增 Ruff 忽略或排除规则。待取得原始日志后，应再核对它与本地重放是否一致。按 CI 安装开发依赖后，使用 `uv run ruff check .` 复验当前代码，再运行上面的冒烟脚本核对真实离线执行结果。
+
 ## 一键启动本地工作区
 
 安装项目后，在仓库根目录启动浏览器工作区：
