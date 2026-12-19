@@ -1,22 +1,30 @@
 #!/usr/bin/env python3
-"""Exercise retrying a failed saved workflow run through the local CLI."""
+"""Exercise retrying a failed saved workflow run through the local web API."""
 
 from __future__ import annotations
 
 import json
 import os
+import queue
 import re
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = {
     "schema_version": 1,
     "id": "smoke-failed-run-retry",
-    "objective": "Write a deterministic local output",
+    "name": "失败运行重试冒烟工作流",
+    "description": "验证失败的工作流运行可以通过 API 创建关联的成功重试。",
+    "source_run_id": "failed-run-retry-smoke-source",
+    "max_concurrency": 1,
     "tasks": [
         {
             "id": "publish",
@@ -27,40 +35,174 @@ WORKFLOW = {
             },
         }
     ],
+    "input_fields": [],
 }
 
 
-def run_cli(
-    environment: dict[str, str], working_directory: Path, *arguments: str
-) -> subprocess.CompletedProcess[str]:
-    command = [sys.executable, "-m", "omniagent.cli", *arguments]
-    result = subprocess.run(
-        command,
-        cwd=working_directory,
-        env=environment,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=60,
+def request(
+    base: str, path: str, payload: object | None = None
+) -> tuple[int, bytes, Any]:
+    body = (
+        json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        if payload is not None
+        else None
     )
-    if result.returncode:
-        raise RuntimeError(
-            f"CLI failed ({result.returncode}): {' '.join(command)}\n"
-            f"{result.stderr.strip() or result.stdout.strip()}"
-        )
+    message = Request(
+        base + path,
+        data=body,
+        headers={
+            "Accept": "application/json, text/markdown",
+            "Content-Type": "application/json",
+        },
+        method="POST" if payload is not None else "GET",
+    )
+    try:
+        with urlopen(message, timeout=30) as response:
+            return response.status, response.read(), response.headers
+    except HTTPError as error:
+        detail = error.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"{path} returned HTTP {error.code}: {detail}") from error
+    except URLError as error:
+        raise RuntimeError(f"Cannot access {path}: {error.reason}") from error
+
+
+def json_request(base: str, path: str, payload: object | None = None) -> dict[str, Any]:
+    _, body, headers = request(base, path, payload)
+    content_type = headers.get("Content-Type", "")
+    if "json" not in content_type:
+        raise RuntimeError(f"{path} did not return JSON: {content_type}")
+    value = json.loads(body)
+    if not isinstance(value, dict):
+        raise RuntimeError(f"{path} did not return a JSON object: {value!r}")
+    return value
+
+
+def start_server(data_dir: Path, environment: dict[str, str]) -> tuple[subprocess.Popen, str]:
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            "-u",
+            "-m",
+            "omniagent.cli",
+            "folder-tasks",
+            "web",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            "0",
+            "--data-dir",
+            str(data_dir),
+        ],
+        cwd=ROOT,
+        env=environment,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    assert process.stdout is not None
+    output_lines: queue.Queue[str | None] = queue.Queue()
+
+    def collect_output() -> None:
+        assert process.stdout is not None
+        for line in process.stdout:
+            output_lines.put(line)
+        output_lines.put(None)
+
+    threading.Thread(target=collect_output, daemon=True).start()
+    captured: list[str] = []
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline and process.poll() is None:
+        try:
+            line = output_lines.get(timeout=min(0.1, deadline - time.monotonic()))
+        except queue.Empty:
+            continue
+        if line is None:
+            break
+        captured.append(line)
+        match = re.search(r"http://127\.0\.0\.1:(\d+)/folder-tasks", line)
+        if match:
+            return process, f"http://127.0.0.1:{match.group(1)}"
+
+    detail = "".join(captured).strip()
+    if process.poll() is None and not detail:
+        detail = "No startup output received within 10 seconds"
+    elif not detail:
+        detail = f"Process exited with status {process.returncode}"
+    stop_server(process)
+    raise RuntimeError(f"Local web application failed to start: {detail[-1000:]}")
+
+
+def stop_server(process: subprocess.Popen) -> None:
+    if process.poll() is None:
+        process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait(timeout=5)
+
+
+def wait_for_run(base: str, progress_url: str, expected_status: str) -> dict[str, Any]:
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        progress = json_request(base, progress_url)
+        run = progress.get("run")
+        if not isinstance(run, dict):
+            raise RuntimeError(f"{progress_url} did not return a wrapped run: {progress!r}")
+        if run.get("status") != "running":
+            if run.get("status") != expected_status:
+                raise RuntimeError(
+                    f"Workflow run status was {run.get('status')!r}, "
+                    f"expected {expected_status!r}: {run!r}"
+                )
+            return run
+        time.sleep(0.05)
+    raise TimeoutError(f"Workflow did not reach {expected_status!r} within 30 seconds")
+
+
+def steps_by_id(run: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    steps = run.get("steps")
+    if not isinstance(steps, list):
+        raise RuntimeError(f"Workflow run has no step list: {run!r}")
+    result = {
+        step.get("step_id"): step
+        for step in steps
+        if isinstance(step, dict) and isinstance(step.get("step_id"), str)
+    }
+    if set(result) != {"publish"}:
+        raise RuntimeError(f"Workflow run steps were unexpected: {sorted(result)}")
     return result
 
 
-def run_cli_json(
-    environment: dict[str, str], working_directory: Path, *arguments: str
-) -> dict[str, Any]:
-    result = run_cli(environment, working_directory, *arguments)
-    try:
-        value = json.loads(result.stdout)
-    except json.JSONDecodeError as error:
-        raise RuntimeError(f"CLI returned non-JSON output: {result.stdout!r}") from error
-    if not isinstance(value, dict):
-        raise RuntimeError(f"CLI did not return a JSON object: {value!r}")
+def validate_workflow(saved_workflow: object) -> dict[str, Any]:
+    if not isinstance(saved_workflow, dict):
+        raise RuntimeError(f"Workflow API did not return a workflow object: {saved_workflow!r}")
+    if saved_workflow.get("id") != WORKFLOW["id"]:
+        raise RuntimeError(f"Workflow API returned the wrong workflow: {saved_workflow!r}")
+    for field in ("name", "description", "source_run_id"):
+        if not isinstance(saved_workflow.get(field), str) or not saved_workflow[field].strip():
+            raise RuntimeError(f"Workflow field {field!r} is missing: {saved_workflow!r}")
+    max_concurrency = saved_workflow.get("max_concurrency")
+    if isinstance(max_concurrency, bool) or not isinstance(max_concurrency, int) or max_concurrency < 1:
+        raise RuntimeError(f"Workflow max_concurrency is invalid: {saved_workflow!r}")
+    if not isinstance(saved_workflow.get("input_fields"), list):
+        raise RuntimeError(f"Workflow input_fields is invalid: {saved_workflow!r}")
+
+    tasks = saved_workflow.get("tasks")
+    if not isinstance(tasks, list) or len(tasks) != 1:
+        raise RuntimeError(f"Workflow did not contain exactly one task: {saved_workflow!r}")
+    publish = tasks[0]
+    if not isinstance(publish, dict) or publish.get("id") != "publish":
+        raise RuntimeError(f"Workflow task was not publish: {saved_workflow!r}")
+    payload = publish.get("payload")
+    if not isinstance(payload, dict) or payload.get("operation") != "write_file":
+        raise RuntimeError(f"Publish task was not a write_file operation: {saved_workflow!r}")
+    return saved_workflow
+
+
+def validate_run_id(value: object, label: str) -> str:
+    if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{32}", value):
+        raise RuntimeError(f"{label} was not a lowercase 32-character hex ID: {value!r}")
     return value
 
 
@@ -71,161 +213,134 @@ def main() -> int:
         part for part in (str(ROOT / "src"), environment.get("PYTHONPATH", "")) if part
     )
     environment["OMNIAGENT_PROVIDER"] = "local-text"
-    for key in (
+    for name in (
         "OMNIAGENT_API_KEY",
         "OPENAI_API_KEY",
         "ANTHROPIC_API_KEY",
         "GEMINI_API_KEY",
+        "OMNIAGENT_ENDPOINT",
     ):
-        environment.pop(key, None)
+        environment.pop(name, None)
 
     with tempfile.TemporaryDirectory(
         prefix="failed-run-retry-smoke-", dir=temporary_root
     ) as temporary:
-        working_directory = Path(temporary)
-        workflow_path = working_directory / "workflow.json"
-        workflow_path.write_text(
-            json.dumps(WORKFLOW, ensure_ascii=False, indent=2), encoding="utf-8"
-        )
-        runs = working_directory / "runs"
-        artifacts = working_directory / "artifacts"
-        stores = ("--runs", str(runs), "--artifacts", str(artifacts))
+        data_dir = Path(temporary)
+        process, base = start_server(data_dir, environment)
+        try:
+            created = json_request(base, "/api/run-workflows", {"workflow": WORKFLOW})
+            if set(created) != {"workflow"}:
+                raise RuntimeError(f"Workflow API returned an unexpected object: {created!r}")
+            saved_workflow = validate_workflow(created.get("workflow"))
 
-        output_blocker = working_directory / "workflow-output"
-        output_blocker.write_text("block output directory", encoding="utf-8")
-        source_summary = run_cli_json(
-            environment,
-            working_directory,
-            "run-replay",
-            "create",
-            "--workflow",
-            str(workflow_path),
-            *stores,
-        )
-        source_id = source_summary.get("run_id")
-        if not isinstance(source_id, str) or not re.fullmatch(r"[a-f0-9]{32}", source_id):
-            raise RuntimeError(f"CLI returned an invalid source run ID: {source_id!r}")
-        if source_summary.get("status") != "failed":
-            raise RuntimeError(f"Output blocker did not fail the source run: {source_summary!r}")
-
-        source_path = runs / f"{source_id}.json"
-        if not source_path.is_file():
-            raise RuntimeError(f"Source run record was not saved: {source_path}")
-        source_bytes_before_retry = source_path.read_bytes()
-        source_record = json.loads(source_bytes_before_retry)
-        if source_record.get("kind") != "original" or source_record.get("source_run_id"):
-            raise RuntimeError(f"Unexpected source run provenance: {source_record!r}")
-        if source_record.get("status") != "failed":
-            raise RuntimeError(f"Source record is not failed: {source_record!r}")
-        failed_step = source_record.get("steps", {}).get("publish", {})
-        if failed_step.get("status") != "failed":
-            raise RuntimeError(f"Publish step did not fail: {failed_step!r}")
-
-        source_before = run_cli_json(
-            environment,
-            working_directory,
-            "run-replay",
-            "show",
-            source_id,
-            *stores,
-        )
-        if source_before.get("status") != "failed":
-            raise RuntimeError(f"CLI did not show the failed source run: {source_before!r}")
-        if source_before.get("steps", [{}])[0].get("status") != "failed":
-            raise RuntimeError(f"CLI did not show the failed publish step: {source_before!r}")
-
-        output_blocker.unlink()
-        retry_result = run_cli(
-            environment,
-            working_directory,
-            "run-replay",
-            "retry-failed",
-            source_id,
-            "--yes",
-            *stores,
-        )
-        retry_id_match = re.search(r"新运行 ID：([a-f0-9]{32})", retry_result.stdout)
-        if retry_id_match is None:
-            raise RuntimeError(
-                f"Retry command did not report a new run ID: {retry_result.stdout!r}"
+            output_blocker = data_dir / "workflow-output"
+            output_blocker.write_text("block output directory", encoding="utf-8")
+            started = json_request(
+                base,
+                f"/api/run-workflows/{WORKFLOW['id']}/runs",
+                {"values": {}},
             )
-        retry_id = retry_id_match.group(1)
-        if not isinstance(retry_id, str) or not re.fullmatch(r"[a-f0-9]{32}", retry_id):
-            raise RuntimeError(f"CLI returned an invalid retry run ID: {retry_id!r}")
-        if retry_id == source_id:
-            raise RuntimeError("Retry reused the source run ID")
-        if f"源运行 ID：{source_id}" not in retry_result.stdout:
-            raise RuntimeError(
-                f"Retry result did not identify its source run: {retry_result.stdout!r}"
+            source_id = validate_run_id(started.get("run_id"), "source run ID")
+            progress_url = started.get("progress_url")
+            if not isinstance(progress_url, str) or not progress_url:
+                raise RuntimeError(f"Workflow start API returned no progress URL: {started!r}")
+            failed_progress = wait_for_run(base, progress_url, "failed")
+
+            source_before = json_request(base, f"/api/run-replay/{source_id}")
+            if source_before.get("run_id") != source_id:
+                raise RuntimeError(f"Source detail returned the wrong run: {source_before!r}")
+            if source_before.get("kind") != "original" or source_before.get("source_run_id") is not None:
+                raise RuntimeError(f"Unexpected source provenance: {source_before!r}")
+            if source_before.get("status") != "failed" or failed_progress.get("status") != "failed":
+                raise RuntimeError(f"Source run did not fail: {source_before!r}")
+            source_steps = steps_by_id(source_before)
+            if source_steps["publish"].get("status") != "failed":
+                raise RuntimeError(f"Source publish step did not fail: {source_before!r}")
+
+            source_path = data_dir / "run-replay" / f"{source_id}.json"
+            if not source_path.is_file():
+                raise RuntimeError(f"Source run record was not saved: {source_path}")
+            source_bytes_before_retry = source_path.read_bytes()
+
+            output_blocker.unlink()
+            retry_response = json_request(
+                base,
+                f"/api/run-replay/{source_id}/retry-failed",
+                {},
             )
-        if "新运行状态：成功（succeeded）" not in retry_result.stdout:
-            raise RuntimeError(f"Retry run did not succeed: {retry_result.stdout!r}")
+            retry = retry_response.get("run")
+            if not isinstance(retry, dict):
+                raise RuntimeError(f"Retry API did not return a wrapped run: {retry_response!r}")
+            retry_id = validate_run_id(retry.get("run_id"), "retry run ID")
+            if retry_id == source_id:
+                raise RuntimeError("Retry reused the source run ID")
+            if retry.get("source_run_id") != source_id:
+                raise RuntimeError(f"Retry run is not linked to its source: {retry!r}")
+            if retry.get("kind") != "retry" or retry.get("status") != "succeeded":
+                raise RuntimeError(f"Unexpected retry run: {retry!r}")
+            if retry.get("executed_steps") != ["publish"]:
+                raise RuntimeError(f"Retry did not execute only publish: {retry!r}")
 
-        retry_path = runs / f"{retry_id}.json"
-        if not retry_path.is_file():
-            raise RuntimeError(f"Retry run record was not saved: {retry_path}")
-        retry_record = json.loads(retry_path.read_text(encoding="utf-8"))
-        if retry_record.get("source_run_id") != source_id:
-            raise RuntimeError(f"Retry run is not linked to its source: {retry_record!r}")
-        if retry_record.get("kind") != "retry" or retry_record.get("status") != "succeeded":
-            raise RuntimeError(f"Unexpected retry record: {retry_record!r}")
-        if retry_record.get("executed_steps") != ["publish"]:
-            raise RuntimeError(f"Retry did not execute the failed step: {retry_record!r}")
+            source_after = json_request(base, f"/api/run-replay/{source_id}")
+            retry_detail = json_request(base, f"/api/run-replay/{retry_id}")
+            if source_path.read_bytes() != source_bytes_before_retry:
+                raise RuntimeError("Retry modified the original source run record")
+            if source_after.get("status") != "failed":
+                raise RuntimeError(f"Source run changed after retry: {source_after!r}")
+            if source_after.get("linked_runs", {}).get("retry_run_ids") != [retry_id]:
+                raise RuntimeError(f"Source run does not link to the retry: {source_after!r}")
+            if retry_detail.get("source_run_id") != source_id:
+                raise RuntimeError(f"Retry detail is missing its source link: {retry_detail!r}")
+            if retry_detail.get("kind") != "retry" or retry_detail.get("status") != "succeeded":
+                raise RuntimeError(f"Retry detail has an unexpected status: {retry_detail!r}")
+            if retry_detail.get("executed_steps") != ["publish"]:
+                raise RuntimeError(f"Retry detail executed unexpected steps: {retry_detail!r}")
+            retry_steps = steps_by_id(retry_detail)
+            if retry_steps["publish"].get("status") != "succeeded":
+                raise RuntimeError(f"Retry publish step did not succeed: {retry_detail!r}")
+            if retry_detail.get("linked_runs", {}).get("source_run_id") != source_id:
+                raise RuntimeError(f"Retry detail does not link to its source: {retry_detail!r}")
 
-        source_after = run_cli_json(
-            environment,
-            working_directory,
-            "run-replay",
-            "show",
-            source_id,
-            *stores,
-        )
-        retry = run_cli_json(
-            environment,
-            working_directory,
-            "run-replay",
-            "show",
-            retry_id,
-            *stores,
-        )
-        if source_path.read_bytes() != source_bytes_before_retry:
-            raise RuntimeError("Retry modified the source run record")
-        if source_after.get("status") != "failed":
-            raise RuntimeError(f"Source run changed after retry: {source_after!r}")
-        if source_after.get("linked_runs", {}).get("retry_run_ids") != [retry_id]:
-            raise RuntimeError(f"Source run does not link to the retry: {source_after!r}")
-        if retry.get("status") != "succeeded":
-            raise RuntimeError(f"CLI did not show the successful retry: {retry!r}")
-        if retry.get("source_run_id") != source_id:
-            raise RuntimeError(f"CLI did not show the retry source: {retry!r}")
-        retry_steps = {step["step_id"]: step for step in retry.get("steps", [])}
-        publish = retry_steps.get("publish", {})
-        if publish.get("status") != "succeeded":
-            raise RuntimeError(f"Publish did not succeed in the retry: {publish!r}")
+            expected_content = WORKFLOW["tasks"][0]["payload"]["input"]
+            output_path = data_dir / "workflow-output" / retry_id / "result.txt"
+            if not output_path.is_file():
+                raise RuntimeError(f"Retry output file was not created: {output_path}")
+            if output_path.read_text(encoding="utf-8") != expected_content:
+                raise RuntimeError("Retry output content differed from the workflow")
+            if retry_steps["publish"].get("output", {}).get("content") != expected_content:
+                raise RuntimeError(f"Retry detail omitted the expected output: {retry_steps['publish']!r}")
 
-        output_path = working_directory / "workflow-output" / retry_id / "result.txt"
-        if not output_path.is_file():
-            raise RuntimeError(f"Retry output file was not created: {output_path}")
-        expected_content = WORKFLOW["tasks"][0]["payload"]["input"]
-        actual_content = output_path.read_text(encoding="utf-8")
-        if actual_content != expected_content:
-            raise RuntimeError(f"Retry output content differed: {actual_content!r}")
-        if publish.get("output", {}).get("content") != expected_content:
-            raise RuntimeError(f"CLI did not show the expected retry output: {publish!r}")
-        if not retry.get("linked_runs", {}).get("source_run_id") == source_id:
-            raise RuntimeError(f"Retry detail does not link to its source: {retry!r}")
+            workflows = json_request(base, "/api/run-workflows")
+            workflow_rows = workflows.get("workflows")
+            if not isinstance(workflow_rows, list) or not any(
+                row == saved_workflow for row in workflow_rows if isinstance(row, dict)
+            ):
+                raise RuntimeError(f"Workflow listing omitted the saved workflow: {workflows!r}")
 
-        source_error = source_before["steps"][0].get("error", "")
-        print(
-            f"Source run {source_id}: status=failed, publish=failed, error={source_error}"
-        )
-        print(
-            f"Retry run {retry_id}: status=succeeded, publish=succeeded, "
-            f"output={output_path}, content={actual_content!r}"
-        )
+            runs = json_request(base, "/api/run-workflows/runs")
+            run_rows = runs.get("runs")
+            if not isinstance(run_rows, list):
+                raise RuntimeError(f"Run listing did not return a list: {runs!r}")
+            listed_ids = {
+                row.get("run_id") for row in run_rows if isinstance(row, dict)
+            }
+            if not {source_id, retry_id}.issubset(listed_ids):
+                raise RuntimeError(f"Run listing omitted the source or retry: {runs!r}")
 
-    print("Passed: retry-failed preserved the failed source and created a linked successful run.")
-    return 0
+            retry_path = data_dir / "run-replay" / f"{retry_id}.json"
+            artifacts_dir = data_dir / "run-replay-artifacts"
+            if not retry_path.is_file():
+                raise RuntimeError(f"Retry run record was not saved: {retry_path}")
+            if not artifacts_dir.is_dir() or not any(artifacts_dir.iterdir()):
+                raise RuntimeError(f"Run replay artifacts were not saved: {artifacts_dir}")
+
+            print(
+                f"Passed: failed source {source_id} stayed unchanged; "
+                f"retry {retry_id} succeeded through the web API."
+            )
+            return 0
+        finally:
+            stop_server(process)
 
 
 if __name__ == "__main__":

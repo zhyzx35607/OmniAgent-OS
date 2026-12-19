@@ -11,7 +11,12 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from ..run_replay.runner import _validate_operations, decide_approval, show_run
+from ..run_replay.runner import (
+    _validate_operations,
+    decide_approval,
+    retry_failed_run as retry_failed_run_record,
+    show_run,
+)
 from ..workflow_input_forms import validate_workflow_input_values
 from . import (
     RunWorkflowDefinition,
@@ -143,6 +148,15 @@ class RunWorkflowService:
         except FileNotFoundError as error:
             raise KeyError(run_id) from error
         return self._include_favorite(run_id, progress)
+
+    def retry_failed_run(self, run_id: str) -> dict[str, Any]:
+        """Create a linked run that retries an unsuccessful workflow run."""
+        return retry_failed_run_record(
+            run_id,
+            runs=self.runs,
+            artifacts=self.artifacts,
+            output_directory=self.output_directory,
+        )
 
     def set_favorite(self, run_id: str, favorite: bool) -> dict[str, Any]:
         """Persist a run's favorite state and return its updated detail."""

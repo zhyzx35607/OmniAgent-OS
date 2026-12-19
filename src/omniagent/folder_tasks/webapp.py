@@ -1510,6 +1510,36 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
                 return
             self._json({"run": run})
             return
+        retry_failed_match = re.fullmatch(
+            r"/api/run-replay/([a-f0-9]{32})/retry-failed", path
+        )
+        if retry_failed_match:
+            try:
+                request = self._body()
+                if request not in ({}, None):
+                    raise ValueError("失败运行重试请求内容必须为空。")
+            except (ValueError, TypeError, json.JSONDecodeError) as error:
+                self._error(str(error), 400)
+                return
+            try:
+                run = self._run_workflow_service().retry_failed_run(
+                    retry_failed_match.group(1)
+                )
+            except KeyError:
+                self._error("未找到此工作流运行。", 404)
+                return
+            except ValueError as error:
+                try:
+                    self._run_workflow_service().detail(retry_failed_match.group(1))
+                except KeyError:
+                    self._error("未找到此工作流运行。", 404)
+                    return
+                except ValueError:
+                    pass
+                self._error(str(error), 409)
+                return
+            self._json({"run": run})
+            return
         human_input_match = re.fullmatch(
             r"/api/run-replay/([a-f0-9]{32})/human-input", path
         )
