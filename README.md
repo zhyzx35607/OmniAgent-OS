@@ -53,7 +53,11 @@ uv run python scripts/smoke_omni_current_ci_recovery.py
 
 `scripts/smoke_omni_current_ci_recovery.py` 在 `$TMPDIR` 下创建并自动清理临时工作区，以实际调用 `python -m omniagent.cli run <提示> --trace <临时数据库> --scheduler <临时日志> --artifacts <临时目录> --offline`。新增检查核对 CLI 退出码为 0、JSON 状态为 `completed`、provider 为 `mock`、请求与预期一致、唯一产物字节与 CLI 输出完全一致，并验证 trace 数据库、scheduler 日志和 artifacts 目录确实生成。它会打印执行命令、完整标准输出/错误及退出码；无需模型密钥、浏览器或外部服务。发生故障时可先按上一段复验 Ruff，再单独重跑脚本并依据打印的命令、输出和退出码定位失败。
 
-CI 工作流的全部命令与本轮本地逐项结果将在本节验证记录中列出；远端最终提交应以 PR 针对其完整 head SHA 的所有必需检查为准，不能用旧 SHA 的成功运行代替。
+2026-12-19 本地实测：`python scripts/smoke_omni_current_ci_recovery.py` 退出码为 `0`。CLI 返回 `status=completed`、`provider=mock`，唯一产物为 `115` 字节，SHA-256 为 `34f0a24fa03bb1f3833ebd580e191b54356f57d44408eab37b5d324dda8f0c2f`；输出为 `{"response": "确认当前 CI 恢复冒烟任务已完成。", "seed": 0}`。最近一次运行编号为 `ca927b9b168a45f0b865a6ad98d689d4`；trace 数据库、scheduler 日志和 artifacts 目录均在退出前验证存在，产物字节与 CLI 输出一致；临时目录随后自动清理。
+
+同日按 `.github/workflows/ci.yml` 逐项执行本地检查：Ruff、选择性重执行验证（200 个图）、10,000 步基准、tool_sandbox 的测试/clippy/build/fixtures、13 个 CI 冒烟脚本、pytest（709 passed）以及 trace_graph 测试（5 passed）和 clippy 均退出码 `0`，总失败标记为 `0`。完整终端记录保存在本机临时文件 `/tmp/omniagent-ci-local.log`，恢复冒烟输出保存在 `/tmp/omniagent-recovery-smoke.log`；以上临时日志不是仓库文件。远端最终提交仍须核对 PR 针对其完整 head SHA 的全部必需检查链接和成功状态，不能用旧 SHA 的成功运行代替。
+
+2026-12-19 脱敏检查：Gitleaks 全仓库历史（52 个提交）与本次工作区差异扫描均未发现泄露（退出码 `0`）。
 
 ## 一键启动本地工作区
 
