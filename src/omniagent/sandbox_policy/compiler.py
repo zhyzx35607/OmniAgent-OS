@@ -30,7 +30,7 @@ class ResourceLimits:
             raise PolicyError(f"{where}: expected object")
         _fields(value, {"cpu", "memory_mb", "timeout_seconds", "processes"}, where)
         for key, item in value.items():
-            if (not isinstance(item, (int, float)) or isinstance(item, bool)
+            if (not isinstance(item, int | float) or isinstance(item, bool)
                     or not math.isfinite(item) or item <= 0):
                 raise PolicyError(f"{where}.{key}: expected finite positive number")
             if key in {"memory_mb", "processes"} and not isinstance(item, int):

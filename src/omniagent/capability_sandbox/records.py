@@ -33,7 +33,7 @@ def _freeze_details(details: Mapping[str, object]) -> Mapping[str, object]:
         elif isinstance(value, int) and not isinstance(value, bool):
             if not -(2**63) <= value < 2**63:
                 raise ValueError("detail integers must fit in a signed 64-bit value")
-        elif value is not None and not isinstance(value, (bool, int)):
+        elif value is not None and not isinstance(value, bool | int):
             raise ValueError("details support only JSON scalar values")
         frozen[key] = value
     return MappingProxyType(dict(sorted(frozen.items())))
@@ -62,7 +62,7 @@ class ExecutionRecord:
             raise ValueError("outcome must be denied, succeeded, failed, timed_out, or cancelled")
         for label in ("started_at", "finished_at"):
             value = getattr(self, label)
-            if not isinstance(value, (int, float)) or isinstance(value, bool):
+            if not isinstance(value, int | float) or isinstance(value, bool):
                 raise ValueError(f"{label} must be a finite timestamp")
             try:
                 finite = math.isfinite(value)

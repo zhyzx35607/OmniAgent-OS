@@ -49,7 +49,7 @@ class Field:
             raise ContractError(f"minimum exceeds maximum for {self.name!r}")
         for bound in (self.minimum, self.maximum):
             if bound is not None and (
-                not isinstance(bound, (int, float)) or not math.isfinite(bound)
+                not isinstance(bound, int | float) or not math.isfinite(bound)
             ):
                 raise ContractError(f"bounds for {self.name!r} must be finite numbers")
         names = [field.name for field in self.properties]
@@ -243,7 +243,7 @@ def _type_matches(value: Any, expected: str) -> bool:
         "array": lambda item: isinstance(item, list),
         "string": lambda item: isinstance(item, str),
         "integer": lambda item: isinstance(item, int) and not isinstance(item, bool),
-        "number": lambda item: isinstance(item, (int, float)) and not isinstance(item, bool),
+        "number": lambda item: isinstance(item, int | float) and not isinstance(item, bool),
         "boolean": lambda item: isinstance(item, bool),
         "null": lambda item: item is None,
     }

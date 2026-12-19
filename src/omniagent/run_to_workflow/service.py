@@ -15,9 +15,9 @@ from ..run_replay.runner import (
     _validate_operations,
     decide_approval,
     preview_resume_run,
-    retry_failed_run as retry_failed_run_record,
     show_run,
 )
+from ..run_replay.runner import retry_failed_run as retry_failed_run_record
 from ..workflow_input_forms import validate_workflow_input_values
 from . import (
     RunWorkflowDefinition,

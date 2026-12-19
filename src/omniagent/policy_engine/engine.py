@@ -69,11 +69,11 @@ class PolicyRule:
         _string_map(self.context or {}, "context")
         limits = self.limits or {}
         if not isinstance(limits, dict) or set(limits) - _LIMITS or any(
-                not isinstance(value, (int, float)) or isinstance(value, bool)
+                not isinstance(value, int | float) or isinstance(value, bool)
                 or not math.isfinite(value) or value < 0 for value in limits.values()):
             raise ValueError("limits must be finite nonnegative known resources")
         if self.expires_at is not None and (
-                not isinstance(self.expires_at, (int, float)) or isinstance(self.expires_at, bool)
+                not isinstance(self.expires_at, int | float) or isinstance(self.expires_at, bool)
                 or not math.isfinite(self.expires_at)):
             raise ValueError("expires_at must be a finite timestamp")
         if not isinstance(self.reason, str):
@@ -137,7 +137,7 @@ def _nonempty(value: Any, label: str) -> None:
 
 
 def _strings(values: Any, label: str) -> None:
-    if not isinstance(values, (set, frozenset, tuple, list)) or any(
+    if not isinstance(values, set | frozenset | tuple | list) or any(
             not isinstance(item, str) or not item for item in values):
         raise ValueError(f"{label} must contain nonempty strings")
 
@@ -172,10 +172,10 @@ def _rule(raw: Any) -> PolicyRule:
     _string_map(context, "context")
     if not isinstance(limits, dict) or set(limits) - _LIMITS:
         raise ValueError("limits contain an unknown resource")
-    if any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or v < 0
+    if any(not isinstance(v, int | float) or isinstance(v, bool) or not math.isfinite(v) or v < 0
            for v in limits.values()):
         raise ValueError("limits must be finite nonnegative numbers")
-    if expires is not None and (not isinstance(expires, (int, float)) or isinstance(expires, bool)
+    if expires is not None and (not isinstance(expires, int | float) or isinstance(expires, bool)
                                 or not math.isfinite(expires)):
         raise ValueError("expires_at must be a finite timestamp")
     if not isinstance(reason, str):
@@ -192,11 +192,11 @@ def evaluate(policy: Policy, *, action: Action, subject: Subject, resource: Reso
              max_evaluations: int = 1000) -> Decision:
     """Evaluate a bounded prefix. Any matching deny defeats every matching allow."""
     if (isinstance(max_evaluations, bool) or not isinstance(max_evaluations, int)
-            or max_evaluations < 0 or not isinstance(now, (int, float))
+            or max_evaluations < 0 or not isinstance(now, int | float)
             or isinstance(now, bool) or not math.isfinite(now)):
         raise ValueError("evaluation bound and current time are invalid")
     requested = request_limits or {}
-    if set(requested) - _LIMITS or any(not isinstance(v, (int, float)) or isinstance(v, bool)
+    if set(requested) - _LIMITS or any(not isinstance(v, int | float) or isinstance(v, bool)
                                        or not math.isfinite(v) or v < 0
                                        for v in requested.values()):
         raise ValueError("request limits must be finite nonnegative known resources")

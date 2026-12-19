@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -27,15 +28,28 @@ WORKFLOW = {
     "max_concurrency": 1,
     "tasks": [
         {
+            "id": "prepare",
+            "payload": {"operation": "copy", "input": "Placeholder content"},
+        },
+        {
             "id": "publish",
+            "depends_on": ["prepare"],
             "payload": {
                 "operation": "write_file",
                 "filename": "result.txt",
-                "input": "Retry completed from the saved workflow input.",
             },
         }
     ],
-    "input_fields": [],
+    "input_fields": [
+        {
+            "task_id": "prepare",
+            "name": "content",
+            "label": "内容",
+            "description": "本次运行要发布的内容。",
+            "kind": "text",
+            "required": True,
+        }
+    ],
 }
 
 
@@ -169,8 +183,23 @@ def steps_by_id(run: dict[str, Any]) -> dict[str, dict[str, Any]]:
         for step in steps
         if isinstance(step, dict) and isinstance(step.get("step_id"), str)
     }
-    if set(result) != {"publish"}:
+    if set(result) != {"prepare", "publish"}:
         raise RuntimeError(f"Workflow run steps were unexpected: {sorted(result)}")
+    return result
+
+
+def workflow_tasks_by_id(run: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    workflow = run.get("workflow")
+    tasks = workflow.get("tasks") if isinstance(workflow, dict) else None
+    if not isinstance(tasks, list):
+        raise RuntimeError(f"Workflow run has no saved task definitions: {run!r}")
+    result = {
+        task.get("id"): task
+        for task in tasks
+        if isinstance(task, dict) and isinstance(task.get("id"), str)
+    }
+    if set(result) != {"prepare", "publish"}:
+        raise RuntimeError(f"Workflow run tasks were unexpected: {sorted(result)}")
     return result
 
 
@@ -183,20 +212,41 @@ def validate_workflow(saved_workflow: object) -> dict[str, Any]:
         if not isinstance(saved_workflow.get(field), str) or not saved_workflow[field].strip():
             raise RuntimeError(f"Workflow field {field!r} is missing: {saved_workflow!r}")
     max_concurrency = saved_workflow.get("max_concurrency")
-    if isinstance(max_concurrency, bool) or not isinstance(max_concurrency, int) or max_concurrency < 1:
+    if (
+        isinstance(max_concurrency, bool)
+        or not isinstance(max_concurrency, int)
+        or max_concurrency < 1
+    ):
         raise RuntimeError(f"Workflow max_concurrency is invalid: {saved_workflow!r}")
     if not isinstance(saved_workflow.get("input_fields"), list):
         raise RuntimeError(f"Workflow input_fields is invalid: {saved_workflow!r}")
 
     tasks = saved_workflow.get("tasks")
-    if not isinstance(tasks, list) or len(tasks) != 1:
-        raise RuntimeError(f"Workflow did not contain exactly one task: {saved_workflow!r}")
-    publish = tasks[0]
-    if not isinstance(publish, dict) or publish.get("id") != "publish":
-        raise RuntimeError(f"Workflow task was not publish: {saved_workflow!r}")
+    if not isinstance(tasks, list) or len(tasks) != 2:
+        raise RuntimeError(f"Workflow did not contain exactly two tasks: {saved_workflow!r}")
+    task_by_id = {
+        task.get("id"): task for task in tasks if isinstance(task, dict)
+    }
+    if set(task_by_id) != {"prepare", "publish"}:
+        raise RuntimeError(f"Workflow tasks were unexpected: {saved_workflow!r}")
+    prepare = task_by_id["prepare"]
+    publish = task_by_id["publish"]
+    prepare_payload = prepare.get("payload")
+    if not isinstance(prepare_payload, dict) or prepare_payload.get("operation") != "copy":
+        raise RuntimeError(f"Prepare task was not a copy operation: {saved_workflow!r}")
     payload = publish.get("payload")
     if not isinstance(payload, dict) or payload.get("operation") != "write_file":
         raise RuntimeError(f"Publish task was not a write_file operation: {saved_workflow!r}")
+    if publish.get("depends_on") != ["prepare"]:
+        raise RuntimeError(f"Publish task did not depend on prepare: {saved_workflow!r}")
+    fields = saved_workflow["input_fields"]
+    if (
+        len(fields) != 1
+        or not isinstance(fields[0], dict)
+        or fields[0].get("task_id") != "prepare"
+        or fields[0].get("required") is not True
+    ):
+        raise RuntimeError(f"Workflow prepare input field was unexpected: {saved_workflow!r}")
     return saved_workflow
 
 
@@ -235,10 +285,11 @@ def main() -> int:
 
             output_blocker = data_dir / "workflow-output"
             output_blocker.write_text("block output directory", encoding="utf-8")
+            marker = f"failed-run-retry-input-{uuid.uuid4().hex}"
             started = json_request(
                 base,
                 f"/api/run-workflows/{WORKFLOW['id']}/runs",
-                {"values": {}},
+                {"values": {"prepare": marker}},
             )
             source_id = validate_run_id(started.get("run_id"), "source run ID")
             progress_url = started.get("progress_url")
@@ -249,18 +300,43 @@ def main() -> int:
             source_before = json_request(base, f"/api/run-replay/{source_id}")
             if source_before.get("run_id") != source_id:
                 raise RuntimeError(f"Source detail returned the wrong run: {source_before!r}")
-            if source_before.get("kind") != "original" or source_before.get("source_run_id") is not None:
+            if (
+                source_before.get("kind") != "original"
+                or source_before.get("source_run_id") is not None
+            ):
                 raise RuntimeError(f"Unexpected source provenance: {source_before!r}")
             if source_before.get("status") != "failed" or failed_progress.get("status") != "failed":
                 raise RuntimeError(f"Source run did not fail: {source_before!r}")
             source_steps = steps_by_id(source_before)
+            if source_steps["prepare"].get("status") != "succeeded":
+                raise RuntimeError(f"Source prepare step did not succeed: {source_before!r}")
             if source_steps["publish"].get("status") != "failed":
                 raise RuntimeError(f"Source publish step did not fail: {source_before!r}")
+            if source_steps["prepare"].get("output") != marker:
+                raise RuntimeError(f"Source prepare step omitted its input: {source_before!r}")
 
             source_path = data_dir / "run-replay" / f"{source_id}.json"
             if not source_path.is_file():
                 raise RuntimeError(f"Source run record was not saved: {source_path}")
             source_bytes_before_retry = source_path.read_bytes()
+            source_record_before_retry = json.loads(source_bytes_before_retry)
+            if source_record_before_retry.get("input_overrides") != {"prepare": marker}:
+                raise RuntimeError(
+                    "Source run did not persist the submitted workflow input override"
+                )
+
+            preview_response = json_request(
+                base, f"/api/run-replay/{source_id}/retry-failed-preview"
+            )
+            preview = preview_response.get("preview")
+            if not isinstance(preview, dict):
+                raise RuntimeError(f"Retry preview API returned no preview: {preview_response!r}")
+            if preview.get("execute_steps") != ["publish"]:
+                raise RuntimeError(f"Retry preview planned unexpected execution: {preview!r}")
+            if preview.get("reuse_steps") != ["prepare"]:
+                raise RuntimeError(f"Retry preview planned unexpected reuse: {preview!r}")
+            if source_path.read_bytes() != source_bytes_before_retry:
+                raise RuntimeError("Retry preview modified the original source run record")
 
             output_blocker.unlink()
             retry_response = json_request(
@@ -280,6 +356,12 @@ def main() -> int:
                 raise RuntimeError(f"Unexpected retry run: {retry!r}")
             if retry.get("executed_steps") != ["publish"]:
                 raise RuntimeError(f"Retry did not execute only publish: {retry!r}")
+            if retry.get("reused_steps") != ["prepare"]:
+                raise RuntimeError(f"Retry did not reuse only prepare: {retry!r}")
+            if retry.get("executed_steps") != preview["execute_steps"]:
+                raise RuntimeError(f"Retry execution differed from its preview: {retry!r}")
+            if retry.get("reused_steps") != preview["reuse_steps"]:
+                raise RuntimeError(f"Retry reuse differed from its preview: {retry!r}")
 
             source_after = json_request(base, f"/api/run-replay/{source_id}")
             retry_detail = json_request(base, f"/api/run-replay/{retry_id}")
@@ -295,20 +377,44 @@ def main() -> int:
                 raise RuntimeError(f"Retry detail has an unexpected status: {retry_detail!r}")
             if retry_detail.get("executed_steps") != ["publish"]:
                 raise RuntimeError(f"Retry detail executed unexpected steps: {retry_detail!r}")
+            if retry_detail.get("reused_steps") != ["prepare"]:
+                raise RuntimeError(f"Retry detail reused unexpected steps: {retry_detail!r}")
             retry_steps = steps_by_id(retry_detail)
+            if retry_steps["prepare"].get("status") != "succeeded":
+                raise RuntimeError(
+                    f"Retry did not preserve the successful prepare step: {retry_detail!r}"
+                )
+            if retry_steps["prepare"].get("output") != marker:
+                raise RuntimeError(f"Retry did not reuse the submitted input: {retry_detail!r}")
             if retry_steps["publish"].get("status") != "succeeded":
                 raise RuntimeError(f"Retry publish step did not succeed: {retry_detail!r}")
             if retry_detail.get("linked_runs", {}).get("source_run_id") != source_id:
                 raise RuntimeError(f"Retry detail does not link to its source: {retry_detail!r}")
 
-            expected_content = WORKFLOW["tasks"][0]["payload"]["input"]
+            source_tasks = workflow_tasks_by_id(source_before)
+            retry_tasks = workflow_tasks_by_id(retry_detail)
+            if source_tasks != retry_tasks:
+                raise RuntimeError("Retry workflow parameters differed from the source run")
+            if source_tasks["prepare"].get("payload", {}).get("input") != marker:
+                raise RuntimeError("Saved workflow parameters omitted the submitted input")
+            retry_record = json.loads(
+                (data_dir / "run-replay" / f"{retry_id}.json").read_bytes()
+            )
+            if retry_record.get("workflow", {}).get("tasks") != source_record_before_retry.get(
+                "workflow", {}
+            ).get("tasks"):
+                raise RuntimeError("Retry record changed the effective source task parameters")
+
+            expected_content = marker
             output_path = data_dir / "workflow-output" / retry_id / "result.txt"
             if not output_path.is_file():
                 raise RuntimeError(f"Retry output file was not created: {output_path}")
             if output_path.read_text(encoding="utf-8") != expected_content:
                 raise RuntimeError("Retry output content differed from the workflow")
             if retry_steps["publish"].get("output", {}).get("content") != expected_content:
-                raise RuntimeError(f"Retry detail omitted the expected output: {retry_steps['publish']!r}")
+                raise RuntimeError(
+                    f"Retry detail omitted the expected output: {retry_steps['publish']!r}"
+                )
 
             workflows = json_request(base, "/api/run-workflows")
             workflow_rows = workflows.get("workflows")

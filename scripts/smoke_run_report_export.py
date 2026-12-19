@@ -346,7 +346,7 @@ def main() -> int:
             assert FAILURE_CAPABILITY in str(failed_step.get("error")), (
                 "失败步骤缺少能力检查失败原因"
             )
-            assert isinstance(failed_step.get("duration_ms"), (int, float)), (
+            assert isinstance(failed_step.get("duration_ms"), int | float), (
                 "失败步骤缺少耗时"
             )
 

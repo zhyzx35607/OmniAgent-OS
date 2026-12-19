@@ -45,7 +45,7 @@ class HeartbeatRequest:
             raise TypeError("lease must be a LeaseContext")
         if (
             isinstance(self.ttl_seconds, bool)
-            or not isinstance(self.ttl_seconds, (int, float))
+            or not isinstance(self.ttl_seconds, int | float)
             or not math.isfinite(self.ttl_seconds)
             or self.ttl_seconds <= 0
         ):

@@ -38,7 +38,7 @@ _RUNTIME_EXECUTABLE = Path("/__omniagent__/runtime/executable")
 
 
 def _bounded_positive_number(value: float, label: str, maximum: float) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool) or not isinstance(value, int | float):
         raise ValueError(f"{label} must be a finite positive number")
     try:
         number = float(value)
@@ -204,7 +204,7 @@ class SubprocessRunner:
                 kind=CapabilityKind.FILESYSTEM,
                 resource=filesystem_resource_root,
             )
-        if not isinstance(env_allowlist, (tuple, list, set, frozenset)):
+        if not isinstance(env_allowlist, tuple | list | set | frozenset):
             raise ValueError("env_allowlist must be a finite collection of names")
         names = tuple(env_allowlist)
         if len(names) > _MAX_ENVIRONMENT_VARIABLES or any(
@@ -222,7 +222,7 @@ class SubprocessRunner:
             raise TypeError("limits must be ProcessLimits")
         if type(isolate) is not bool:
             raise ValueError("isolate must be a boolean")
-        if not isinstance(read_only_roots, (tuple, list)):
+        if not isinstance(read_only_roots, tuple | list):
             raise ValueError("read_only_roots must be a finite sequence")
         roots: list[Path] = []
         if len(read_only_roots) > 64:
@@ -454,7 +454,7 @@ class SubprocessRunner:
         return resolved
 
     def _validate_argv(self, argv: Sequence[str]) -> tuple[str, ...]:
-        if isinstance(argv, (str, bytes)) or not isinstance(argv, Sequence):
+        if isinstance(argv, str | bytes) or not isinstance(argv, Sequence):
             raise ValueError("argv must be a non-empty sequence of strings")
         values = tuple(argv)
         if not values or len(values) > self.limits.max_arguments:

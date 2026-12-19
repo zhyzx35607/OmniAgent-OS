@@ -64,7 +64,7 @@ class FormField:
             raise ValueError("表单字段名称不能为空。")
         if not isinstance(self.description, str):
             raise ValueError("字段说明必须是文本。")
-        if not isinstance(self.default, (str, int, float)) or isinstance(
+        if not isinstance(self.default, str | int | float) or isinstance(
             self.default, bool
         ):
             raise ValueError("字段默认值必须是文本或数字。")
@@ -263,7 +263,7 @@ def map_form_values(
         raw = values.get(form_field.variable, form_field.default)
         if raw is None:
             raw = ""
-        if not isinstance(raw, (str, int, float)) or isinstance(raw, bool):
+        if not isinstance(raw, str | int | float) or isinstance(raw, bool):
             raise ValueError(f"“{form_field.label}”的输入格式无效。")
         value = str(raw)
         if form_field.required and not value.strip():

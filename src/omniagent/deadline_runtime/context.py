@@ -38,7 +38,7 @@ class DeadlineContext:
 
     def __post_init__(self) -> None:
         if (
-            not isinstance(self.expires_at, (int, float))
+            not isinstance(self.expires_at, int | float)
             or isinstance(self.expires_at, bool)
             or not math.isfinite(self.expires_at)
         ):
@@ -103,7 +103,7 @@ class DeadlineContext:
 
 
 def _duration(value: float, name: str) -> float:
-    if not isinstance(value, (int, float)) or isinstance(value, bool) or not math.isfinite(value):
+    if not isinstance(value, int | float) or isinstance(value, bool) or not math.isfinite(value):
         raise ValueError(f"{name} must be a finite number")
     if value < 0:
         raise ValueError(f"{name} must be non-negative")

@@ -71,7 +71,7 @@ def _parse_json_object(value: str | bytes, source: str) -> dict[str, Any]:
 
 
 def _assert_duration(value: Any, source: str) -> None:
-    assert isinstance(value, (int, float)) and not isinstance(value, bool), (
+    assert isinstance(value, int | float) and not isinstance(value, bool), (
         f"{source} 缺少数值耗时"
     )
     assert math.isfinite(value) and value >= 0, f"{source} 耗时不是有效非负数"

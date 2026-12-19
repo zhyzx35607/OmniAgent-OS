@@ -85,7 +85,7 @@ class Request:
             raise ValueError("invalid resource request")
         for amount in resources.values():
             if (
-                not isinstance(amount, (int, float))
+                not isinstance(amount, int | float)
                 or isinstance(amount, bool)
                 or not math.isfinite(amount)
                 or amount < 0
@@ -184,7 +184,7 @@ class SyscallPolicy:
             )
         if any(
             key not in ("cpu", "memory_mb", "timeout", "output_bytes")
-            or not isinstance(amount, (int, float))
+            or not isinstance(amount, int | float)
             or isinstance(amount, bool)
             or not math.isfinite(amount)
             or amount < 0

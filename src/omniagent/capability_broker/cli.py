@@ -26,7 +26,7 @@ def _request(data: Any) -> tuple[str, Capability, float]:
     now = data["now"]
     if not isinstance(subject, str) or not subject:
         raise PolicyError("subject must be a nonempty string")
-    if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
+    if isinstance(now, bool) or not isinstance(now, int | float) or not math.isfinite(now):
         raise PolicyError("now must be a finite timestamp")
     return subject, Capability(capability["kind"], capability["resource"],
                                capability["operation"]), now

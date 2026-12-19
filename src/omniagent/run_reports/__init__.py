@@ -321,7 +321,7 @@ def _run_inputs(
     include_workflow_defaults: bool = True,
 ) -> Any:
     for key in ("inputs", "input_overrides"):
-        if isinstance(run.get(key), (Mapping, list)):
+        if isinstance(run.get(key), Mapping | list):
             return run[key]
 
     step_inputs = {
@@ -432,7 +432,7 @@ def _run_failure_context(
 def _has_result(value: Any) -> bool:
     if value is None:
         return False
-    if isinstance(value, (str, Mapping, Sequence)):
+    if isinstance(value, str | Mapping | Sequence):
         return bool(value)
     return True
 
@@ -449,7 +449,7 @@ def _steps(value: Any) -> list[Mapping[str, Any]]:
             else:
                 steps.append({"step_id": key, "output": item})
         return steps
-    if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
+    if isinstance(value, Sequence) and not isinstance(value, str | bytes):
         steps = []
         for item in value:
             if isinstance(item, Mapping):
@@ -521,7 +521,7 @@ def _status(value: Any) -> str:
 
 
 def _duration(value: Any) -> str:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    if isinstance(value, bool) or not isinstance(value, int | float):
         return "未记录"
     return f"{value:g} 毫秒"
 

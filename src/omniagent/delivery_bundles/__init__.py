@@ -237,7 +237,7 @@ def _run_summary(manager: FolderTaskManager, run_id: str, artifact_count: int) -
 
 
 def _format_timestamp(value: Any) -> str:
-    if not isinstance(value, (int, float)):
+    if not isinstance(value, int | float):
         return "未记录"
     return datetime.fromtimestamp(value, UTC).strftime("%Y-%m-%d %H:%M:%S UTC")
 

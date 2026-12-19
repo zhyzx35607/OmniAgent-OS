@@ -306,7 +306,7 @@ class RunComparisonStore:
                 timestamp = cls._parse_history_datetime(value)
             except (OverflowError, OSError, TypeError, ValueError):
                 continue
-            display_value = value.isoformat() if isinstance(value, (date, datetime)) else str(value)
+            display_value = value.isoformat() if isinstance(value, date | datetime) else str(value)
             return display_value, timestamp
         return None, None
 

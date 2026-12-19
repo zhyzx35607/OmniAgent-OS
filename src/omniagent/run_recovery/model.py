@@ -81,7 +81,7 @@ class RunCheckpoint:
         ):
             raise ValueError("invalid checkpoint state or artifact references")
         at = value["committed_at"]
-        if isinstance(at, bool) or not isinstance(at, (int, float)) or at < 0:
+        if isinstance(at, bool) or not isinstance(at, int | float) or at < 0:
             raise ValueError("committed_at must be non-negative")
         canonical_json(value)
         return cls(value["run_id"], value["graph_fingerprint"], tuple(steps),

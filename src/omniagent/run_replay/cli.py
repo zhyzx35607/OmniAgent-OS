@@ -666,7 +666,7 @@ def _render_run_timeline(timeline: dict[str, Any]) -> str:
         steps,
         key=lambda step: (
             step.get("start_order") is None,
-            step.get("start_order") if isinstance(step.get("start_order"), (int, float)) else 0,
+            step.get("start_order") if isinstance(step.get("start_order"), int | float) else 0,
             str(step.get("step_id", "")),
         ),
     )
@@ -687,7 +687,7 @@ def _render_run_timeline(timeline: dict[str, Any]) -> str:
             missing_time_steps.append(step_id)
         if _timeline_record_incomplete(step):
             incomplete_step_ids.append(step_id)
-        if isinstance(duration_ms, (int, float)) and not isinstance(duration_ms, bool):
+        if isinstance(duration_ms, int | float) and not isinstance(duration_ms, bool):
             duration = f"{duration_ms / 1000:.3f} 秒"
         else:
             duration = "未记录"

@@ -41,7 +41,7 @@ class EventEnvelope:
             or self.sequence < 0
         ):
             raise ValueError("sequence must be a non-negative integer")
-        if isinstance(self.timestamp, bool) or not isinstance(self.timestamp, (int, float)):
+        if isinstance(self.timestamp, bool) or not isinstance(self.timestamp, int | float):
             raise ValueError("timestamp must be finite and non-negative")
         if not math.isfinite(self.timestamp) or self.timestamp < 0:
             raise ValueError("timestamp must be finite and non-negative")

@@ -51,7 +51,7 @@ class Grant:
         _text(self.subject, "subject")
         if self.effect not in ("allow", "deny"):
             raise PolicyError("effect must be allow or deny")
-        if (isinstance(self.expires_at, bool) or not isinstance(self.expires_at, (int, float))
+        if (isinstance(self.expires_at, bool) or not isinstance(self.expires_at, int | float)
                 or not math.isfinite(self.expires_at)):
             raise PolicyError("expires_at must be a finite timestamp")
         if isinstance(self.priority, bool) or not isinstance(self.priority, int):
@@ -119,7 +119,7 @@ class Decision:
 
 def evaluate(policy: Policy, subject: str, capability: Capability, now: float) -> Decision:
     """Resolve highest-priority live exact matches, with deny winning ties."""
-    if isinstance(now, bool) or not isinstance(now, (int, float)) or not math.isfinite(now):
+    if isinstance(now, bool) or not isinstance(now, int | float) or not math.isfinite(now):
         raise ValueError("now must be a finite timestamp")
     matches = [grant for grant in policy.grants
                if grant.subject == subject and grant.capability == capability]

@@ -49,7 +49,7 @@ class TaskEnvelope:
             raise ValueError("unsupported task protocol version")
         if isinstance(self.attempt, bool) or not isinstance(self.attempt, int) or self.attempt < 1:
             raise ValueError("attempt must be a positive integer")
-        if not isinstance(self.required_capabilities, (tuple, list)):
+        if not isinstance(self.required_capabilities, tuple | list):
             raise ValueError("required_capabilities must be a sequence")
         if len(self.required_capabilities) > MAX_CAPABILITIES:
             raise ValueError("too many required capabilities")

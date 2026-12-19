@@ -38,7 +38,7 @@ def bounded_json(value: Any) -> None:
                 raise ValueError("oversized JSON array")
             for child in item:
                 visit(child, depth + 1)
-        elif item is not None and not isinstance(item, (str, int, float, bool)):
+        elif item is not None and not isinstance(item, str | int | float | bool):
             raise ValueError("value is not JSON-compatible")
 
     visit(value, 0)

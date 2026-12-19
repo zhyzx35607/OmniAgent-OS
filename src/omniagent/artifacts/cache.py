@@ -163,7 +163,7 @@ class ArtifactCache:
         key = ArtifactKey(**key_data)
         if (not isinstance(data["record_version"], int) or not isinstance(data["value_digest"], str)
                 or not isinstance(data["provenance"], dict)
-                or not isinstance(data["created_at"], (float, int))):
+                or not isinstance(data["created_at"], float | int)):
             raise ValueError("invalid artifact metadata")
         return ArtifactRecord(data["record_version"], key, data["value"], data["value_digest"],
                               data["provenance"], float(data["created_at"]))

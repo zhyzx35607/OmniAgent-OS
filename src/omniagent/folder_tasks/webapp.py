@@ -52,7 +52,7 @@ _WORKFLOW_TEMPLATE_STORE_LOCK = RLock()
 
 
 def _run_timestamp(value: object) -> float:
-    if isinstance(value, (int, float)):
+    if isinstance(value, int | float):
         return float(value)
     if isinstance(value, str):
         try:
