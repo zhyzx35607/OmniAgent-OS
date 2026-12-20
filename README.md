@@ -666,10 +666,11 @@ PYTHONPATH=src OMNIAGENT_PROVIDER=local-text python3 -m omniagent.cli folder-tas
 
 在上面启动的工作区打开 <http://127.0.0.1:8765/workflow-forms/file-summary>，在内容中加入 `[[业务失败]]` 标记并点击“启动工作流”；若页面显示“批准并启动”，先检查输入再点击该按钮。本地示例会故意拒绝处理该内容，生成失败运行。打开详情检查失败信息，点击“使用原参数重跑”，从 `document` 中删除标记后点击“启动工作流”，并在需要时点击“批准并启动”。详情和运行记录会分别保留失败运行与成功重跑，并可查看两次结果及参数差异。
 
-也可运行端到端浏览器冒烟脚本。它会在临时工作区运行“本地文件摘要”流程，验证从详情载入原输入、修改字段后创建关联的新运行，以及原运行和重跑结果彼此独立。先安装 Playwright Python 包；脚本会使用现有 Chromium，不会下载浏览器：
+原有 CLI 冒烟仍可单独验证失败运行经 `run-replay rerun` 后生成独立关联记录及成果；端到端浏览器冒烟则在临时工作区运行“本地文件摘要”流程，验证从详情载入原输入、修改字段后创建关联的新运行，以及原运行和重跑结果彼此独立。先安装 Playwright Python 包；浏览器脚本会使用现有 Chromium，不会下载浏览器：
 
 ```sh
 python3 -m pip install -e '.[dev,browser]'
+python3 scripts/smoke_run_rerun.py
 python scripts/smoke_task_rerun.py
 ```
 
