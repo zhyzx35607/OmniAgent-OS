@@ -666,11 +666,11 @@ PYTHONPATH=src OMNIAGENT_PROVIDER=local-text python3 -m omniagent.cli folder-tas
 
 在上面启动的工作区打开 <http://127.0.0.1:8765/workflow-forms/file-summary>，在内容中加入 `[[业务失败]]` 标记并提交；本地示例会故意拒绝处理该内容，生成失败运行。打开详情检查失败信息，点击“使用原参数重跑”，从 `document` 中删除标记后提交。详情和运行记录会分别保留失败运行与成功重跑，并可查看两次结果及参数差异。
 
-也可运行真实浏览器冒烟脚本，检查从运行详情复制原输入、修改字段并启动新运行；脚本会使用临时工作区，并验证浏览器控制台无错误、页面无脚本异常且没有 HTTP 5xx。先安装 Playwright Python 包，脚本会复用现有 Chromium，不会下载浏览器：
+也可运行端到端浏览器冒烟脚本。它会在临时工作区运行“本地文件摘要”流程，验证从详情载入原输入、修改字段后创建关联的新运行，以及原运行和重跑结果彼此独立。先安装 Playwright Python 包；脚本会使用现有 Chromium，不会下载浏览器：
 
 ```sh
 python3 -m pip install -e '.[dev,browser]'
-python3 scripts/smoke_run_rerun.py
+python scripts/smoke_task_rerun.py
 ```
 
 Playwright 默认从浏览器缓存中查找 Chromium；若无法发现已安装的浏览器，可将 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 设置为现有 Chromium 可执行文件路径后重试。

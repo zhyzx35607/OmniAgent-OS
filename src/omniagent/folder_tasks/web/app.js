@@ -2447,6 +2447,11 @@ function updateRecipePreview() {
   const definition = currentRecipeDefinition();
   const values = currentRecipeValues();
   const sequence = ++state.recipePreviewSequence;
+  if (state.recipe.fields.some((field) => field.required && !values[field.name].trim())) {
+    recipePreview.textContent = "请先填写所有必填字段，再查看预览。";
+    recipeRun.disabled = true;
+    return;
+  }
   recipeRun.disabled = true;
   recipePreview.textContent = "正在更新预览…";
   state.recipePreviewTimer = setTimeout(async () => {
