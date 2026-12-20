@@ -19,7 +19,7 @@ OmniAgent-OS 是一个轻量级 Python 智能体运行框架。它通过可重�
 - 为已保存的工作流设置每日或每周定时运行，可暂停、恢复或立即运行，并从运行记录查看每次执行结果。
 - 为已保存的工作流生成专属触发链接。外部工具提交运行参数后会启动一次真实工作流运行，工作区保留触发记录并可打开对应运行详情。
 - 从工作流运行详情复制本次输入并再次运行；可先修改参数，再查看新运行状态和结果。运行历史会关联原运行与新运行，展示参数差异并提供双方详情入口。
-- 在运行记录中选择两次已完成的工作流运行，并排比较输入、状态、耗时、输出和产物；可从比较结果打开对应运行详情或产物。
+- 在运行记录中选择两次已结束的运行，并排比较输入、状态、耗时、已保存的结果正文和同路径产物；可从比较结果打开对应运行详情或产物。
 - 使用 SQLite 保存事件记录，支持追踪查询、运行比较、回放、审批和检查点恢复。
 - 通过能力授权、JSON Schema 校验和超时控制限制工具调用；通过 `LLMRouter` 接入 OpenAI、Anthropic 和 Gemini，也可显式使用本地执行器处理无需模型的任务。
 
@@ -345,15 +345,28 @@ python3 scripts/smoke_delivery_browser.py --output-dir .smoke/delivery-bundles
 OMNIAGENT_PROVIDER=local-text omniagent folder-tasks web --data-dir .folder_tasks
 ```
 
-也可运行精简浏览器冒烟验证。脚本启动本地工作区，通过真实运行记录生成两次工作流执行，再在浏览器打开比较结果，检查步骤差异以及运行详情链接：
+也可运行 CLI 冒烟验证。脚本通过本地 `run-replay` 执行器创建三次真实工作流运行，核对两次及多次运行的比较结果；它不会启动网页或浏览器，无需模型服务、密钥或浏览器依赖，退出时清理临时目录：
 
 ```sh
-python3 -m venv "${TMPDIR:-/tmp}/venv"
-"${TMPDIR:-/tmp}/venv/bin/python" -m pip install -e '.[dev,browser]'
-mkdir -p .tmp/pw-browsers
-PLAYWRIGHT_BROWSERS_PATH=.tmp/pw-browsers "${TMPDIR:-/tmp}/venv/bin/python" -m playwright install chromium
-PLAYWRIGHT_BROWSERS_PATH=.tmp/pw-browsers "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_run_comparison.py
+python scripts/smoke_run_comparison.py
 ```
+
+### 比较已保存的运行结果
+
+要检查文件任务两次运行最终留下了哪些不同的内容，在一条已完成运行的详情页点击“与其他运行对比”。当前运行会被选为左侧基准；在右侧选择同一本地工作区中的另一条已结束运行，点击“比较运行”。比较结果并排显示两侧运行 ID、状态、按本地时区显示的完成时间、已保存的任务说明及输入信息，并保留各自的运行详情入口。未记录的信息会显示对应提示。
+
+“输出差异”显示已保存结果正文的逐行变化，产物按相同相对路径匹配，标出新增、删除、内容变化或未变化；文本产物可点击“展开逐行差异”检查具体内容。`-` 表示左侧的行，`+` 表示右侧的行；交换左右后，新增和删除以及行差异的方向随之反转。图片和其他二进制文件继续使用已有的查看、预览或下载功能，不进行文本差异比较。运行没有生成结果或记录中的文件已不存在时会明确提示，不会补出内容。
+
+比较只依据实际保存的输出，不重新运行任务、不调用模型智能推断或补写结果，也不修改原始运行记录及产物；保存比较、备注和首选运行只会更新独立的比较记录。工作区以单用户本地使用为权限边界，不提供账户或租户隔离。请只让可信的本机使用者访问服务和数据目录，分享比较报告前检查其中的输入、正文与产物信息。
+
+在仓库根目录可运行浏览器冒烟验证。脚本创建两次真实的本地 CSV 任务运行，从详情页进入比较，核对正文、完成时间、输入摘要、文本产物的可展开逐行差异，以及交换左右时 SVG/PNG 产物的新增、删除和图片预览，并检查浏览器错误、HTTP 5xx 和原始运行文件按字节不变。无需模型服务或密钥，但需要已有 Chromium；脚本不自动下载浏览器，可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指定现有浏览器可执行文件。
+
+```sh
+python3 -m pip install -e '.[browser]'
+python scripts/smoke_run_result_comparison.py
+```
+
+证据保存在 `$TMPDIR`（未设置时为系统临时目录）下的 `run-result-comparison-*` 目录，完整路径会打印到日志。脚本退出后保留截图、日志及成功时生成的 `summary.json`，检查完毕后可自行删除证据目录。
 
 其他常用命令：
 

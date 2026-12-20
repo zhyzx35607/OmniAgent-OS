@@ -24,6 +24,14 @@ def _request(base_url: str, path: str, method: str = "GET", body: dict | None = 
         return response.headers, response.read()
 
 
+def _snapshot_runs(data_dir: Path) -> dict[str, tuple[bytes, int]]:
+    return {
+        path.relative_to(data_dir).as_posix(): (path.read_bytes(), path.stat().st_mtime_ns)
+        for path in sorted((data_dir / "runs").rglob("*"))
+        if path.is_file()
+    }
+
+
 def _completed_runs(manager: FolderTaskManager, monkeypatch) -> tuple[str, str]:
     import omniagent.folder_tasks.manager as manager_module
 
@@ -87,6 +95,14 @@ def _workflow_runs_with_different_outcomes(
 def test_workspace_saves_and_reopens_comparison_notes_preference_and_html(tmp_path, monkeypatch):
     manager = FolderTaskManager(tmp_path / "workspace")
     left_id, right_id = _completed_runs(manager, monkeypatch)
+    saved_runs = _snapshot_runs(manager.root)
+
+    def unexpected_manager_read(*args, **kwargs):
+        raise AssertionError("comparison routes must not reconcile or execute saved runs")
+
+    for method in ("get_run", "result_text", "_reconcile_approvals", "_launch"):
+        monkeypatch.setattr(manager, method, unexpected_manager_read)
+
     handler = type("ComparisonHandler", (FolderTaskHandler,), {"manager": manager})
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = Thread(target=server.serve_forever, daemon=True)
@@ -124,10 +140,18 @@ def test_workspace_saves_and_reopens_comparison_notes_preference_and_html(tmp_pa
         server.server_close()
         thread.join()
 
+    assert _snapshot_runs(manager.root) == saved_runs
+
 
 def test_workspace_compares_workflow_inputs_outcomes_and_links(tmp_path, monkeypatch):
     manager = FolderTaskManager(tmp_path / "workspace")
     failed_id, completed_id = _workflow_runs_with_different_outcomes(manager, monkeypatch)
+    completed_at = {
+        run_id: json.loads(
+            (manager.root / "runs" / run_id / "state.json").read_text(encoding="utf-8")
+        )["completed_at"]
+        for run_id in (failed_id, completed_id)
+    }
     handler = type("ComparisonHandler", (FolderTaskHandler,), {"manager": manager})
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
     thread = Thread(target=server.serve_forever, daemon=True)
@@ -138,6 +162,8 @@ def test_workspace_compares_workflow_inputs_outcomes_and_links(tmp_path, monkeyp
         runs = {item["run_id"]: item for item in json.loads(runs_bytes)["runs"]}
         assert runs[failed_id]["status"] == "failed"
         assert runs[completed_id]["status"] == "completed"
+        assert runs[failed_id]["completed_at"] == completed_at[failed_id]
+        assert runs[completed_id]["completed_at"] == completed_at[completed_id]
 
         _, comparison_bytes = _request(
             base,
@@ -149,6 +175,8 @@ def test_workspace_compares_workflow_inputs_outcomes_and_links(tmp_path, monkeyp
         left, right = comparison["left"], comparison["right"]
         assert left["status"] == "failed"
         assert right["status"] == "completed"
+        assert left["completed_at"] == completed_at[failed_id]
+        assert right["completed_at"] == completed_at[completed_id]
         assert left["inputs"][0]["text"] == "original input"
         assert right["inputs"][0]["text"] == "updated input"
         assert left["instruction"] == right["instruction"] == "Write a concise brief"

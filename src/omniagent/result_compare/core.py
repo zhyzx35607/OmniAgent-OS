@@ -7,17 +7,18 @@ import difflib
 import hashlib
 import json
 import re
+import sqlite3
 import xml.etree.ElementTree as ET
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import quote
 
-from ..artifact_store import ArtifactStoreError
+from ..artifact_store import ArtifactRef, ArtifactStoreError
 from ..folder_tasks.manager import FolderTaskManager
-from ..submission import open_artifact
-from ..task_recipes import TaskRecipeStore
-from ..trace import EventLedger
+from ..task_recipes import TaskRecipe
+from ..trace import Event
 
 IMAGE_TYPES = {
     ".gif": "image/gif",
@@ -42,7 +43,7 @@ class ComparisonStore:
 
     def __init__(self, data_dir: str | Path, manager: FolderTaskManager | None = None):
         self.root = Path(data_dir).expanduser().resolve()
-        self.manager = manager or FolderTaskManager(self.root)
+        self.manager = manager
         self.comparisons = self.root / "comparisons"
         self.comparisons.mkdir(parents=True, exist_ok=True)
 
@@ -163,12 +164,18 @@ class ComparisonStore:
         return self.get(comparison_id)
 
     def _run(self, run_id: str) -> dict[str, Any]:
-        try:
-            state = self.manager.get_run(run_id)
-        except KeyError:
+        if not isinstance(run_id, str) or not run_id:
+            raise KeyError(run_id)
+        if run_id in {".", ".."} or "/" in run_id or "\\" in run_id:
             return self._recipe_run(run_id)
-        run_dir = self.root / "runs" / run_id
-        instruction_path = run_dir / "instruction.txt"
+        run_dir = _saved_path(self.root / "runs", run_id)
+        try:
+            state = json.loads(_saved_path(run_dir, "state.json").read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return self._recipe_run(run_id)
+        if not isinstance(state, dict) or state.get("run_id") != run_id:
+            raise ValueError("saved run is invalid")
+        instruction_path = _saved_path(run_dir, "instruction.txt")
         instruction = (
             instruction_path.read_text(encoding="utf-8") if instruction_path.exists() else ""
         )
@@ -180,7 +187,7 @@ class ComparisonStore:
             if document.get("status") != "succeeded":
                 continue
             try:
-                text, _ = self.manager.result_text(run_id, document["id"])
+                text = _document_result(run_dir, document)
             except (KeyError, OSError, ValueError):
                 continue
             summaries.append(text)
@@ -205,23 +212,53 @@ class ComparisonStore:
         }
 
     def _recipe_run_ids(self) -> list[str]:
-        store = TaskRecipeStore(self.root / "task-recipes")
         run_ids = []
-        for recipe in store.list():
-            for record in store.run_history(recipe.id):
+        for _, history in self._recipe_histories():
+            for record in history:
                 if record.get("status") in {"completed", "failed"}:
                     run_id = record.get("run_id")
                     if isinstance(run_id, str):
                         run_ids.append(run_id)
         return list(dict.fromkeys(run_ids))
 
+    def _recipe_histories(self) -> list[tuple[TaskRecipe, list[dict[str, Any]]]]:
+        recipes_dir = _saved_path(self.root, "task-recipes/recipes")
+        history_dir = _saved_path(self.root, "task-recipes/history")
+        histories = []
+        for path in sorted(recipes_dir.glob("*.json")):
+            definition = _saved_path(recipes_dir, path.name)
+            recipe = TaskRecipe.from_dict(json.loads(definition.read_text(encoding="utf-8")))
+            history_path = _saved_path(history_dir, f"{recipe.id}.jsonl")
+            history = (
+                [json.loads(line) for line in history_path.read_text(encoding="utf-8").splitlines()
+                 if line]
+                if history_path.exists() else []
+            )
+            histories.append((recipe, history))
+        return histories
+
+    def _recipe_events(self, run_id: str) -> list[Event]:
+        path = _saved_path(self.root, "task-recipe-traces.sqlite")
+        if not path.is_file():
+            return []
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as database:
+            if database.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='events'"
+            ).fetchone() is None:
+                return []
+            rows = database.execute(
+                "SELECT sequence, run_id, kind, timestamp, payload FROM events "
+                "WHERE run_id=? ORDER BY sequence", (run_id,),
+            ).fetchall()
+        return [Event(sequence, run, kind, stamp, json.loads(payload))
+                for sequence, run, kind, stamp, payload in rows]
+
     def _recipe_run(self, run_id: str) -> dict[str, Any]:
-        store = TaskRecipeStore(self.root / "task-recipes")
         recipe = None
         record = None
-        for candidate in store.list():
+        for candidate, history in self._recipe_histories():
             match = next(
-                (item for item in store.run_history(candidate.id) if item.get("run_id") == run_id),
+                (item for item in history if item.get("run_id") == run_id),
                 None,
             )
             if match is not None:
@@ -230,13 +267,23 @@ class ComparisonStore:
         if recipe is None or record is None:
             raise KeyError(run_id)
 
-        events = EventLedger(self.root / "task-recipe-traces.sqlite").events(run_id)
+        events = self._recipe_events(run_id)
         submitted = next((event for event in events if event.kind == "run.submitted"), None)
         completed = next(
             (event for event in reversed(events) if event.kind == "run.completed"), None
         )
         failed = next((event for event in reversed(events) if event.kind == "run.failed"), None)
         output = next((event for event in reversed(events) if event.kind == "llm.completed"), None)
+        instruction = submitted.payload.get("request") if submitted is not None else None
+        instruction_source = "run.submitted.request"
+        if not isinstance(instruction, str):
+            instruction = output.payload.get("prompt") if output is not None else None
+            instruction_source = "llm.completed.prompt"
+        if not isinstance(instruction, str):
+            instruction = (
+                "未保存历史指令；以下是当前模板（可能已修改）：\n\n" + recipe.instruction_template
+            )
+            instruction_source = "current_recipe_template"
         status = "completed" if completed else "failed" if failed else record.get("status")
         if status not in {"completed", "failed"}:
             raise ValueError("recipe run has not finished")
@@ -274,12 +321,13 @@ class ComparisonStore:
             ) if isinstance(references, list) else None
             if isinstance(reference, dict) and "digest" in reference:
                 try:
-                    content = open_artifact(
+                    content = _recipe_artifact_content(
                         reference,
                         self.root / "task-recipe-artifacts",
-                        authorized_runs=[run_id],
+                        run_id,
                     )
-                except (ArtifactStoreError, KeyError, OSError, ValueError, RuntimeError):
+                except (ArtifactStoreError, KeyError, OSError, ValueError, RuntimeError,
+                        sqlite3.DatabaseError):
                     content = None
                 side = self._artifact_side(
                     run_id,
@@ -305,7 +353,8 @@ class ComparisonStore:
         return {
             "run_id": run_id,
             "status": status,
-            "instruction": recipe.instruction_template,
+            "instruction": instruction,
+            "instruction_source": instruction_source,
             "created_at": created_at,
             "started_at": created_at,
             "completed_at": completed_at,
@@ -324,8 +373,7 @@ class ComparisonStore:
             records = []
             for item in state.get("inputs", []):
                 path = _logical_path(item.get("path", "input"))
-                target = run_dir / "inputs" / Path(*PurePosixPath(path).parts)
-                content = _read_if_file(target)
+                content = _read_saved_file(run_dir / "inputs", path)
                 record = {
                     "path": path,
                     "media_type": item.get("media_type", "application/octet-stream"),
@@ -342,8 +390,12 @@ class ComparisonStore:
         records = []
         for document in state.get("documents", []):
             path = _logical_path(document.get("path", "input.txt"))
-            source_path = run_dir / "sources" / f"{document.get('id', '')}.txt"
-            content = _read_if_file(source_path)
+            document_id = document.get("id", "")
+            content = (
+                _read_saved_file(run_dir / "sources", f"{document_id}.txt")
+                if isinstance(document_id, str) and re.fullmatch(r"[a-f0-9]{16}", document_id)
+                else None
+            )
             record = {"path": path, "media_type": "text/plain"}
             if content is not None:
                 record["size"] = len(content)
@@ -359,12 +411,13 @@ class ComparisonStore:
         for artifact in state.get("artifacts", []):
             if artifact.get("status") != "completed":
                 continue
-            try:
-                content, _, media_type = self.manager.artifact_content(
-                    state["run_id"], artifact["id"]
-                )
-            except (KeyError, OSError, ValueError):
-                content, media_type = None, artifact.get("media_type", "application/octet-stream")
+            artifact_id = artifact.get("id")
+            media_type = artifact.get("media_type", "application/octet-stream")
+            content = (
+                _read_saved_file(run_dir / "artifacts", f"{artifact_id}.blob")
+                if isinstance(artifact_id, str) and re.fullmatch(r"[a-f0-9]{16}", artifact_id)
+                else None
+            )
             records.append(
                 self._artifact_side(
                     state["run_id"],
@@ -382,7 +435,8 @@ class ComparisonStore:
             if document.get("status") != "succeeded":
                 continue
             try:
-                text, filename = self.manager.result_text(state["run_id"], document["id"])
+                text = _document_result(run_dir, document)
+                filename = PurePosixPath(document["path"]).name + ".result.md"
             except (KeyError, OSError, ValueError):
                 records.append(
                     self._artifact_side(
@@ -544,6 +598,128 @@ def _logical_path(value: str) -> str:
 
 def _timestamp(value: float) -> str:
     return datetime.fromtimestamp(value).astimezone().isoformat(timespec="seconds")
+
+
+def _saved_path(directory: Path, relative: str) -> Path:
+    if not isinstance(relative, str) or not relative:
+        raise ValueError("saved path must be relative")
+    path = PurePosixPath(relative.replace("\\", "/"))
+    if path.is_absolute() or not path.parts or ".." in path.parts:
+        raise ValueError("saved path must stay within its directory")
+    target = directory.joinpath(*path.parts)
+    if not target.resolve().is_relative_to(directory):
+        raise ValueError("saved path must stay within its directory")
+    return target
+
+
+def _read_saved_file(directory: Path, relative: str) -> bytes | None:
+    try:
+        return _read_if_file(_saved_path(directory, relative))
+    except (OSError, ValueError, RuntimeError):
+        return None
+
+
+def _document_result(run_dir: Path, document: dict[str, Any]) -> str:
+    document_id = document.get("id")
+    if (
+        document.get("status") != "succeeded"
+        or not isinstance(document_id, str)
+        or not re.fullmatch(r"[a-f0-9]{16}", document_id)
+    ):
+        raise ValueError("document has no completed result")
+    return _saved_path(run_dir / "results", document["result_file"]).read_text(encoding="utf-8")
+
+
+def _recipe_artifact_registered(root: Path, reference: ArtifactRef) -> bool:
+    index_path = _saved_path(root, "index.sqlite3")
+    if index_path.is_file():
+        with closing(sqlite3.connect(index_path.as_uri() + "?mode=ro", uri=True)) as database:
+            if database.execute("SELECT 1 FROM artifacts LIMIT 1").fetchone() is not None:
+                rows = database.execute(
+                    "SELECT artifacts.size, artifact_references.media_type, "
+                    "artifact_references.producer_run, artifact_references.run_scope, "
+                    "artifact_references.provenance_json, artifact_references.step_id "
+                    "FROM artifacts JOIN artifact_references USING (digest) "
+                    "WHERE digest=? AND run_scope=?",
+                    (reference.digest, reference.run_scope),
+                ).fetchall()
+                for size, media_type, producer, scope, provenance, step in rows:
+                    registered = ArtifactRef(
+                        digest=reference.digest,
+                        size=size,
+                        media_type=media_type,
+                        producer_run=producer,
+                        run_scope=scope,
+                        provenance=json.loads(provenance),
+                        task_id=step,
+                    )
+                    if registered.size != reference.size:
+                        raise ValueError("artifact size conflicts with its registered size")
+                return bool(rows)
+
+    legacy_path = _saved_path(root, "index.json")
+    if not legacy_path.is_file():
+        return False
+    legacy = json.loads(legacy_path.read_text(encoding="utf-8"))
+    if (
+        not isinstance(legacy, dict)
+        or legacy.get("schema_version") != 1
+        or not isinstance(legacy.get("artifacts"), dict)
+    ):
+        raise ValueError("legacy artifact metadata index has an unsupported format")
+    registrations = {}
+    for digest, record in legacy["artifacts"].items():
+        if (
+            not re.fullmatch(r"sha256:[a-f0-9]{64}", digest)
+            or not isinstance(record, dict)
+            or isinstance(record.get("size"), bool)
+            or not isinstance(record.get("size"), int)
+            or record["size"] < 0
+        ):
+            raise ValueError("legacy artifact metadata is malformed")
+        scopes = record.get("run_scopes", [])
+        if not isinstance(scopes, list) or any(
+            not isinstance(scope, str) or not scope for scope in scopes
+        ):
+            raise ValueError("legacy artifact run scopes are malformed")
+        registrations[digest] = {"size": record["size"], "run_scopes": set(scopes)}
+    manifests = _saved_path(root, "manifests")
+    for path in sorted(manifests.glob("*/*.json")):
+        saved = _saved_path(manifests, path.relative_to(manifests).as_posix())
+        manifest = ArtifactRef.from_dict(json.loads(saved.read_text(encoding="utf-8")))
+        registered = registrations.setdefault(
+            manifest.digest, {"size": manifest.size, "run_scopes": set()}
+        )
+        if registered["size"] != manifest.size:
+            raise ValueError("legacy artifact manifest size conflicts with index")
+        registered["run_scopes"].add(manifest.run_scope)
+    registered = registrations.get(reference.digest)
+    return (
+        registered is not None
+        and registered["size"] == reference.size
+        and reference.run_scope in registered["run_scopes"]
+    )
+
+
+def _recipe_artifact_content(
+    value: dict[str, Any], root: Path, run_id: str
+) -> bytes:
+    reference = ArtifactRef.from_dict(value)
+    if reference.run_scope != run_id or not _recipe_artifact_registered(root, reference):
+        raise ArtifactStoreError("artifact is not registered in its run scope")
+    digest = reference.digest.removeprefix("sha256:")
+    path = _saved_path(root, f"objects/{digest[:2]}/{digest[2:]}")
+    checksum = hashlib.sha256()
+    content = bytearray()
+    with path.open("rb") as stream:
+        while chunk := stream.read(1024 * 1024):
+            content.extend(chunk)
+            if len(content) > 1 << 30 or len(content) > reference.size:
+                raise ArtifactStoreError("artifact size exceeds reference")
+            checksum.update(chunk)
+    if len(content) != reference.size or "sha256:" + checksum.hexdigest() != reference.digest:
+        raise ArtifactStoreError("artifact bytes do not match reference")
+    return bytes(content)
 
 
 def _read_if_file(path: Path) -> bytes | None:

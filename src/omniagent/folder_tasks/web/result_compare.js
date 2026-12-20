@@ -68,10 +68,9 @@ if (comparisonSection) {
     placeholder.value = "";
     select.append(placeholder);
     for (const run of runs) {
-      const detail = [localizedStatus(run.status)];
-      if (Number.isFinite(Number(run.metrics?.elapsed_seconds))) {
-        detail.push(formatElapsed(Number(run.metrics.elapsed_seconds)));
-      }
+      const detail = [localizedStatus(run.status), formatCompletedAt(run.completed_at)];
+      const elapsed = runElapsed(run);
+      if (elapsed != null) detail.push(formatElapsed(elapsed));
       const option = node("option", `${run.run_id} · ${detail.join(" · ")}`);
       option.value = run.run_id;
       select.append(option);
@@ -88,12 +87,29 @@ if (comparisonSection) {
     return remainder ? `${minutes} 分 ${remainder} 秒` : `${minutes} 分钟`;
   }
 
+  function runTimestamp(value) {
+    if (value == null || (typeof value !== "number" && typeof value !== "string")) return null;
+    if (typeof value === "string" && !value.trim()) return null;
+    const seconds = Number(value);
+    const timestamp = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(value);
+    return Number.isFinite(new Date(timestamp).getTime()) ? timestamp : null;
+  }
+
+  function formatCompletedAt(value) {
+    const timestamp = runTimestamp(value);
+    if (timestamp == null) return "未记录完成时间";
+    return new Date(timestamp).toLocaleString("zh-CN", {
+      year: "numeric", month: "2-digit", day: "2-digit",
+      hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+    });
+  }
+
   function runElapsed(run) {
-    const recorded = Number(run.metrics?.elapsed_seconds);
-    if (Number.isFinite(recorded)) return recorded;
-    const start = Number(run.started_at);
-    const end = Number(run.completed_at);
-    return Number.isFinite(start) && Number.isFinite(end) ? Math.max(0, end - start) : null;
+    const recorded = run.metrics?.elapsed_seconds;
+    if (recorded != null && String(recorded).trim() && Number.isFinite(Number(recorded))) return Number(recorded);
+    const start = runTimestamp(run.started_at);
+    const end = runTimestamp(run.completed_at);
+    return start != null && end != null ? Math.max(0, (end - start) / 1000) : null;
   }
 
   function runDetailUrl(run) {
@@ -122,19 +138,23 @@ if (comparisonSection) {
     return section;
   }
 
-  function runCard(run, comparison) {
+  function runCard(run, comparison, label) {
     const card = node("section", undefined, "comparison-run-card");
     const heading = node("div", undefined, "comparison-run-heading");
-    heading.append(node("h3", run.run_id), node("span", localizedStatus(run.status), "comparison-status"));
+    heading.append(node("h3", `${label} · ${run.run_id}`), node("span", localizedStatus(run.status), "comparison-status"));
     const detail = node("a", "打开运行详情", "text-button");
     detail.href = runDetailUrl(run);
     heading.append(detail);
     card.append(heading);
 
+    const completed = node("section", undefined, "comparison-run-field comparison-completed-at");
+    completed.append(node("h4", "完成时间"), node("p", formatCompletedAt(run.completed_at)));
+    card.append(completed);
+
     card.append(textBlock("工作流指令", run.instruction, "没有保存指令。"));
     card.append(textBlock("运行输出", run.summary, "没有生成文本输出。"));
     const inputs = node("section", undefined, "comparison-run-field");
-    inputs.append(node("h4", `输入（${(run.inputs || []).length} 项）`));
+    inputs.append(node("h4", `输入摘要（${(run.inputs || []).length} 项）`));
     for (const input of run.inputs || []) {
       inputs.append(node("strong", `${input.path || "输入文件"} · ${input.size ?? 0} 字节`));
       if (input.text !== undefined) inputs.append(node("pre", input.text));
@@ -199,7 +219,9 @@ if (comparisonSection) {
     pair.append(artifactSide("运行一", artifact.left), artifactSide("运行二", artifact.right));
     card.append(pair);
     if (artifact.kind === "text" && artifact.status !== "unchanged") {
-      card.append(textBlock("文本差异", artifact.diff, "没有文本差异。"));
+      const difference = node("details", undefined, "comparison-run-field comparison-artifact-diff");
+      difference.append(node("summary", "展开逐行差异"), node("pre", artifact.diff || "没有文本差异。"));
+      card.append(difference);
     }
     return card;
   }
@@ -235,7 +257,10 @@ if (comparisonSection) {
   function outputDifferences(comparison) {
     const section = node("section", undefined, "comparison-differences");
     section.append(node("h2", "输出差异"));
-    if (comparison.summary_status === "unchanged") {
+    const hasOutput = [comparison.left, comparison.right].some((run) => String(run.summary || "").trim());
+    if (!hasOutput) {
+      section.append(node("p", "两次运行都没有可比较的文本输出。"));
+    } else if (comparison.summary_status === "unchanged") {
       section.append(node("p", "两次运行的文本输出相同。"));
     } else if (comparison.summary_diff) {
       section.append(node("pre", comparison.summary_diff, "comparison-diff"));
@@ -256,12 +281,13 @@ if (comparisonSection) {
     const sameOutput = comparison.summary_status
       ? comparison.summary_status === "unchanged"
       : (left.summary || "") === (right.summary || "");
+    const hasOutput = [left, right].some((run) => String(run.summary || "").trim());
     const grid = node("div", undefined, "comparison-delta-grid");
     const items = [
       ["输入", sameInputs ? "输入内容相同" : "输入内容不同", !sameInputs],
       ["状态", `${localizedStatus(left.status)}${sameStatus ? " · 相同" : ` → ${localizedStatus(right.status)}`}`, !sameStatus],
       ["耗时", leftElapsed == null && rightElapsed == null ? "未记录" : `${leftElapsed == null ? "未记录" : formatElapsed(leftElapsed)} → ${rightElapsed == null ? "未记录" : formatElapsed(rightElapsed)}`, !sameElapsed],
-      ["输出", sameOutput ? "输出内容相同" : "输出内容不同", !sameOutput],
+      ["输出", !hasOutput ? "均无文本输出" : sameOutput ? "输出内容相同" : "输出内容不同", hasOutput && !sameOutput],
     ];
     for (const [title, value, changed] of items) {
       const item = node("div", undefined, "comparison-delta");
@@ -299,8 +325,11 @@ if (comparisonSection) {
     );
 
     const runsRow = node("div", undefined, "comparison-run-pair");
-    runsRow.append(runCard(comparison.left, comparison), runCard(comparison.right, comparison));
-    comparisonView.append(runsRow);
+    runsRow.append(runCard(comparison.left, comparison, "运行一"), runCard(comparison.right, comparison, "运行二"));
+    comparisonView.append(
+      node("p", "左右分别为运行一和运行二；完成时间按本地时区显示，输入和输出来自各自保存的运行记录。", "field-hint"),
+      runsRow,
+    );
 
     const preference = node("div", undefined, "comparison-preference");
     const preferredLabel = node("label", "优先采用的运行");

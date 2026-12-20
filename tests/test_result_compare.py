@@ -3,10 +3,23 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+from dataclasses import replace
 from pathlib import Path
+
+import pytest
 
 from omniagent.folder_tasks.manager import FolderTaskManager
 from omniagent.result_compare import ComparisonStore
+from omniagent.task_recipes import RecipeField, TaskRecipe, TaskRecipeStore
+from omniagent.trace import EventLedger
+
+
+def _snapshot_runs(root: Path) -> dict[str, tuple[bytes, int]]:
+    return {
+        path.relative_to(root).as_posix(): (path.read_bytes(), path.stat().st_mtime_ns)
+        for path in sorted((root / "runs").rglob("*"))
+        if path.is_file()
+    }
 
 
 def save_run(root: Path, run_id: str, artifacts: dict[str, tuple[bytes, str] | None]) -> None:
@@ -71,8 +84,13 @@ def test_path_matching_text_diff_images_and_persisted_choice(tmp_path):
     artifacts = {item["path"]: item for item in comparison["artifacts"]}
 
     assert artifacts["shared/brief.txt"]["status"] == "changed"
-    assert "-old line" in artifacts["shared/brief.txt"]["diff"]
-    assert "+new line" in artifacts["shared/brief.txt"]["diff"]
+    assert artifacts["shared/brief.txt"]["diff"] == (
+        "--- left/shared/brief.txt\n"
+        "+++ right/shared/brief.txt\n"
+        "@@ -1 +1 @@\n"
+        "-old line\n"
+        "+new line\n"
+    )
     assert artifacts["added.txt"]["status"] == "added"
     assert artifacts["removed.bin"]["status"] == "removed"
     assert artifacts["missing.txt"]["status"] == "missing"
@@ -87,6 +105,20 @@ def test_path_matching_text_diff_images_and_persisted_choice(tmp_path):
     reopened = ComparisonStore(tmp_path, FolderTaskManager(tmp_path))
     assert reopened.create(left_id, right_id)["notes"] == "Keep the cleaner copy."
     assert reopened.get(comparison["id"])["preferred_run_id"] == right_id
+
+    reversed_comparison = reopened.create(right_id, left_id)
+    reversed_artifacts = {item["path"]: item for item in reversed_comparison["artifacts"]}
+    assert reversed_comparison["left"]["run_id"] == right_id
+    assert reversed_comparison["right"]["run_id"] == left_id
+    assert reversed_artifacts["added.txt"]["status"] == "removed"
+    assert reversed_artifacts["removed.bin"]["status"] == "added"
+    assert reversed_artifacts["shared/brief.txt"]["diff"] == (
+        "--- left/shared/brief.txt\n"
+        "+++ right/shared/brief.txt\n"
+        "@@ -1 +1 @@\n"
+        "-new line\n"
+        "+old line\n"
+    )
 
 
 def test_binary_artifacts_are_downloadable_without_inline_text(tmp_path):
@@ -165,7 +197,11 @@ def test_comparison_includes_input_and_output_text_diffs(tmp_path):
     assert "+new result" in comparison["summary_diff"]
 
 
-def test_saved_document_run_includes_original_input_and_only_recorded_metrics(tmp_path):
+@pytest.mark.parametrize("provided_manager", [False, True])
+def test_saved_document_run_reads_legacy_and_active_history_without_side_effects(
+    tmp_path, monkeypatch, provided_manager
+):
+    manager = FolderTaskManager(tmp_path)
     run_id, document_id = "5" * 16, "6" * 16
     run_dir = tmp_path / "runs" / run_id
     (run_dir / "sources").mkdir(parents=True)
@@ -195,9 +231,70 @@ def test_saved_document_run_includes_original_input_and_only_recorded_metrics(tm
     right_id = "7" * 16
     save_run(tmp_path, right_id, {})
 
-    run = ComparisonStore(tmp_path).create(run_id, right_id)["left"]
+    active_ids = []
+    for index, status in enumerate(
+        ("queued", "running", "paused", "cancelling", "awaiting_answer", "awaiting_approval")
+    ):
+        active_id = f"{index:016x}"
+        save_run(tmp_path, active_id, {})
+        state_path = tmp_path / "runs" / active_id / "state.json"
+        active_state = json.loads(state_path.read_text(encoding="utf-8"))
+        active_state["status"] = status
+        state_path.write_text(json.dumps(active_state), encoding="utf-8")
+        active_ids.append(active_id)
+    saved_runs = _snapshot_runs(tmp_path)
+
+    def unexpected_manager_read(*args, **kwargs):
+        raise AssertionError("comparison must not reconcile or execute saved runs")
+
+    for method in ("get_run", "result_text", "_reconcile_approvals", "_launch"):
+        monkeypatch.setattr(FolderTaskManager, method, unexpected_manager_read)
+
+    store = ComparisonStore(tmp_path, manager if provided_manager else None)
+    assert _snapshot_runs(tmp_path) == saved_runs
+    assert {item["run_id"] for item in store.list_runs()} == {run_id, right_id}
+    comparison = store.create(run_id, right_id)
+    run = comparison["left"]
     assert run["instruction"] == "Rewrite the draft."
     assert run["inputs"][0]["text"] == "Original draft"
     assert run["metrics"] == {"elapsed_seconds": 1.25}
+    assert run["summary"] == "Finished draft"
     assert run["artifacts"][0]["path"] == "results/notes/draft.txt.result.md"
     assert run["artifacts"][0]["text"] == "Finished draft"
+    assert store.get(comparison["id"])["left"] == run
+    for active_id in active_ids:
+        with pytest.raises(ValueError, match="finished"):
+            store.create(run_id, active_id)
+    assert _snapshot_runs(tmp_path) == saved_runs
+
+
+def test_recipe_instructions_use_saved_requests_after_template_changes(tmp_path):
+    recipe = TaskRecipe.create(
+        name="Summarize",
+        instruction_template="Summarize {{document}}.",
+        fields=[RecipeField("document", "Text file", kind="attachment")],
+    )
+    recipes = TaskRecipeStore(tmp_path / "task-recipes")
+    recipes.save(recipe)
+    ledger = EventLedger(tmp_path / "task-recipe-traces.sqlite")
+    requests = {}
+    for run_id, document in (("a" * 16, "first draft"), ("b" * 16, "second draft")):
+        inputs = {"document": document}
+        requests[run_id] = recipe.render(inputs)
+        recipes.record_run(
+            recipe.id, {"run_id": run_id, "status": "completed", "inputs": inputs}
+        )
+        ledger.append(run_id, "run.submitted", 100.0, {"request": requests[run_id]})
+        ledger.append(run_id, "run.completed", 101.0, {"artifacts": []})
+
+    recipes.save(replace(recipe, instruction_template="Edited request: {{document}}"))
+    store = ComparisonStore(tmp_path)
+    assert {item["run_id"]: item["instruction"] for item in store.list_runs()} == requests
+    comparison = store.create(*requests)
+    assert comparison["left"]["instruction"] == requests[comparison["left"]["run_id"]]
+    assert comparison["right"]["instruction"] == requests[comparison["right"]["run_id"]]
+
+    recipes.save(replace(recipe, instruction_template="Another edit: {{document}}"))
+    reopened = ComparisonStore(tmp_path).get(comparison["id"])
+    assert reopened["left"]["instruction"] == comparison["left"]["instruction"]
+    assert reopened["right"]["instruction"] == comparison["right"]["instruction"]
