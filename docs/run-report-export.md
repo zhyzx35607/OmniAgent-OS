@@ -63,13 +63,15 @@ set -eu
 DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/omniagent-run-handoff.XXXXXX")
 RUNS="$DEMO_DIR/runs"
 ARTIFACTS="$DEMO_DIR/artifacts"
+REPO_ROOT=$PWD
+export PYTHONPATH="$REPO_ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
 
-RUN_JSON=$(omniagent run-replay create \
-  --workflow examples/run-replay/workflow.json \
+RUN_JSON=$(python3 -m omniagent.cli run-replay create \
+  --workflow "$REPO_ROOT/examples/run-replay/workflow.json" \
   --runs "$RUNS" --artifacts "$ARTIFACTS")
 RUN_ID=$(printf '%s' "$RUN_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
 
-omniagent run-report "$RUN_ID" --handoff \
+python3 -m omniagent.cli run-report "$RUN_ID" --handoff \
   --runs "$RUNS" --artifacts "$ARTIFACTS" \
   --output "$DEMO_DIR/$RUN_ID-handoff.md"
 ```

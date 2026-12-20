@@ -889,13 +889,14 @@ DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/omniagent-run-report.XXXXXX")
 RUNS="$DEMO_DIR/runs"
 ARTIFACTS="$DEMO_DIR/artifacts"
 REPO_ROOT=$PWD
+export PYTHONPATH="$REPO_ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
 
-RUN_JSON=$(omniagent run-replay create \
+RUN_JSON=$(python3 -m omniagent.cli run-replay create \
   --workflow "$REPO_ROOT/examples/run-replay/workflow.json" \
   --runs "$RUNS" --artifacts "$ARTIFACTS")
 RUN_ID=$(printf '%s' "$RUN_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
 
-omniagent run-report "$RUN_ID" --handoff \
+python3 -m omniagent.cli run-report "$RUN_ID" --handoff \
   --runs "$RUNS" --artifacts "$ARTIFACTS" \
   --output "$DEMO_DIR/$RUN_ID-handoff.md"
 
@@ -910,6 +911,8 @@ DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/omniagent-failed-handoff.XXXXXX")
 FAILURE_DIR="$DEMO_DIR/workdir"
 RUNS="$DEMO_DIR/runs"
 ARTIFACTS="$DEMO_DIR/artifacts"
+REPO_ROOT=$PWD
+export PYTHONPATH="$REPO_ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
 mkdir -p "$FAILURE_DIR"
 printf '阻止创建同名目录' > "$FAILURE_DIR/workflow-output"
 
@@ -931,14 +934,14 @@ cat > "$DEMO_DIR/failing-workflow.json" <<'JSON'
 }
 JSON
 
-FAILED_RUN_JSON=$(cd "$FAILURE_DIR" && omniagent run-replay create \
+FAILED_RUN_JSON=$(cd "$FAILURE_DIR" && python3 -m omniagent.cli run-replay create \
   --workflow "$DEMO_DIR/failing-workflow.json" \
   --runs "$RUNS" --artifacts "$ARTIFACTS")
 FAILED_RUN_ID=$(printf '%s' "$FAILED_RUN_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
 FAILED_STATUS=$(printf '%s' "$FAILED_RUN_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["status"])')
 test "$FAILED_STATUS" = failed
 
-omniagent run-report "$FAILED_RUN_ID" --handoff \
+python3 -m omniagent.cli run-report "$FAILED_RUN_ID" --handoff \
   --runs "$RUNS" --artifacts "$ARTIFACTS" \
   --output "$DEMO_DIR/$FAILED_RUN_ID-handoff.md"
 
