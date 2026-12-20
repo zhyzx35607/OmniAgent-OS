@@ -225,7 +225,6 @@ def _browser_download_report(
     console_errors: list[str] = []
     failed_requests: list[str] = []
     http_errors: list[dict[str, object]] = []
-    handoff_responses: list[object] = []
     page_url = f"{base_url}/run-replay/{run_id}"
     expected_href = f"/api/run-replay/{run_id}/handoff.md"
     browser_download_path = evidence_dir / "failed-browser-download.md"
@@ -262,8 +261,6 @@ def _browser_download_report(
 
             def record_response(response: object) -> None:
                 response_url = response.url
-                if response_url.endswith(expected_href):
-                    handoff_responses.append(response)
                 if response.status >= 400:
                     http_errors.append(
                         {
@@ -289,16 +286,15 @@ def _browser_download_report(
             download.save_as(browser_download_path)
             page.screenshot(path=screenshot_path, full_page=True)
 
-            matching_responses = [
-                item for item in handoff_responses if item.url.endswith(expected_href)
-            ]
-            assert len(matching_responses) == 1, (
-                f"浏览器交接下载响应数量不正确：{len(matching_responses)}"
-            )
-            download_response = matching_responses[0]
-            response_headers = download_response.headers
-            downloaded_bytes = browser_download_path.read_bytes()
             browser_url = f"{base_url}{expected_href}"
+            browser_response = page.request.get(
+                browser_url,
+                headers={"Accept": "text/markdown"},
+                timeout=15000,
+            )
+            response_headers = browser_response.headers
+            browser_response_body = browser_response.body()
+            downloaded_bytes = browser_download_path.read_bytes()
             result: dict[str, object] = {
                 "run_id": run_id,
                 "page_url": page_url,
@@ -308,12 +304,13 @@ def _browser_download_report(
                     "url": download.url,
                     "filename": download.suggested_filename,
                     "failure": failure,
-                    "response_status": download_response.status,
+                    "response_status": browser_response.status,
                     "content_type": response_headers.get("content-type"),
                     "content_disposition": response_headers.get("content-disposition"),
                     "content_length": response_headers.get("content-length"),
                     "bytes": len(downloaded_bytes),
                     "matches_cli_report": downloaded_bytes == expected_report,
+                    "response_matches_download": browser_response_body == downloaded_bytes,
                 },
                 "checks": {
                     "page_errors": page_errors,
@@ -332,13 +329,23 @@ def _browser_download_report(
             assert download.suggested_filename == expected_filename, (
                 f"浏览器下载文件名不正确：{download.suggested_filename}"
             )
-            assert download_response.status == 200, (
-                f"浏览器交接下载返回 HTTP {download_response.status}"
+            assert browser_response.url == browser_url, (
+                f"浏览器交接请求 URL 不正确：{browser_response.url}"
+            )
+            assert browser_response.status == 200, (
+                f"浏览器交接下载返回 HTTP {browser_response.status}"
             )
             assert response_headers.get("content-type") == "text/markdown; charset=utf-8", (
                 f"浏览器下载 Content-Type 不正确：{response_headers.get('content-type')}"
             )
+            assert response_headers.get("content-disposition") == (
+                f"attachment; filename*=UTF-8''{expected_filename}"
+            ), f"浏览器下载 Content-Disposition 不正确：{response_headers.get('content-disposition')}"
+            assert response_headers.get("content-length") == str(len(browser_response_body)), (
+                "浏览器下载 Content-Length 与响应大小不一致"
+            )
             assert downloaded_bytes == expected_report, "浏览器下载内容与 CLI 报告字节不一致"
+            assert browser_response_body == downloaded_bytes, "浏览器响应与保存的下载字节不一致"
             assert browser_download_path.is_file(), "浏览器未保存交接报告文件"
             assert screenshot_path.is_file(), "未保存浏览器下载截图"
             assert not page_errors, f"浏览器页面错误：{page_errors!r}"
@@ -346,6 +353,7 @@ def _browser_download_report(
             assert not failed_requests, f"浏览器请求失败：{failed_requests!r}"
             assert not http_errors, f"浏览器请求收到错误 HTTP 状态：{http_errors!r}"
             assert result["download"]["matches_cli_report"] is True
+            assert result["download"]["response_matches_download"] is True
             result["result"] = "passed"
             verification_path.write_text(
                 json.dumps(result, ensure_ascii=False, indent=2) + "\n",
@@ -444,6 +452,15 @@ def _verify_report_without_saved_error(report: str, run_id: str) -> None:
     )
     assert "- 缺失产物：无" in artifact_section, "交接报告未确认产物可读取"
     _assert_no_sensitive_environment(report)
+
+
+def _verify_report_with_missing_artifact(report: str, run_id: str) -> None:
+    _verify_report(report, run_id)
+    artifact_section = report.split("## 文件产物\n", 1)[1]
+    assert "缺失文件产物：handoff-evidence.txt" in artifact_section, (
+        "交接报告未明确提示未保存的文件产物"
+    )
+    assert "- 缺失产物：无" not in artifact_section, "缺失文件产物报告错误标记为无缺失"
 
 
 def _create_run(
@@ -708,6 +725,45 @@ def main() -> int:
         finally:
             _stop_server(server)
 
+        missing_artifact_path = (
+            temporary_dir / "workflow-output" / failed_run_id / ARTIFACT_NAME
+        )
+        assert missing_artifact_path.is_file(), "删除前未找到失败运行的文件产物"
+        missing_artifact_path.unlink()
+        assert not missing_artifact_path.exists(), "未能删除失败运行的文件产物"
+        missing_artifact_report_path = evidence_dir / "failed-handoff-missing-artifact.md"
+        before_missing_artifact_export = _snapshot_stores(runs, artifacts)
+        missing_artifact_export = _parse_json_object(
+            _run_cli(
+                [
+                    "run-report",
+                    failed_run_id,
+                    "--handoff",
+                    "--runs",
+                    str(runs),
+                    "--artifacts",
+                    str(artifacts),
+                    "--output",
+                    str(missing_artifact_report_path),
+                ],
+                environment,
+                temporary_dir,
+            ),
+            "failed run-report --handoff with missing artifact",
+        )
+        assert missing_artifact_export.get("运行编号") == failed_run_id, (
+            f"缺失产物导出返回了错误的运行编号：{missing_artifact_export!r}"
+        )
+        assert missing_artifact_report_path.is_file(), "CLI 未保存缺失产物交接报告"
+        missing_artifact_report = missing_artifact_report_path.read_text(encoding="utf-8")
+        _verify_report_with_missing_artifact(missing_artifact_report, failed_run_id)
+        _print_report_sample("failed CLI handoff report with missing artifact", missing_artifact_report)
+        _assert_stores_unchanged(
+            before_missing_artifact_export,
+            _snapshot_stores(runs, artifacts),
+            "缺失产物 CLI 导出",
+        )
+
         record_path = runs / f"{failed_run_id}.json"
         record = json.loads(record_path.read_text(encoding="utf-8"))
         failure_outcome = next(
@@ -754,6 +810,7 @@ def main() -> int:
         "cli_success_report": "successful-handoff.md",
         "cli_failure_report": "failed-handoff.md",
         "cli_failure_report_without_saved_error": "failed-handoff-unsaved-error.md",
+        "cli_failure_report_with_missing_artifact": "failed-handoff-missing-artifact.md",
         "browser_failure_report": "failed-browser-download.md",
         "browser_screenshot": "handoff-download.png",
         "browser_verification": "browser-verification.json",
