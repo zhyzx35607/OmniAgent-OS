@@ -222,7 +222,7 @@ function normalizeRun(payload) {
     ...run,
     run_id: String(run.run_id ?? run.id ?? ""),
     documents: documentRows(run),
-    inputs: run.inputs && typeof run.inputs === "object" && !Array.isArray(run.inputs)
+    inputs: run.inputs && typeof run.inputs === "object"
       ? run.inputs
       : [],
     artifacts: Array.isArray(run.artifacts) ? run.artifacts : [],
@@ -898,6 +898,10 @@ function renderArtifacts() {
       const path = String(artifact.path ?? artifact.name ?? "未命名产物");
       const displayName = String(artifact.display_name || path);
       const missing = artifact.status === "missing";
+      const missingReason = missing ? String(artifact.missing_reason || "") : "";
+      const missingSize = missingReason && artifact.size != null
+        ? ` · 原文件大小 ${formatBytes(Number(artifact.size))}`
+        : "";
       const card = document.createElement("article");
       card.className = `file-run-item artifact-item${missing ? " artifact-missing" : ""}`;
       card.dataset.sourceStep = stepKey;
@@ -908,7 +912,7 @@ function renderArtifacts() {
       name.title = path;
       const metadata = document.createElement("span");
       metadata.textContent = missing
-        ? `${artifactKindLabel(artifactDisplayKind(artifact))} · 未生成`
+        ? `${artifactKindLabel(artifactDisplayKind(artifact))} · ${missingReason || "未生成"}${missingSize}`
         : `${artifactKindLabel(artifactDisplayKind(artifact))} · ${formatBytes(Number(artifact.size || 0))}`;
 
       if (missing) {

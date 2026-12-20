@@ -41,6 +41,7 @@ async function getRun(id) {
 }
 
 function formatBytes(value) {
+  if (value == null) return "大小未知";
   const size = Number(value);
   if (!Number.isFinite(size) || size < 0) return "大小未知";
   if (size < 1024) return `${size} 字节`;
@@ -123,6 +124,7 @@ function createArtifactCard(artifact) {
   const card = element("article", "artifact-card");
   const kind = artifactKind(artifact);
   const missing = artifact.status === "missing";
+  const missingReason = missing ? String(artifact.missing_reason || "") : "";
   const name = String(artifact.display_name || artifactName(artifact));
   const sourceStep = artifactStep(artifact);
   if (missing) card.classList.add("artifact-missing");
@@ -134,7 +136,7 @@ function createArtifactCard(artifact) {
   filename.title = name;
   const kindBadge = element("span", "artifact-kind", typeLabels[kind]);
   heading.append(filename, kindBadge);
-  if (missing) heading.append(element("span", "artifact-status artifact-status-missing", "未生成"));
+  if (missing) heading.append(element("span", "artifact-status artifact-status-missing", missingReason || "未生成"));
 
   const metadata = element("dl", "artifact-metadata");
   const sourceLabel = element("dt", "", "来源步骤");
@@ -144,8 +146,8 @@ function createArtifactCard(artifact) {
   sourceValue.append(sourceLink);
   metadata.append(sourceLabel, sourceValue);
   metadata.append(
-    element("dt", "", "文件大小"),
-    element("dd", "", missing ? "未生成" : formatBytes(artifact.size)),
+    element("dt", "", missingReason ? "原文件大小" : "文件大小"),
+    element("dd", "", missing && !missingReason ? "未生成" : formatBytes(artifact.size)),
   );
   metadata.append(element("dt", "", "生成时间"), element("dd", "", formatDate(artifact.generated_at)));
 

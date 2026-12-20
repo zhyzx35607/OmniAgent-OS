@@ -1,6 +1,8 @@
 import json
 import time
+from types import SimpleNamespace
 
+from omniagent.run_replay import runner
 from omniagent.run_replay.runner import create_run, render_run_summary, resume_run, show_run
 
 
@@ -137,6 +139,17 @@ def test_run_summary_truncates_long_output_after_redaction(tmp_path):
 
 
 def test_resume_duration_accumulates_execution_without_counting_wait(tmp_path, monkeypatch):
+    clock_ns = 1_000_000_000
+    execution_ns = 125_000_000
+    write_workflow_file = runner._write_workflow_file
+
+    def timed_write_workflow_file(*args, **kwargs):
+        nonlocal clock_ns
+        clock_ns += execution_ns
+        return write_workflow_file(*args, **kwargs)
+
+    monkeypatch.setattr(runner, "time", SimpleNamespace(monotonic_ns=lambda: clock_ns))
+    monkeypatch.setattr(runner, "_write_workflow_file", timed_write_workflow_file)
     monkeypatch.chdir(tmp_path)
     blocked_directory = tmp_path / "workflow-output"
     blocked_directory.write_text("temporary blocker", encoding="utf-8")
@@ -154,10 +167,12 @@ def test_resume_duration_accumulates_execution_without_counting_wait(tmp_path, m
         ],
     )
     assert created["status"] == "failed"
+    assert created["duration_ms"] == 125.0
 
-    wait_started_ns = time.monotonic_ns()
-    time.sleep(0.25)
-    wait_ms = (time.monotonic_ns() - wait_started_ns) / 1_000_000
+    wait_started_ns = runner.time.monotonic_ns()
+    clock_ns += 250_000_000
+    wait_ms = (runner.time.monotonic_ns() - wait_started_ns) / 1_000_000
+    execution_ns = 75_000_000
     blocked_directory.unlink()
     resumed = resume_run(
         created["run_id"], runs=tmp_path / "runs", artifacts=tmp_path / "artifacts"
@@ -165,4 +180,15 @@ def test_resume_duration_accumulates_execution_without_counting_wait(tmp_path, m
 
     assert resumed["status"] == "succeeded"
     assert resumed["duration_ms"] >= created["duration_ms"]
+    assert resumed["duration_ms"] - created["duration_ms"] == 75.0
     assert resumed["duration_ms"] - created["duration_ms"] < wait_ms - 50
+    record_path = tmp_path / "runs" / f"{created['run_id']}.json"
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    shown = show_run(
+        created["run_id"], runs=tmp_path / "runs", artifacts=tmp_path / "artifacts"
+    )
+
+    assert resumed["duration_ms"] == shown["duration_ms"] == record["duration_ms"] == 200.0
+    assert (
+        blocked_directory / created["run_id"] / "result.txt"
+    ).read_text(encoding="utf-8") == "resume result"

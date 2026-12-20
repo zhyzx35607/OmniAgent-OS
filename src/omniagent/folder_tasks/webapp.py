@@ -302,14 +302,15 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             for item in declared
             if isinstance(item, dict) and isinstance(item.get("path"), str)
         }
-        artifacts = ArtifactViewer(self.manager).list_artifacts(run_id)
+        artifacts = ArtifactViewer(self.manager).list_artifacts(run_id, include_missing=True)
         generated_paths: set[str] = set()
         for artifact in artifacts:
             artifact_id = artifact["artifact_id"]
             artifact["id"] = artifact_id
-            artifact["status"] = "completed"
-            artifact["preview_url"] = f"/api/runs/{run_id}/artifacts/{artifact_id}/preview"
-            artifact["download_url"] = f"/api/runs/{run_id}/artifacts/{artifact_id}/download"
+            if artifact.get("status") != "missing":
+                artifact["status"] = "completed"
+                artifact["preview_url"] = f"/api/runs/{run_id}/artifacts/{artifact_id}/preview"
+                artifact["download_url"] = f"/api/runs/{run_id}/artifacts/{artifact_id}/download"
             path = artifact.get("path")
             declaration = declarations.get(path)
             if declaration is not None:

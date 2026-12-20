@@ -84,6 +84,30 @@ PYTHONPATH=src python3 -m omniagent.cli folder-tasks web \
 
 运行数据保存在 `.folder_tasks/`。打开 <http://127.0.0.1:8765/workflow-templates> 可浏览、导入和导出模板，并创建可编辑的工作流副本。
 
+### 在任务详情预览和下载文件成果
+
+以下示例使用真实的本地 CSV 合并任务，无需模型服务或密钥：
+
+1. 启动工作区后，打开 <http://127.0.0.1:8765/folder-tasks>，点击“添加文件”，选择仓库中的 `examples/delivery_bundles/image/一月.csv` 和 `examples/delivery_bundles/image/二月.csv`。将“运行方式”设为“本地合并 CSV · 不调用模型”，填写指令“合并 CSV，生成中文摘要、图表和合并表格。”，点击“运行文件任务”。
+2. 等待任务完成，在详情的“本次运行成果”中查看“CSV 本地汇总”步骤生成的 `summary.md`、`combined.csv`、`chart.png` 和 `chart.svg`；每项显示文件名、相对路径和大小。两份 CSV 各有 2 行数据（不计表头），因此中文摘要显示“合并总行数：4”；CSV 可按表格查看，图片可直接预览。
+3. 点击“查看运行成果（4）”进入独立成果页，可按步骤或类型筛选，点击“预览文件”查看中文摘要、CSV 原文或图片，再用“下载文件”保存单个原文件，或用“下载本次运行全部成果”取得 ZIP。
+
+没有文件成果时，页面会显示中文空状态说明；已生成的文件后来被移走或不可读取时，会保留该项并显示中文不可用说明，不再提供预览或下载。这些说明仅反映文件是否可用，不改变任务原有的成功或失败状态。
+
+可在仓库根目录运行以下端到端验证。脚本会自行创建两份 CSV、启动本地工作区并提交真实任务，再通过浏览器检查详情、中文预览、单文件下载与 ZIP 内容，逐字节核对下载结果，并验证无产物及文件移走后的页面状态：
+
+```sh
+export UV_PROJECT_ENVIRONMENT="${TMPDIR:-/tmp}/omniagent-venv"
+export UV_CACHE_DIR="${TMPDIR:-/tmp}/omniagent-uv-cache"
+uv sync --extra browser
+uv run python3 scripts/smoke_task_output_browser.py \
+  --output-dir "${TMPDIR:-/tmp}/omniagent-task-output-evidence"
+```
+
+优先复用已有 Chromium：用 `PLAYWRIGHT_BROWSERS_PATH` 指向已有 Playwright 浏览器缓存，或用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指向可执行文件；仅没有浏览器的新用户才需另行运行 `uv run python3 -m playwright install chromium`。
+
+`--output-dir` 指定的证据目录须位于 `$TMPDIR` 下。上例在 `${TMPDIR:-/tmp}/omniagent-task-output-evidence` 中保留输入 CSV、工作区数据、页面截图、下载文件和 `result.json`，脚本退出后不会自动删除；省略该选项时也会自动创建并保留临时证据目录，便于复核实际运行结果。
+
 ## 创建并运行第一个工作流
 
 工作区会在模板库中提供“CSV 本地文本整理”模板。打开 <http://127.0.0.1:8765/workflow-templates>，点击该模板的“创建工作流副本”，再在工作流编辑器中点击“运行工作流”。“待整理文本”字段已预填示例内容，也可替换后运行；完成后会跳转到运行详情，查看各步骤输出。这个示例仅使用本地 `copy` 和 `prefix` 操作，无需模型服务或密钥。若模板库中没有该模板，可先导入 [`local-text-template.json`](examples/batch_workflow_runs/local-text-template.json)。

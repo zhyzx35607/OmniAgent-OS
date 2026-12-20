@@ -8,6 +8,7 @@ import mimetypes
 import re
 import zipfile
 from datetime import UTC, datetime
+from os import fstat, stat_result
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
@@ -26,11 +27,15 @@ class ArtifactViewer:
     def __init__(self, manager: FolderTaskManager):
         self.manager = manager
 
-    def list_artifacts(self, run_id: str) -> list[dict[str, Any]]:
+    def list_artifacts(
+        self, run_id: str, *, include_missing: bool = False
+    ) -> list[dict[str, Any]]:
         try:
             state = self.manager.get_run(run_id)
         except KeyError:
-            return [row for row, _ in self._recipe_artifacts(run_id)]
+            return [
+                row for row, _ in self._recipe_artifacts(run_id, include_missing=include_missing)
+            ]
         run_dir = self.manager._run_dir(run_id)
         artifacts = []
 
@@ -45,10 +50,9 @@ class ArtifactViewer:
             ):
                 continue
             artifact_dir = run_dir / "artifacts"
-            blob = _file_within(artifact_dir, artifact_dir / f"{artifact_id}.blob")
-            if blob is None:
+            stat = _readable_stat(artifact_dir, artifact_dir / f"{artifact_id}.blob")
+            if stat is None and not include_missing:
                 continue
-            stat = blob.stat()
             media_type = item.get("media_type")
             if not isinstance(media_type, str) or not media_type:
                 media_type = mimetypes.guess_type(path)[0] or "application/octet-stream"
@@ -56,25 +60,28 @@ class ArtifactViewer:
                 _artifact_row(
                     artifact_id,
                     path,
-                    stat.st_size,
+                    stat.st_size if stat is not None else item.get("size"),
                     media_type,
                     source_step=item.get("source_step") or "未记录",
-                    generated_at=_iso_utc_timestamp(item.get("created_at"), stat.st_mtime),
+                    generated_at=_iso_utc_timestamp(
+                        item.get("created_at"), stat.st_mtime if stat is not None else None
+                    ),
+                    missing=stat is None,
                 )
             )
 
         for document in state.get("documents", []):
             if document.get("status") != "succeeded":
                 continue
-            result_file = document.get("result_file")
+            result_file = _relative_path(document.get("result_file"))
             source_path = _relative_path(document.get("path"))
-            if not isinstance(result_file, str) or source_path is None:
+            if result_file is None or source_path is None:
                 continue
             if PurePosixPath(result_file).name != result_file:
                 continue
             result_dir = run_dir / "results"
-            result = _file_within(result_dir, result_dir / result_file)
-            if result is None:
+            stat = _readable_stat(result_dir, result_dir / result_file)
+            if stat is None and not include_missing:
                 continue
             artifact_path = f"results/{source_path}.result.md"
             artifact_id = hashlib.sha256(
@@ -84,10 +91,13 @@ class ArtifactViewer:
                 _artifact_row(
                     artifact_id,
                     artifact_path,
-                    result.stat().st_size,
+                    stat.st_size if stat is not None else None,
                     "text/markdown",
                     source_step=document.get("source_step") or "未记录",
-                    generated_at=_iso_utc_timestamp(None, result.stat().st_mtime),
+                    generated_at=_iso_utc_timestamp(
+                        None, stat.st_mtime if stat is not None else None
+                    ),
+                    missing=stat is None,
                 )
             )
 
@@ -142,7 +152,7 @@ class ArtifactViewer:
         raise KeyError("run artifact not found")
 
     def _recipe_artifacts(
-        self, run_id: str
+        self, run_id: str, *, include_missing: bool = False
     ) -> list[tuple[dict[str, Any], dict[str, Any]]]:
         trace_path = self.manager.root / "task-recipe-traces.sqlite"
         if not trace_path.is_file():
@@ -170,8 +180,8 @@ class ArtifactViewer:
                 continue
             if reference.run_scope != run_id:
                 continue
-            blob = _file_within(store.objects, store._path(reference.digest))
-            if blob is None:
+            stat = _readable_stat(store.objects, store._path(reference.digest))
+            if stat is None and not include_missing:
                 continue
             extension = mimetypes.guess_extension(reference.media_type.split(";", 1)[0])
             filename = "result" if len(references) == 1 else f"result-{index + 1}"
@@ -185,10 +195,13 @@ class ArtifactViewer:
             row = _artifact_row(
                 artifact_id,
                 path,
-                blob.stat().st_size,
+                stat.st_size if stat is not None else reference.size,
                 reference.media_type,
                 source_step=source_step,
-                generated_at=_iso_utc_timestamp(completion.timestamp, blob.stat().st_mtime),
+                generated_at=_iso_utc_timestamp(
+                    completion.timestamp, stat.st_mtime if stat is not None else None
+                ),
+                missing=stat is None,
             )
             artifacts.append((row, reference_data))
         return artifacts
@@ -254,7 +267,18 @@ def _file_within(directory: Path, path: Path) -> Path | None:
     return resolved if resolved.is_file() and resolved.is_relative_to(root) else None
 
 
-def _iso_utc_timestamp(value: object, fallback: float) -> str:
+def _readable_stat(directory: Path, path: Path) -> stat_result | None:
+    try:
+        resolved = _file_within(directory, path)
+        if resolved is None:
+            return None
+        with resolved.open("rb") as stream:
+            return fstat(stream.fileno())
+    except OSError:
+        return None
+
+
+def _iso_utc_timestamp(value: object, fallback: float | None) -> str | None:
     try:
         if isinstance(value, bool):
             raise ValueError("boolean is not a timestamp")
@@ -268,6 +292,8 @@ def _iso_utc_timestamp(value: object, fallback: float) -> str:
         else:
             raise ValueError("unsupported timestamp")
     except (OSError, OverflowError, TypeError, ValueError):
+        if fallback is None:
+            return None
         timestamp = datetime.fromtimestamp(fallback, tz=UTC)
     return timestamp.isoformat(timespec="seconds").replace("+00:00", "Z")
 
@@ -275,11 +301,12 @@ def _iso_utc_timestamp(value: object, fallback: float) -> str:
 def _artifact_row(
     artifact_id: str,
     path: str,
-    size: int,
+    size: int | None,
     media_type: str,
     *,
     source_step: str,
-    generated_at: str,
+    generated_at: str | None,
+    missing: bool = False,
 ) -> dict[str, Any]:
     suffix = PurePosixPath(path).suffix.lower()
     base_media_type = media_type.split(";", 1)[0].strip().lower()
@@ -293,7 +320,7 @@ def _artifact_row(
         kind = "text"
     else:
         kind = "other"
-    return {
+    row = {
         "artifact_id": artifact_id,
         "name": PurePosixPath(path).name,
         "path": path,
@@ -303,6 +330,9 @@ def _artifact_row(
         "source_step": source_step,
         "generated_at": generated_at,
     }
+    if missing:
+        row.update(status="missing", missing_reason="文件已移走或无法读取")
+    return row
 
 
 def _packet_readme(state: dict[str, Any], artifacts: list[dict[str, Any]]) -> str:
