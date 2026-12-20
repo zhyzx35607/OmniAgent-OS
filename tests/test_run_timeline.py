@@ -1,16 +1,16 @@
 import json
 
 from omniagent.execution_engine import TaskState
-from omniagent.run_reports import render_run_report
 from omniagent.run_replay.runner import (
-    _ExecutionTimelineRecorder,
     _append_execution_timeline,
+    _ExecutionTimelineRecorder,
     _write_record,
     create_run,
     resume_run,
     run_timeline,
     show_run,
 )
+from omniagent.run_reports import render_run_report
 
 
 def test_timeline_recorder_keeps_each_retry_attempt_and_final_state():
