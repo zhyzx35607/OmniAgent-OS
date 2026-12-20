@@ -1,0 +1,86 @@
+{
+  "id": "35ff19dc46fa8cdee330",
+  "left": {
+    "run_id": "dddddddddddddddd",
+    "status": "completed",
+    "instruction": "二进制边界夹具（非真实执行）。",
+    "created_at": 1797806180.217312,
+    "started_at": null,
+    "completed_at": 1797806180.2173126,
+    "inputs": [],
+    "summary": "",
+    "metrics": {},
+    "artifacts": [
+      {
+        "path": "payload.bin",
+        "media_type": "application/octet-stream",
+        "size": 10,
+        "kind": "binary",
+        "missing": false,
+        "content_hash": "f821f7561589964134836d6702501cc6d27bca159ffbb5610bc732c4d555b7b0",
+        "download_url": "/api/runs/dddddddddddddddd/artifacts/4bcd877e53b7f5a6/download",
+        "preview_url": "/api/runs/dddddddddddddddd/artifacts/4bcd877e53b7f5a6/preview"
+      }
+    ],
+    "download_url": "/api/runs/dddddddddddddddd/results.zip",
+    "detail_url": "/folder-tasks?run_id=dddddddddddddddd"
+  },
+  "right": {
+    "run_id": "eeeeeeeeeeeeeeee",
+    "status": "completed",
+    "instruction": "二进制边界夹具（非真实执行）。",
+    "created_at": 1797806180.2176979,
+    "started_at": null,
+    "completed_at": 1797806180.217698,
+    "inputs": [],
+    "summary": "",
+    "metrics": {},
+    "artifacts": [
+      {
+        "path": "payload.bin",
+        "media_type": "application/octet-stream",
+        "size": 10,
+        "kind": "binary",
+        "missing": false,
+        "content_hash": "d26f4567acfd65d2253e657d6517a9939ee77bd1f2dc72f5abf8793fb3558fc4",
+        "download_url": "/api/runs/eeeeeeeeeeeeeeee/artifacts/7212e3149c83992f/download",
+        "preview_url": "/api/runs/eeeeeeeeeeeeeeee/artifacts/7212e3149c83992f/preview"
+      }
+    ],
+    "download_url": "/api/runs/eeeeeeeeeeeeeeee/results.zip",
+    "detail_url": "/folder-tasks?run_id=eeeeeeeeeeeeeeee"
+  },
+  "input_diffs": [],
+  "summary_status": "unchanged",
+  "summary_diff": null,
+  "artifacts": [
+    {
+      "path": "payload.bin",
+      "status": "changed",
+      "kind": "binary",
+      "left": {
+        "path": "payload.bin",
+        "media_type": "application/octet-stream",
+        "size": 10,
+        "kind": "binary",
+        "missing": false,
+        "content_hash": "f821f7561589964134836d6702501cc6d27bca159ffbb5610bc732c4d555b7b0",
+        "download_url": "/api/runs/dddddddddddddddd/artifacts/4bcd877e53b7f5a6/download",
+        "preview_url": "/api/runs/dddddddddddddddd/artifacts/4bcd877e53b7f5a6/preview"
+      },
+      "right": {
+        "path": "payload.bin",
+        "media_type": "application/octet-stream",
+        "size": 10,
+        "kind": "binary",
+        "missing": false,
+        "content_hash": "d26f4567acfd65d2253e657d6517a9939ee77bd1f2dc72f5abf8793fb3558fc4",
+        "download_url": "/api/runs/eeeeeeeeeeeeeeee/artifacts/7212e3149c83992f/download",
+        "preview_url": "/api/runs/eeeeeeeeeeeeeeee/artifacts/7212e3149c83992f/preview"
+      },
+      "diff": null
+    }
+  ],
+  "notes": "",
+  "preferred_run_id": null
+}

@@ -1,0 +1,188 @@
+{
+  "left_run_id": "c3631ca0f8644e1f",
+  "right_run_id": "bcc08b81e4074203",
+  "left_completed_at": 1797806179.824074,
+  "right_completed_at": 1797806179.8306208,
+  "repeated_run_id": "7e6eadd184904e19",
+  "repeated_completed_at": 1797806180.2069497,
+  "execution_entry": "FolderTaskManager.start_run(..., execution='local') + wait",
+  "synthetic_binary_fixture_run_ids": [
+    "dddddddddddddddd",
+    "eeeeeeeeeeeeeeee"
+  ],
+  "unchanged_run_files": {
+    "runs/7e6eadd184904e19/artifacts/44b2507c5590f368.blob": {
+      "size": 700,
+      "sha256": "c7dfbacb0b4491aea8686847776586d01100a9eb7bb6b03fabab72a4d6d3d843",
+      "mtime_ns": 1797806180205000000
+    },
+    "runs/7e6eadd184904e19/artifacts/9364c78d2524f9a5.blob": {
+      "size": 179,
+      "sha256": "907399635544bfcc383bf05448958641e2cd7069d87b5585b118c4ba9eef029b",
+      "mtime_ns": 1797806180205000000
+    },
+    "runs/7e6eadd184904e19/artifacts/d6aea00436a54eb8.blob": {
+      "size": 82,
+      "sha256": "c90076654f511074bb02a22dae611644036ddbed82376e35d445c6768fe41e77",
+      "mtime_ns": 1797806180205000000
+    },
+    "runs/7e6eadd184904e19/artifacts/e8b110f25ea1a65d.blob": {
+      "size": 442,
+      "sha256": "dbe58985f00ddc80da142ce8c413ac2e91d3b2e1f755cad62cbc265a91c19bfd",
+      "mtime_ns": 1797806180205000000
+    },
+    "runs/7e6eadd184904e19/inputs/part-a.csv": {
+      "size": 29,
+      "sha256": "9c25096c303e2817fca9ab771d6112f25efd761c2b5ad17fcf4d2de62b377115",
+      "mtime_ns": 1797806179833000000
+    },
+    "runs/7e6eadd184904e19/inputs/part-b.csv": {
+      "size": 20,
+      "sha256": "9cc703a01d3ce22296c6829b6319961ead5cf8eef1be30ba09a269ac28601f47",
+      "mtime_ns": 1797806179834000000
+    },
+    "runs/7e6eadd184904e19/instruction.txt": {
+      "size": 75,
+      "sha256": "4520b6e1105c962f9eae19b6ab4b330dc2324c1ea5af93afa4bfea2bbfceb94f",
+      "mtime_ns": 1797806179833000000
+    },
+    "runs/7e6eadd184904e19/state.json": {
+      "size": 2009,
+      "sha256": "0923453993664d95b0cd1f8f3b44ab9b5e23daecf94943eb19b1f971ee4cf95a",
+      "mtime_ns": 1797806180206000000
+    },
+    "runs/bcc08b81e4074203/artifacts/4d1d67a1f830f1b5.blob": {
+      "size": 169,
+      "sha256": "1a56855c54eac55c4d565f94f23b41db25baed9d48ce85ce3badde6b10aa1986",
+      "mtime_ns": 1797806179829000000
+    },
+    "runs/bcc08b81e4074203/artifacts/540411409e186eda.blob": {
+      "size": 92,
+      "sha256": "726516b673f01d84b4426cc86bca017a087775f79b4db053b24040c8ddb0969d",
+      "mtime_ns": 1797806179829000000
+    },
+    "runs/bcc08b81e4074203/inputs/part-a.csv": {
+      "size": 39,
+      "sha256": "54d6ba40969b5fc0860088944d221bf4a374a21a6242c088785b9c4ddd8a0ac5",
+      "mtime_ns": 1797806179825000000
+    },
+    "runs/bcc08b81e4074203/inputs/part-b.csv": {
+      "size": 20,
+      "sha256": "9cc703a01d3ce22296c6829b6319961ead5cf8eef1be30ba09a269ac28601f47",
+      "mtime_ns": 1797806179825000000
+    },
+    "runs/bcc08b81e4074203/instruction.txt": {
+      "size": 72,
+      "sha256": "0e8bdab939c0625d2fd87481b401128db989585e7682d493d3b6b3c1798efa9d",
+      "mtime_ns": 1797806179825000000
+    },
+    "runs/bcc08b81e4074203/state.json": {
+      "size": 1525,
+      "sha256": "ef7705fd05a57d7c9161daaa7b27044dcdca07a0c531ad539b5ba8c9f494cc00",
+      "mtime_ns": 1797806179829000000
+    },
+    "runs/c3631ca0f8644e1f/artifacts/44b2507c5590f368.blob": {
+      "size": 700,
+      "sha256": "c7dfbacb0b4491aea8686847776586d01100a9eb7bb6b03fabab72a4d6d3d843",
+      "mtime_ns": 1797806179809000000
+    },
+    "runs/c3631ca0f8644e1f/artifacts/9364c78d2524f9a5.blob": {
+      "size": 179,
+      "sha256": "907399635544bfcc383bf05448958641e2cd7069d87b5585b118c4ba9eef029b",
+      "mtime_ns": 1797806179809000000
+    },
+    "runs/c3631ca0f8644e1f/artifacts/d6aea00436a54eb8.blob": {
+      "size": 82,
+      "sha256": "c90076654f511074bb02a22dae611644036ddbed82376e35d445c6768fe41e77",
+      "mtime_ns": 1797806179809000000
+    },
+    "runs/c3631ca0f8644e1f/artifacts/e8b110f25ea1a65d.blob": {
+      "size": 442,
+      "sha256": "dbe58985f00ddc80da142ce8c413ac2e91d3b2e1f755cad62cbc265a91c19bfd",
+      "mtime_ns": 1797806179811000000
+    },
+    "runs/c3631ca0f8644e1f/inputs/part-a.csv": {
+      "size": 29,
+      "sha256": "9c25096c303e2817fca9ab771d6112f25efd761c2b5ad17fcf4d2de62b377115",
+      "mtime_ns": 1797806179801000000
+    },
+    "runs/c3631ca0f8644e1f/inputs/part-b.csv": {
+      "size": 20,
+      "sha256": "9cc703a01d3ce22296c6829b6319961ead5cf8eef1be30ba09a269ac28601f47",
+      "mtime_ns": 1797806179801000000
+    },
+    "runs/c3631ca0f8644e1f/instruction.txt": {
+      "size": 75,
+      "sha256": "4520b6e1105c962f9eae19b6ab4b330dc2324c1ea5af93afa4bfea2bbfceb94f",
+      "mtime_ns": 1797806179801000000
+    },
+    "runs/c3631ca0f8644e1f/state.json": {
+      "size": 2009,
+      "sha256": "b73255ea9ed8a0231618a678131e32134177dddb59b515f49d2206b212bd5f83",
+      "mtime_ns": 1797806179823000000
+    },
+    "runs/dddddddddddddddd/artifacts/4bcd877e53b7f5a6.blob": {
+      "size": 10,
+      "sha256": "f821f7561589964134836d6702501cc6d27bca159ffbb5610bc732c4d555b7b0",
+      "mtime_ns": 1797806180216000000
+    },
+    "runs/dddddddddddddddd/instruction.txt": {
+      "size": 45,
+      "sha256": "a77f51067dd14c90adbf9f2415c0aef40fa415efdf4450445f0aa70f7d9e4482",
+      "mtime_ns": 1797806180216000000
+    },
+    "runs/dddddddddddddddd/state.json": {
+      "size": 355,
+      "sha256": "b88d94b07b730e2ceb150afe3b14786a57fa3c2f34ee4e13d47db8b580c249ea",
+      "mtime_ns": 1797806180216000000
+    },
+    "runs/eeeeeeeeeeeeeeee/artifacts/7212e3149c83992f.blob": {
+      "size": 10,
+      "sha256": "d26f4567acfd65d2253e657d6517a9939ee77bd1f2dc72f5abf8793fb3558fc4",
+      "mtime_ns": 1797806180216000000
+    },
+    "runs/eeeeeeeeeeeeeeee/instruction.txt": {
+      "size": 45,
+      "sha256": "a77f51067dd14c90adbf9f2415c0aef40fa415efdf4450445f0aa70f7d9e4482",
+      "mtime_ns": 1797806180216000000
+    },
+    "runs/eeeeeeeeeeeeeeee/state.json": {
+      "size": 355,
+      "sha256": "285fbbe030e61bb6a9c97515dc5f0b7b4a2996ba64a21eb379e367d57e88680d",
+      "mtime_ns": 1797806180216000000
+    }
+  },
+  "run_file_bytes_and_mtimes_unchanged": true,
+  "browser_errors": [],
+  "server_pid": 196954,
+  "server_returncode": -15,
+  "server_stopped": true,
+  "server_base_url": "http://127.0.0.1:45689",
+  "expected_text_artifacts": {
+    "baseline": {
+      "summary.md": "# CSV 合并摘要\n\n合并文件数：2\n\n- `part-a.csv`：2 行\n- `part-b.csv`：1 行\n\n合并总行数：3\n\n列：item、amount、source_file\n\n数值列合计：\n- `amount`：35\n",
+      "combined.csv": "item,amount,source_file\nAlpha,10,part-a.csv\nBeta,20,part-a.csv\nGamma,5,part-b.csv\n"
+    },
+    "revision": {
+      "summary.md": "# CSV 合并摘要\n\n合并文件数：2\n\n- `part-a.csv`：2 行\n- `part-b.csv`：1 行\n\n合并总行数：3\n\n列：item、amount、source_file\n\n数值列合计：\n- 无\n",
+      "combined.csv": "item,amount,source_file\nAlpha,pending,part-a.csv\nBeta,revised,part-a.csv\nGamma,5,part-b.csv\n"
+    }
+  },
+  "checks": [
+    "real local CSV execution",
+    "run detail comparison entry",
+    "task body changes",
+    "completion times",
+    "input summaries",
+    "same-path text artifact changes",
+    "exact preset CSV and summary contents",
+    "exact output +/- line differences",
+    "expandable line diffs",
+    "SVG/PNG removal",
+    "SVG/PNG addition after swapping",
+    "identical inputs/output/artifacts from repeated real execution",
+    "binary saved-state fixtures: no inline preview, exact browser downloads",
+    "cross-run binary artifact download/preview returns 404",
+    "byte-for-byte and mtime read-only run history"
+  ]
+}

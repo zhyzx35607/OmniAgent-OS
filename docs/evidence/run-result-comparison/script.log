@@ -1,0 +1,42 @@
+2026-12-20 22:36:19,091 INFO Evidence directory (retained): <EVIDENCE_DIR>
+2026-12-20 22:36:19,825 INFO Real local run c3631ca0f8644e1f completed at 1797806179.824074; artifacts: chart.png, chart.svg, combined.csv, summary.md
+2026-12-20 22:36:19,825 INFO 已逐字节核对 baseline 的 combined.csv 与 summary.md 预设内容
+2026-12-20 22:36:19,831 INFO Real local run bcc08b81e4074203 completed at 1797806179.8306208; artifacts: combined.csv, summary.md
+2026-12-20 22:36:19,834 INFO 已逐字节核对 revision 的 combined.csv 与 summary.md 预设内容
+2026-12-20 22:36:20,216 INFO Real local run 7e6eadd184904e19 completed at 1797806180.2069497; artifacts: chart.png, chart.svg, combined.csv, summary.md
+2026-12-20 22:36:20,216 INFO 已逐字节核对 baseline 的 combined.csv 与 summary.md 预设内容
+2026-12-20 22:36:20,217 INFO Created two explicitly synthetic binary saved-state fixtures, NOT real executions
+2026-12-20 22:36:20,222 INFO Saved byte-for-byte and mtime baseline: 28 files, 9809 bytes
+2026-12-20 22:36:23,122 INFO Temporary server ready: http://127.0.0.1:45689
+2026-12-20 22:36:36,300 INFO Opened the real run detail and clicked 与其他运行对比
+2026-12-20 22:36:37,034 INFO API preserves both task bodies, completion times, inputs, and path matching
+2026-12-20 22:36:39,397 INFO UI shows both run IDs, completed statuses/times, task bodies, and input summaries
+2026-12-20 22:36:39,700 INFO UI 输出差异已核对 Alpha/Beta 的确定 +/- 内容及数值汇总变化
+2026-12-20 22:36:40,413 INFO UI 同路径产物 summary.md 已展开并核对预设 +/- 逐行差异
+2026-12-20 22:36:41,532 INFO UI 同路径产物 combined.csv 已展开并核对预设 +/- 逐行差异
+2026-12-20 22:36:41,910 INFO UI reports removed chart.svg with a working preview
+2026-12-20 22:36:42,216 INFO UI reports removed chart.png with a working preview
+2026-12-20 22:36:46,803 INFO Task detail completed comparison full-page screenshot saved
+2026-12-20 22:36:46,804 INFO Forward comparison verified and screenshot saved
+2026-12-20 22:36:47,887 INFO API preserves both task bodies, completion times, inputs, and path matching
+2026-12-20 22:36:48,927 INFO UI shows both run IDs, completed statuses/times, task bodies, and input summaries
+2026-12-20 22:36:49,500 INFO UI 输出差异已核对 Alpha/Beta 的确定 +/- 内容及数值汇总变化
+2026-12-20 22:36:50,397 INFO UI 同路径产物 summary.md 已展开并核对预设 +/- 逐行差异
+2026-12-20 22:36:51,603 INFO UI 同路径产物 combined.csv 已展开并核对预设 +/- 逐行差异
+2026-12-20 22:36:51,814 INFO UI reports added chart.svg with a working preview
+2026-12-20 22:36:52,126 INFO UI reports added chart.png with a working preview
+2026-12-20 22:36:53,436 INFO Reverse comparison verified and screenshot saved
+2026-12-20 22:36:54,199 INFO API reports unchanged inputs, output, and all four real artifacts
+2026-12-20 22:36:55,125 INFO UI shows both run IDs, completed statuses/times, task bodies, and input summaries
+2026-12-20 22:36:55,223 INFO UI explicitly reports identical inputs and text output without a line diff
+2026-12-20 22:36:56,008 INFO UI reports unchanged chart.svg with a working preview
+2026-12-20 22:36:56,498 INFO UI reports unchanged chart.png with a working preview
+2026-12-20 22:36:58,507 INFO Unchanged comparison verified and screenshot saved
+2026-12-20 22:37:00,924 INFO Binary saved-state fixtures (NOT executions): Chinese no-output state and fallback;
+2026-12-20 22:37:00,924 INFO exact browser downloads verified;
+2026-12-20 22:37:00,924 INFO and both cross-run download/preview denials (404) verified
+2026-12-20 22:37:01,997 INFO Binary-fixture comparison verified and screenshot saved
+2026-12-20 22:37:01,997 INFO No console.error, pageerror, or HTTP 5xx responses
+2026-12-20 22:37:03,093 INFO 临时服务已停止：PID=196954，退出码=-15
+2026-12-20 22:37:03,100 INFO Read-only check passed: bytes AND mtime_ns unchanged for all 28 persisted files
+2026-12-20 22:37:03,101 INFO Result comparison smoke PASSED; evidence retained at <EVIDENCE_DIR>

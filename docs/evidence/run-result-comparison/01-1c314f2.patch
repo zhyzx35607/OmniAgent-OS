@@ -1,0 +1,1343 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 4faa013e66f22d3944964ca1b883d362d1fc7b98..9fd204d314662b9344f6740460d732423fbae797 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -27,7 +27,16 @@ jobs:
+       - uses: actions/setup-python@v5
+         with:
+           python-version: "3.12"
+-      - run: python -m pip install -e '.[dev]'
++      - run: python -m pip install -e '.[dev,browser]'
++      - name: Install Chromium for browser smoke
++        run: |
++          python -m playwright install --with-deps chromium
++          python - <<'PY' >> "$GITHUB_ENV"
++          from playwright.sync_api import sync_playwright
++
++          with sync_playwright() as playwright:
++              print(f"PLAYWRIGHT_CHROMIUM_EXECUTABLE={playwright.chromium.executable_path}")
++          PY
+       - run: ruff check .
+       - name: Verify selective reexecution against full runs
+         run: python -m selective_reexecution.verify --seed 41 --graphs 200 --compare-full-reexecution
+@@ -55,6 +64,8 @@ jobs:
+         run: python scripts/smoke_run_comparison.py
+       - name: 验证任务运行结果对比入口
+         run: python scripts/smoke_run_output_compare.py
++      - name: 验证已保存运行结果的真实浏览器对比
++        run: python scripts/smoke_run_result_comparison.py
+       - run: python scripts/smoke_run_timeline.py
+       - run: python scripts/smoke_run_record_export.py
+       - name: 验证已保存运行的文件产物导出
+diff --git a/README.md b/README.md
+index 73a8792a35c04320fad2f2dfe4a6ab48e269d66c..816e934660e7ab28187510fb996a96502f6cb348 100644
+--- a/README.md
++++ b/README.md
+@@ -8,7 +8,7 @@ OmniAgent-OS 是一个轻量级 Python 智能体工作流框架。它提供可
+ - 在工作流中加入人工确认或人工输入步骤，暂停运行，等待用户审核或补充内容后继续。
+ - 在模板库保存、浏览、导入和导出工作流模板，并从模板创建可编辑副本；也可将 CSV 行或目录中的文件提交给工作流批量处理。
+ - 查看、预览、下载和打包运行成果，查询事件记录，并从检查点恢复。
+-- 从工作流运行详情选择基准运行，并排查看两次运行的阶段状态、耗时和最终输出。
++- 从工作流运行详情并排查看阶段状态、耗时和最终输出；从文件任务详情比较两次运行已保存的结果正文和同路径产物。
+ - 从运行详情页或 CLI 导出包含步骤输出、状态、耗时和最终结果的 JSON、Markdown 报告；分享前可检查并脱敏内容。
+ - 使用能力授权、JSON Schema 校验和超时控制约束工具调用；可连接支持的模型服务，也可使用无需模型的本地工作流操作。
+ 
+@@ -744,6 +744,14 @@ cat "$DEMO_DIR/comparison.md"
+ 
+ 报告会展示三次运行各自的状态、耗时、任务目标和最终结果，并按步骤列出两次重放相对基准的变化、状态、耗时、输入和输出。
+ 
++### 文件任务的已保存结果对比
++
++在文件任务工作区打开一条已完成运行的详情，点击“与其他运行对比”。当前运行会填入左侧；从同一本地工作区选择另一条已结束运行作为右侧，再点击“比较运行”。比较结果并排展示两侧运行 ID、状态、按本地时区显示的完成时间、已保存的任务说明和输入信息，可返回各自的运行详情查看原始结果。未保存的信息会明确标注，不会补写。
++
++“输出差异”按行比较实际保存的结果正文；产物按相同相对路径匹配，标出新增、删除、内容变化或未变化，文本产物可点击“展开逐行差异”。左侧是基准，`-` 表示只在左侧的行，`+` 表示只在右侧的行；交换左右后，新增与删除以及行差异的方向也会反转。图片和其他二进制产物沿用已有的查看、预览或下载入口，不生成文本差异；文件缺失时显示缺失提示。
++
++比较不会重新执行任务、调用模型推断差异含义，或补出未生成的结果。它只读取原始运行记录和已保存的输出，不修改两次运行；比较记录、备注和首选运行单独保存。此工作区采用单用户、本地权限边界，不提供账户或租户隔离：能访问同一本地服务或数据目录的人不应被视为互相隔离的用户。请保持服务仅供可信的本机使用者访问，分享报告前检查输入和结果中的敏感信息。
++
+ 将文件任务工作区中两次已结束运行的编号填入下列命令，用 `omniagent compare` 查看运行状态、任务说明、摘要、输入文件和产物。命令以只读方式读取历史运行数据。
+ 
+ ```sh
+@@ -767,6 +775,17 @@ JSON 中的 `input_diffs` 和 `artifacts` 分别列出输入文件和产物的
+ python scripts/smoke_run_output_compare.py
+ ```
+ 
++浏览器端可运行以下冒烟脚本。它创建两次真实的本地 CSV 任务运行，从运行详情进入比较，核对正文、完成时间、输入摘要、同路径文本产物的逐行差异，以及交换左右前后 SVG/PNG 产物的新增、删除和真实预览；同时检查浏览器错误与 HTTP 5xx，并按字节确认原始运行文件未被修改。无需模型服务或密钥，但需要已有 Chromium；脚本不会自动下载浏览器，可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指定现有浏览器可执行文件。
++
++```sh
++python3 -m pip install -e '.[browser]'
++python scripts/smoke_run_result_comparison.py
++```
++
++脚本在 `$TMPDIR`（未设置时使用系统临时目录）下创建 `run-result-comparison-*` 证据目录，并在日志中打印完整路径。退出后保留截图、日志及成功时生成的 `summary.json`，便于检查；不再需要时可自行删除该目录。
++
++### 本地工作流阶段比较示例
++
+ 在仓库根目录复制运行以下命令，即可用本地工作流创建两次成功运行并启动工作区。修订运行修改了任务目标、输入和前缀，可直接查看这些改动如何影响输出。示例无需模型服务或密钥。
+ 
+ ```sh
+diff --git a/docs/user-guide.md b/docs/user-guide.md
+index 2e041664f4983d17ef7b8a1f73b560df8dd04b9a..0ce01ed995df7303af146b1a16e42dea316d8b02 100644
+--- a/docs/user-guide.md
++++ b/docs/user-guide.md
+@@ -19,7 +19,7 @@ OmniAgent-OS 是一个轻量级 Python 智能体运行框架。它通过可重
+ - 为已保存的工作流设置每日或每周定时运行，可暂停、恢复或立即运行，并从运行记录查看每次执行结果。
+ - 为已保存的工作流生成专属触发链接。外部工具提交运行参数后会启动一次真实工作流运行，工作区保留触发记录并可打开对应运行详情。
+ - 从工作流运行详情复制本次输入并再次运行；可先修改参数，再查看新运行状态和结果。运行历史会关联原运行与新运行，展示参数差异并提供双方详情入口。
+-- 在运行记录中选择两次已完成的工作流运行，并排比较输入、状态、耗时、输出和产物；可从比较结果打开对应运行详情或产物。
++- 在运行记录中选择两次已结束的运行，并排比较输入、状态、耗时、已保存的结果正文和同路径产物；可从比较结果打开对应运行详情或产物。
+ - 使用 SQLite 保存事件记录，支持追踪查询、运行比较、回放、审批和检查点恢复。
+ - 通过能力授权、JSON Schema 校验和超时控制限制工具调用；通过 `LLMRouter` 接入 OpenAI、Anthropic 和 Gemini，也可显式使用本地执行器处理无需模型的任务。
+ 
+@@ -345,16 +345,29 @@ python3 scripts/smoke_delivery_browser.py --output-dir .smoke/delivery-bundles
+ OMNIAGENT_PROVIDER=local-text omniagent folder-tasks web --data-dir .folder_tasks
+ ```
+ 
+-也可运行精简浏览器冒烟验证。脚本启动本地工作区，通过真实运行记录生成两次工作流执行，再在浏览器打开比较结果，检查步骤差异以及运行详情链接：
++也可运行 CLI 冒烟验证。脚本通过本地 `run-replay` 执行器创建三次真实工作流运行，核对两次及多次运行的比较结果；它不会启动网页或浏览器，无需模型服务、密钥或浏览器依赖，退出时清理临时目录：
+ 
+ ```sh
+-python3 -m venv "${TMPDIR:-/tmp}/venv"
+-"${TMPDIR:-/tmp}/venv/bin/python" -m pip install -e '.[dev,browser]'
+-mkdir -p .tmp/pw-browsers
+-PLAYWRIGHT_BROWSERS_PATH=.tmp/pw-browsers "${TMPDIR:-/tmp}/venv/bin/python" -m playwright install chromium
+-PLAYWRIGHT_BROWSERS_PATH=.tmp/pw-browsers "${TMPDIR:-/tmp}/venv/bin/python" scripts/smoke_run_comparison.py
++python scripts/smoke_run_comparison.py
+ ```
+ 
++### 比较已保存的运行结果
++
++要检查文件任务两次运行最终留下了哪些不同的内容，在一条已完成运行的详情页点击“与其他运行对比”。当前运行会被选为左侧基准；在右侧选择同一本地工作区中的另一条已结束运行，点击“比较运行”。比较结果并排显示两侧运行 ID、状态、按本地时区显示的完成时间、已保存的任务说明及输入信息，并保留各自的运行详情入口。未记录的信息会显示对应提示。
++
++“输出差异”显示已保存结果正文的逐行变化，产物按相同相对路径匹配，标出新增、删除、内容变化或未变化；文本产物可点击“展开逐行差异”检查具体内容。`-` 表示左侧的行，`+` 表示右侧的行；交换左右后，新增和删除以及行差异的方向随之反转。图片和其他二进制文件继续使用已有的查看、预览或下载功能，不进行文本差异比较。运行没有生成结果或记录中的文件已不存在时会明确提示，不会补出内容。
++
++比较只依据实际保存的输出，不重新运行任务、不调用模型智能推断或补写结果，也不修改原始运行记录及产物；保存比较、备注和首选运行只会更新独立的比较记录。工作区以单用户本地使用为权限边界，不提供账户或租户隔离。请只让可信的本机使用者访问服务和数据目录，分享比较报告前检查其中的输入、正文与产物信息。
++
++在仓库根目录可运行浏览器冒烟验证。脚本创建两次真实的本地 CSV 任务运行，从详情页进入比较，核对正文、完成时间、输入摘要、文本产物的可展开逐行差异，以及交换左右时 SVG/PNG 产物的新增、删除和图片预览，并检查浏览器错误、HTTP 5xx 和原始运行文件按字节不变。无需模型服务或密钥，但需要已有 Chromium；脚本不自动下载浏览器，可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指定现有浏览器可执行文件。
++
++```sh
++python3 -m pip install -e '.[browser]'
++python scripts/smoke_run_result_comparison.py
++```
++
++证据保存在 `$TMPDIR`（未设置时为系统临时目录）下的 `run-result-comparison-*` 目录，完整路径会打印到日志。脚本退出后保留截图、日志及成功时生成的 `summary.json`，检查完毕后可自行删除证据目录。
++
+ 其他常用命令：
+ 
+ ```sh
+diff --git a/scripts/smoke_run_result_comparison.py b/scripts/smoke_run_result_comparison.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..47f7613f67fcd773a2df069189bb9271756dcfbc
+--- /dev/null
++++ b/scripts/smoke_run_result_comparison.py
+@@ -0,0 +1,494 @@
++#!/usr/bin/env python3
++"""Exercise saved result comparison using real local CSV runs and Chromium."""
++
++from __future__ import annotations
++
++import base64
++import json
++import logging
++import os
++import re
++import subprocess
++import sys
++import tempfile
++import time
++from pathlib import Path
++from urllib.request import urlopen
++
++ROOT = Path(__file__).resolve().parents[1]
++BROWSER_CACHE = os.environ.get(
++    "PLAYWRIGHT_BROWSERS_PATH", str(Path.home() / ".cache" / "ms-playwright")
++)
++LOGGER = logging.getLogger("run-result-comparison-smoke")
++SUMMARY_PREFIX = (
++    "# CSV 合并摘要\n\n合并文件数：2\n\n"
++    "- `part-a.csv`：2 行\n- `part-b.csv`：1 行\n\n"
++    "合并总行数：3\n\n列：item、amount、source_file\n\n数值列合计：\n"
++)
++EXPECTED_TEXT_ARTIFACTS = {
++    "baseline": {
++        "summary.md": SUMMARY_PREFIX + "- `amount`：35\n",
++        "combined.csv": (
++            "item,amount,source_file\n"
++            "Alpha,10,part-a.csv\n"
++            "Beta,20,part-a.csv\n"
++            "Gamma,5,part-b.csv\n"
++        ),
++    },
++    "revision": {
++        "summary.md": SUMMARY_PREFIX + "- 无\n",
++        "combined.csv": (
++            "item,amount,source_file\n"
++            "Alpha,pending,part-a.csv\n"
++            "Beta,revised,part-a.csv\n"
++            "Gamma,5,part-b.csv\n"
++        ),
++    },
++}
++EXPECTED_CHANGED_LINES = {
++    "baseline": {
++        "summary.md": ("- `amount`：35",),
++        "combined.csv": ("Alpha,10,part-a.csv", "Beta,20,part-a.csv"),
++    },
++    "revision": {
++        "summary.md": ("- 无",),
++        "combined.csv": ("Alpha,pending,part-a.csv", "Beta,revised,part-a.csv"),
++    },
++}
++
++
++def local_run(
++    manager, source_dir: Path, instruction: str, inputs: dict[str, str], fixture: str,
++) -> dict:
++    source_dir.mkdir()
++    attachments = []
++    for name, content in inputs.items():
++        source = source_dir / name
++        source.write_text(content, encoding="utf-8")
++        attachments.append({
++            "path": name,
++            "content_base64": base64.b64encode(source.read_bytes()).decode("ascii"),
++        })
++    started = manager.start_run(instruction, attachments=attachments, execution="local")
++    manager.wait(started["run_id"], timeout=30)
++    run = manager.get_run(started["run_id"])
++    if run["status"] != "completed" or run["execution"] != "local":
++        raise RuntimeError(f"Real local CSV execution failed: {run}")
++    if not run.get("completed_at"):
++        raise RuntimeError(f"Run {run['run_id']} has no persisted completion time")
++    artifacts = {
++        artifact["path"]: manager.artifact_content(run["run_id"], artifact["id"])[0]
++        for artifact in run["artifacts"]
++    }
++    for name in ("summary.md", "combined.csv"):
++        if not artifacts.get(name):
++            raise RuntimeError(f"Run {run['run_id']} did not produce {name}")
++        if artifacts[name] != EXPECTED_TEXT_ARTIFACTS[fixture][name].encode("utf-8"):
++            raise RuntimeError(f"真实运行 {run['run_id']} 的 {name} 不符合预设完整内容")
++    LOGGER.info(
++        "Real local run %s completed at %s; artifacts: %s",
++        run["run_id"], run["completed_at"], ", ".join(sorted(artifacts)),
++    )
++    LOGGER.info("已逐字节核对 %s 的 combined.csv 与 summary.md 预设内容", fixture)
++    return {
++        "run": run, "instruction": instruction, "inputs": inputs,
++        "artifacts": artifacts, "fixture": fixture,
++    }
++
++
++def expected_output(run: dict) -> str:
++    return "\n\n".join(EXPECTED_TEXT_ARTIFACTS[run["fixture"]].values())
++
++
++def expected_diff_lines(left: dict, right: dict, path: str) -> tuple[str, ...]:
++    paths = ("summary.md", "combined.csv") if path == "output" else (path,)
++    return (
++        f"--- left/{path}", f"+++ right/{path}",
++        *(
++            f"{prefix}{line}"
++            for prefix, run in (("-", left), ("+", right))
++            for name in paths
++            for line in EXPECTED_CHANGED_LINES[run["fixture"]][name]
++        ),
++    )
++
++
++def verify_diff_view(locator, expect, left: dict, right: dict, path: str) -> None:
++    expect(locator).to_be_visible()
++    expect(locator).to_contain_text("@@")
++    for line in expected_diff_lines(left, right, path):
++        expect(locator).to_contain_text(re.compile(rf"^{re.escape(line)}$", re.MULTILINE))
++
++
++def snapshot_runs(data_dir: Path) -> dict[str, bytes]:
++    return {
++        path.relative_to(data_dir).as_posix(): path.read_bytes()
++        for path in (data_dir / "runs").rglob("*")
++        if path.is_file()
++    }
++
++
++def stop_server(process: subprocess.Popen) -> None:
++    if process.poll() is None:
++        process.terminate()
++        try:
++            process.wait(timeout=5)
++        except subprocess.TimeoutExpired:
++            process.kill()
++            process.wait(timeout=5)
++
++
++def start_server(data_dir: Path, environment: dict[str, str], server_log) -> tuple:
++    process = subprocess.Popen(
++        [
++            sys.executable, "-u", "-m", "omniagent.cli", "folder-tasks", "web",
++            "--host", "127.0.0.1", "--port", "0", "--data-dir", str(data_dir),
++        ],
++        cwd=data_dir.parent,
++        env=environment,
++        stdout=server_log,
++        stderr=subprocess.STDOUT,
++        text=True,
++    )
++    deadline = time.monotonic() + 30
++    try:
++        while time.monotonic() < deadline:
++            output = Path(server_log.name).read_text(encoding="utf-8")
++            match = re.search(r"http://127\.0\.0\.1:(\d+)/folder-tasks", output)
++            if match:
++                base = f"http://127.0.0.1:{match.group(1)}"
++                with urlopen(f"{base}/folder-tasks", timeout=5) as response:
++                    if response.status == 200:
++                        LOGGER.info("Temporary server ready: %s", base)
++                        return process, base
++            if process.poll() is not None:
++                raise RuntimeError(f"Temporary server exited:\n{output}")
++            time.sleep(0.05)
++        raise TimeoutError("Temporary server did not start within 30 seconds")
++    except BaseException:
++        stop_server(process)
++        raise
++
++
++def verify_payload(comparison: dict, left: dict, right: dict) -> None:
++    for side, expected in (("left", left), ("right", right)):
++        actual = comparison[side]
++        for field in ("run_id", "status", "completed_at"):
++            if actual[field] != expected["run"][field]:
++                raise RuntimeError(f"Comparison changed {side} {field}: {actual[field]}")
++        if actual["instruction"] != expected["instruction"]:
++            raise RuntimeError(f"Comparison did not preserve the {side} task body")
++        actual_inputs = {item["path"]: item["text"] for item in actual["inputs"]}
++        if actual_inputs != expected["inputs"]:
++            raise RuntimeError(f"Comparison did not preserve the {side} CSV inputs")
++        if actual["summary"] != expected_output(expected):
++            raise RuntimeError(f"API 的 {side} 输出正文不符合预设 CSV 汇总与完整内容")
++    if comparison["summary_status"] != "changed" or not comparison["summary_diff"]:
++        raise RuntimeError("Real runs did not produce a visible output change")
++    for line in expected_diff_lines(left, right, "output"):
++        if line not in comparison["summary_diff"].splitlines():
++            raise RuntimeError(f"API 输出正文差异缺少预设逐行内容：{line}")
++    artifacts = {item["path"]: item for item in comparison["artifacts"]}
++    if len(artifacts) != len(comparison["artifacts"]) or set(artifacts) != {
++        "summary.md", "combined.csv", "chart.svg", "chart.png",
++    }:
++        raise RuntimeError("Comparison did not match artifacts uniquely by path")
++    for name in ("summary.md", "combined.csv"):
++        artifact = artifacts[name]
++        if artifact["status"] != "changed" or artifact["kind"] != "text":
++            raise RuntimeError(f"Expected a changed text artifact matched by path: {name}")
++        for side, expected in (("left", left), ("right", right)):
++            if artifact[side]["text"] != EXPECTED_TEXT_ARTIFACTS[expected["fixture"]][name]:
++                raise RuntimeError(f"API 同路径产物 {side} {name} 不符合预设完整内容")
++        for line in expected_diff_lines(left, right, name):
++            if line not in (artifact["diff"] or "").splitlines():
++                raise RuntimeError(f"API 同路径产物 {name} 差异缺少预设逐行内容：{line}")
++    for name in ("chart.svg", "chart.png"):
++        status = "removed" if name in left["artifacts"] else "added"
++        if artifacts[name]["status"] != status:
++            raise RuntimeError(f"Expected {status} for {name}")
++    LOGGER.info("API preserves both task bodies, completion times, inputs, and path matching")
++
++
++def verify_view(page, expect, comparison: dict, left: dict, right: dict) -> None:
++    view = page.locator("#comparison-view")
++    expect(view).to_be_visible()
++    expect(view.locator(".comparison-view-heading h2")).to_have_text(
++        f"{left['run']['run_id']} 与 {right['run']['run_id']}"
++    )
++    cards = view.locator(".comparison-run-card")
++    expect(cards).to_have_count(2)
++    for position, expected in enumerate((left, right)):
++        card = cards.nth(position)
++        label = "运行一" if position == 0 else "运行二"
++        expect(card.locator("h3")).to_have_text(f"{label} · {expected['run']['run_id']}")
++        expect(card.locator(".comparison-status")).to_have_text("已完成")
++        expect(card).to_contain_text(expected["instruction"])
++        output = card.locator(".comparison-run-field").filter(
++            has=page.get_by_role("heading", name="运行输出", exact=True)
++        )
++        expect(output.locator("pre")).to_have_text(expected_output(expected))
++        expect(card).to_contain_text("完成时间")
++        completion = card.locator(".comparison-completed-at p")
++        expect(completion).to_have_count(1)
++        expected_time = page.evaluate(
++            """timestamp => new Date(timestamp * 1000).toLocaleString("zh-CN", {
++                year: "numeric", month: "2-digit", day: "2-digit",
++                hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
++            })""",
++            expected["run"]["completed_at"],
++        )
++        expect(completion).to_have_text(expected_time)
++        inputs = card.locator(".comparison-run-field").filter(has_text="输入摘要（2 项）")
++        expect(inputs).to_have_count(1)
++        expect(inputs.locator("pre")).to_have_text(list(expected["inputs"].values()))
++        for name, content in expected["inputs"].items():
++            expect(inputs).to_contain_text(f"{name} · {len(content.encode('utf-8'))} 字节")
++    LOGGER.info("UI shows both run IDs, completed statuses/times, task bodies, and input summaries")
++
++    output_differences = view.locator(".comparison-differences").filter(
++        has=page.get_by_role("heading", name="输出差异", exact=True)
++    )
++    expect(output_differences).to_have_count(1)
++    output_diff = output_differences.locator(":scope > .comparison-diff")
++    expect(output_diff).to_have_count(1)
++    verify_diff_view(output_diff, expect, left, right, "output")
++    LOGGER.info("UI 输出差异已核对 Alpha/Beta 的确定 +/- 内容及数值汇总变化")
++
++    for name in ("summary.md", "combined.csv"):
++        artifact = view.locator(".comparison-artifact-card").filter(
++            has=page.get_by_role("heading", name=name, exact=True)
++        )
++        expect(artifact).to_have_count(1)
++        expect(artifact.locator(".comparison-artifact-heading .comparison-status")).to_have_text(
++            "内容已变化"
++        )
++        sides = artifact.locator(".comparison-artifact-side")
++        expect(sides).to_have_count(2)
++        for position, expected in enumerate((left, right)):
++            expect(sides.nth(position).locator("pre")).to_have_text(
++                EXPECTED_TEXT_ARTIFACTS[expected["fixture"]][name]
++            )
++        details = artifact.locator("details").filter(
++            has=page.locator("summary", has_text="展开逐行差异")
++        )
++        expect(details).to_have_count(1)
++        if details.get_attribute("open") is not None:
++            raise RuntimeError(f"{name} line diff should initially be collapsed")
++        details.locator("summary").click()
++        expect(details).to_have_attribute("open", "")
++        verify_diff_view(details.locator("pre"), expect, left, right, name)
++        LOGGER.info("UI 同路径产物 %s 已展开并核对预设 +/- 逐行差异", name)
++
++    artifacts = {item["path"]: item for item in comparison["artifacts"]}
++    for name in ("chart.svg", "chart.png"):
++        artifact = view.locator(".comparison-artifact-card").filter(
++            has=page.get_by_role("heading", name=name, exact=True)
++        )
++        expect(artifact).to_have_count(1)
++        removed = artifacts[name]["status"] == "removed"
++        expect(artifact.locator(".comparison-artifact-heading .comparison-status")).to_have_text(
++            "已移除" if removed else "新增"
++        )
++        sides = artifact.locator(".comparison-artifact-side")
++        present, absent = (0, 1) if removed else (1, 0)
++        expect(sides.nth(absent)).to_contain_text("此运行没有该产物。")
++        expect(sides.nth(absent).locator("img")).to_have_count(0)
++        image = sides.nth(present).get_by_role("img", name=name, exact=True)
++        expect(image).to_be_visible()
++        expect(image).to_have_js_property("complete", True)
++        if image.evaluate("element => element.naturalWidth") <= 0:
++            raise RuntimeError(f"Browser did not render the real {name} preview")
++        LOGGER.info("UI reports %s %s with a working preview", artifacts[name]["status"], name)
++
++
++def verify_browser(base: str, left: dict, right: dict, evidence: Path) -> list[str]:
++    try:
++        from playwright.sync_api import Error, expect, sync_playwright
++    except ImportError as error:
++        raise RuntimeError(
++            "This smoke requires the existing Playwright Python dependency"
++        ) from error
++
++    browser_errors: list[str] = []
++    with sync_playwright() as playwright:
++        launch_options = {}
++        executable = os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE")
++        if executable:
++            launch_options["executable_path"] = executable
++        try:
++            browser = playwright.chromium.launch(**launch_options)
++        except Error as error:
++            raise RuntimeError(
++                f"Cached Chromium is required in {BROWSER_CACHE}; no browsers are downloaded"
++            ) from error
++        page = browser.new_page(viewport={"width": 1440, "height": 1100})
++        page.set_default_timeout(15000)
++        page.on(
++            "console",
++            lambda message: browser_errors.append(f"console.error: {message.text}")
++            if message.type == "error" else None,
++        )
++        page.on("pageerror", lambda error: browser_errors.append(f"pageerror: {error}"))
++        page.on(
++            "response",
++            lambda response: browser_errors.append(f"HTTP {response.status}: {response.url}")
++            if response.status >= 500 else None,
++        )
++        try:
++            page.goto(
++                f"{base}/folder-tasks?run_id={left['run']['run_id']}", wait_until="networkidle"
++            )
++            entry = page.get_by_role("button", name="与其他运行对比", exact=True)
++            expect(entry).to_be_visible()
++            expect(entry).to_have_attribute("data-run-id", left["run"]["run_id"])
++            page.screenshot(path=str(evidence / "run-detail.png"), full_page=True)
++            entry.click()
++            expect(page.locator("#compare-left")).to_have_value(left["run"]["run_id"])
++            LOGGER.info("Opened the real run detail and clicked 与其他运行对比")
++            for label, first, second in (("forward", left, right), ("reverse", right, left)):
++                page.locator("#compare-left").select_option(first["run"]["run_id"])
++                page.locator("#compare-right").select_option(second["run"]["run_id"])
++                with page.expect_response(
++                    lambda response: response.url.endswith("/api/result-comparisons")
++                    and response.request.method == "POST"
++                ) as posted:
++                    page.get_by_role("button", name="比较运行", exact=True).click()
++                response = posted.value
++                if not response.ok:
++                    raise RuntimeError(
++                        f"Comparison API failed: {response.status} {response.text()}"
++                    )
++                comparison = response.json()
++                verify_payload(comparison, first, second)
++                verify_view(page, expect, comparison, first, second)
++                page.wait_for_load_state("networkidle")
++                page.locator("#comparison-view").screenshot(
++                    path=str(evidence / f"{label}-comparison.png")
++                )
++                LOGGER.info("%s comparison verified and screenshot saved", label.capitalize())
++            if browser_errors:
++                raise RuntimeError("Browser errors:\n" + "\n".join(browser_errors))
++            LOGGER.info("No console.error, pageerror, or HTTP 5xx responses")
++        except BaseException:
++            page.screenshot(path=str(evidence / "failure.png"), full_page=True)
++            LOGGER.error("Browser diagnostics: %s", browser_errors)
++            raise
++        finally:
++            browser.close()
++    return browser_errors
++
++
++def exercise(evidence: Path) -> None:
++    from omniagent.folder_tasks.manager import FolderTaskManager
++
++    data_dir = evidence / "runtime" / "data"
++    data_dir.parent.mkdir()
++    environment = os.environ.copy()
++    environment["PYTHONPATH"] = os.pathsep.join(
++        part for part in (str(ROOT / "src"), environment.get("PYTHONPATH", "")) if part
++    )
++    manager = FolderTaskManager(data_dir)
++    left = local_run(
++        manager, evidence / "left-csv",
++        "Combine the attached CSV files.\nTask body baseline: retain numeric amounts.",
++        {
++            "part-a.csv": "item,amount\nAlpha,10\nBeta,20\n",
++            "part-b.csv": "item,amount\nGamma,5\n",
++        },
++        "baseline",
++    )
++    right = local_run(
++        manager, evidence / "right-csv",
++        "Combine the attached CSV files.\nTask body revision: review text amounts.",
++        {
++            "part-a.csv": "item,amount\nAlpha,pending\nBeta,revised\n",
++            "part-b.csv": "item,amount\nGamma,5\n",
++        },
++        "revision",
++    )
++    if set(left["artifacts"]) != {"summary.md", "combined.csv", "chart.svg", "chart.png"}:
++        raise RuntimeError("Numeric CSV run did not produce both real chart formats")
++    if set(right["artifacts"]) != {"summary.md", "combined.csv"}:
++        raise RuntimeError("Text CSV run unexpectedly produced charts")
++    before = snapshot_runs(data_dir)
++    LOGGER.info(
++        "Saved byte-for-byte baseline: %d files, %d bytes",
++        len(before), sum(map(len, before.values())),
++    )
++    with (evidence / "server.log").open("w", encoding="utf-8") as server_log:
++        process, base = start_server(data_dir, environment, server_log)
++        try:
++            browser_errors = verify_browser(base, left, right, evidence)
++        finally:
++            stop_server(process)
++            LOGGER.info("临时服务已停止：PID=%s，退出码=%s", process.pid, process.returncode)
++            after = snapshot_runs(data_dir)
++            if after != before:
++                changed = sorted(
++                    path for path in before.keys() | after.keys()
++                    if before.get(path) != after.get(path)
++                )
++                raise RuntimeError(f"Comparison modified persisted run files: {changed}")
++            LOGGER.info(
++                "Read-only check passed: every byte of all %d persisted run files is unchanged",
++                len(before),
++            )
++    summary = {
++        "left_run_id": left["run"]["run_id"],
++        "right_run_id": right["run"]["run_id"],
++        "left_completed_at": left["run"]["completed_at"],
++        "right_completed_at": right["run"]["completed_at"],
++        "unchanged_run_files": {path: len(content) for path, content in sorted(before.items())},
++        "browser_errors": browser_errors,
++        "server_pid": process.pid,
++        "server_returncode": process.returncode,
++        "server_stopped": process.poll() is not None,
++        "server_base_url": base,
++        "expected_text_artifacts": EXPECTED_TEXT_ARTIFACTS,
++        "checks": ["real local CSV execution", "run detail comparison entry", "task body changes",
++                   "completion times", "input summaries", "same-path text artifact changes",
++                   "exact preset CSV and summary contents", "exact output +/- line differences",
++                   "expandable line diffs", "SVG/PNG removal", "SVG/PNG addition after swapping",
++                   "byte-for-byte read-only run history"],
++    }
++    (evidence / "summary.json").write_text(
++        json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
++    )
++
++
++def main() -> int:
++    sys.dont_write_bytecode = True
++    sys.path.insert(0, str(ROOT / "src"))
++    temporary_root = Path(os.environ.get("TMPDIR", tempfile.gettempdir())).expanduser().resolve()
++    temporary_root.mkdir(parents=True, exist_ok=True)
++    evidence = Path(tempfile.mkdtemp(prefix="run-result-comparison-", dir=temporary_root))
++    logging.basicConfig(
++        level=logging.INFO,
++        format="%(asctime)s %(levelname)s %(message)s",
++        handlers=[
++            logging.StreamHandler(sys.stdout),
++            logging.FileHandler(evidence / "script.log", encoding="utf-8"),
++        ],
++    )
++    LOGGER.info("Evidence directory (retained): %s", evidence)
++    temporary = temporary_root
++    os.environ.update({
++        "TMPDIR": str(temporary), "TMP": str(temporary), "TEMP": str(temporary),
++        "XDG_CACHE_HOME": str(evidence / "cache"),
++        "PLAYWRIGHT_BROWSERS_PATH": BROWSER_CACHE,
++        "PYTHONDONTWRITEBYTECODE": "1",
++        "OMNIAGENT_PROVIDER": "local-text",
++    })
++    tempfile.tempdir = str(temporary)
++    try:
++        exercise(evidence)
++    except Exception:
++        LOGGER.exception("Result comparison smoke FAILED; evidence retained at %s", evidence)
++        return 1
++    LOGGER.info("Result comparison smoke PASSED; evidence retained at %s", evidence)
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/src/omniagent/folder_tasks/web/result_compare.js b/src/omniagent/folder_tasks/web/result_compare.js
+index 74d0b7d83721966684f7f1262e16b2cbc95fd227..398ef89b5fe5b0ebb3125f9050e966eeb5260bd3 100644
+--- a/src/omniagent/folder_tasks/web/result_compare.js
++++ b/src/omniagent/folder_tasks/web/result_compare.js
+@@ -68,10 +68,9 @@ if (comparisonSection) {
+     placeholder.value = "";
+     select.append(placeholder);
+     for (const run of runs) {
+-      const detail = [localizedStatus(run.status)];
+-      if (Number.isFinite(Number(run.metrics?.elapsed_seconds))) {
+-        detail.push(formatElapsed(Number(run.metrics.elapsed_seconds)));
+-      }
++      const detail = [localizedStatus(run.status), formatCompletedAt(run.completed_at)];
++      const elapsed = runElapsed(run);
++      if (elapsed != null) detail.push(formatElapsed(elapsed));
+       const option = node("option", `${run.run_id} · ${detail.join(" · ")}`);
+       option.value = run.run_id;
+       select.append(option);
+@@ -88,12 +87,29 @@ if (comparisonSection) {
+     return remainder ? `${minutes} 分 ${remainder} 秒` : `${minutes} 分钟`;
+   }
+ 
++  function runTimestamp(value) {
++    if (value == null || (typeof value !== "number" && typeof value !== "string")) return null;
++    if (typeof value === "string" && !value.trim()) return null;
++    const seconds = Number(value);
++    const timestamp = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(value);
++    return Number.isFinite(new Date(timestamp).getTime()) ? timestamp : null;
++  }
++
++  function formatCompletedAt(value) {
++    const timestamp = runTimestamp(value);
++    if (timestamp == null) return "未记录完成时间";
++    return new Date(timestamp).toLocaleString("zh-CN", {
++      year: "numeric", month: "2-digit", day: "2-digit",
++      hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
++    });
++  }
++
+   function runElapsed(run) {
+-    const recorded = Number(run.metrics?.elapsed_seconds);
+-    if (Number.isFinite(recorded)) return recorded;
+-    const start = Number(run.started_at);
+-    const end = Number(run.completed_at);
+-    return Number.isFinite(start) && Number.isFinite(end) ? Math.max(0, end - start) : null;
++    const recorded = run.metrics?.elapsed_seconds;
++    if (recorded != null && String(recorded).trim() && Number.isFinite(Number(recorded))) return Number(recorded);
++    const start = runTimestamp(run.started_at);
++    const end = runTimestamp(run.completed_at);
++    return start != null && end != null ? Math.max(0, (end - start) / 1000) : null;
+   }
+ 
+   function runDetailUrl(run) {
+@@ -122,19 +138,23 @@ if (comparisonSection) {
+     return section;
+   }
+ 
+-  function runCard(run, comparison) {
++  function runCard(run, comparison, label) {
+     const card = node("section", undefined, "comparison-run-card");
+     const heading = node("div", undefined, "comparison-run-heading");
+-    heading.append(node("h3", run.run_id), node("span", localizedStatus(run.status), "comparison-status"));
++    heading.append(node("h3", `${label} · ${run.run_id}`), node("span", localizedStatus(run.status), "comparison-status"));
+     const detail = node("a", "打开运行详情", "text-button");
+     detail.href = runDetailUrl(run);
+     heading.append(detail);
+     card.append(heading);
+ 
++    const completed = node("section", undefined, "comparison-run-field comparison-completed-at");
++    completed.append(node("h4", "完成时间"), node("p", formatCompletedAt(run.completed_at)));
++    card.append(completed);
++
+     card.append(textBlock("工作流指令", run.instruction, "没有保存指令。"));
+     card.append(textBlock("运行输出", run.summary, "没有生成文本输出。"));
+     const inputs = node("section", undefined, "comparison-run-field");
+-    inputs.append(node("h4", `输入（${(run.inputs || []).length} 项）`));
++    inputs.append(node("h4", `输入摘要（${(run.inputs || []).length} 项）`));
+     for (const input of run.inputs || []) {
+       inputs.append(node("strong", `${input.path || "输入文件"} · ${input.size ?? 0} 字节`));
+       if (input.text !== undefined) inputs.append(node("pre", input.text));
+@@ -199,7 +219,9 @@ if (comparisonSection) {
+     pair.append(artifactSide("运行一", artifact.left), artifactSide("运行二", artifact.right));
+     card.append(pair);
+     if (artifact.kind === "text" && artifact.status !== "unchanged") {
+-      card.append(textBlock("文本差异", artifact.diff, "没有文本差异。"));
++      const difference = node("details", undefined, "comparison-run-field comparison-artifact-diff");
++      difference.append(node("summary", "展开逐行差异"), node("pre", artifact.diff || "没有文本差异。"));
++      card.append(difference);
+     }
+     return card;
+   }
+@@ -235,7 +257,10 @@ if (comparisonSection) {
+   function outputDifferences(comparison) {
+     const section = node("section", undefined, "comparison-differences");
+     section.append(node("h2", "输出差异"));
+-    if (comparison.summary_status === "unchanged") {
++    const hasOutput = [comparison.left, comparison.right].some((run) => String(run.summary || "").trim());
++    if (!hasOutput) {
++      section.append(node("p", "两次运行都没有可比较的文本输出。"));
++    } else if (comparison.summary_status === "unchanged") {
+       section.append(node("p", "两次运行的文本输出相同。"));
+     } else if (comparison.summary_diff) {
+       section.append(node("pre", comparison.summary_diff, "comparison-diff"));
+@@ -256,12 +281,13 @@ if (comparisonSection) {
+     const sameOutput = comparison.summary_status
+       ? comparison.summary_status === "unchanged"
+       : (left.summary || "") === (right.summary || "");
++    const hasOutput = [left, right].some((run) => String(run.summary || "").trim());
+     const grid = node("div", undefined, "comparison-delta-grid");
+     const items = [
+       ["输入", sameInputs ? "输入内容相同" : "输入内容不同", !sameInputs],
+       ["状态", `${localizedStatus(left.status)}${sameStatus ? " · 相同" : ` → ${localizedStatus(right.status)}`}`, !sameStatus],
+       ["耗时", leftElapsed == null && rightElapsed == null ? "未记录" : `${leftElapsed == null ? "未记录" : formatElapsed(leftElapsed)} → ${rightElapsed == null ? "未记录" : formatElapsed(rightElapsed)}`, !sameElapsed],
+-      ["输出", sameOutput ? "输出内容相同" : "输出内容不同", !sameOutput],
++      ["输出", !hasOutput ? "均无文本输出" : sameOutput ? "输出内容相同" : "输出内容不同", hasOutput && !sameOutput],
+     ];
+     for (const [title, value, changed] of items) {
+       const item = node("div", undefined, "comparison-delta");
+@@ -299,8 +325,11 @@ if (comparisonSection) {
+     );
+ 
+     const runsRow = node("div", undefined, "comparison-run-pair");
+-    runsRow.append(runCard(comparison.left, comparison), runCard(comparison.right, comparison));
+-    comparisonView.append(runsRow);
++    runsRow.append(runCard(comparison.left, comparison, "运行一"), runCard(comparison.right, comparison, "运行二"));
++    comparisonView.append(
++      node("p", "左右分别为运行一和运行二；完成时间按本地时区显示，输入和输出来自各自保存的运行记录。", "field-hint"),
++      runsRow,
++    );
+ 
+     const preference = node("div", undefined, "comparison-preference");
+     const preferredLabel = node("label", "优先采用的运行");
+diff --git a/src/omniagent/result_compare/core.py b/src/omniagent/result_compare/core.py
+index 7f0b1f4e92dbac268a2942809f6f5aa3c830abd2..875262b932c9b35097315f853bcd5d589b828d64 100644
+--- a/src/omniagent/result_compare/core.py
++++ b/src/omniagent/result_compare/core.py
+@@ -7,17 +7,18 @@ import difflib
+ import hashlib
+ import json
+ import re
++import sqlite3
+ import xml.etree.ElementTree as ET
++from contextlib import closing
+ from datetime import datetime
+ from pathlib import Path, PurePosixPath
+ from typing import Any
+ from urllib.parse import quote
+ 
+-from ..artifact_store import ArtifactStoreError
++from ..artifact_store import ArtifactRef, ArtifactStoreError
+ from ..folder_tasks.manager import FolderTaskManager
+-from ..submission import open_artifact
+-from ..task_recipes import TaskRecipeStore
+-from ..trace import EventLedger
++from ..task_recipes import TaskRecipe
++from ..trace import Event
+ 
+ IMAGE_TYPES = {
+     ".gif": "image/gif",
+@@ -42,7 +43,7 @@ class ComparisonStore:
+ 
+     def __init__(self, data_dir: str | Path, manager: FolderTaskManager | None = None):
+         self.root = Path(data_dir).expanduser().resolve()
+-        self.manager = manager or FolderTaskManager(self.root)
++        self.manager = manager
+         self.comparisons = self.root / "comparisons"
+         self.comparisons.mkdir(parents=True, exist_ok=True)
+ 
+@@ -163,12 +164,18 @@ class ComparisonStore:
+         return self.get(comparison_id)
+ 
+     def _run(self, run_id: str) -> dict[str, Any]:
++        if not isinstance(run_id, str) or not run_id:
++            raise KeyError(run_id)
++        if run_id in {".", ".."} or "/" in run_id or "\\" in run_id:
++            return self._recipe_run(run_id)
++        run_dir = _saved_path(self.root / "runs", run_id)
+         try:
+-            state = self.manager.get_run(run_id)
+-        except KeyError:
++            state = json.loads(_saved_path(run_dir, "state.json").read_text(encoding="utf-8"))
++        except FileNotFoundError:
+             return self._recipe_run(run_id)
+-        run_dir = self.root / "runs" / run_id
+-        instruction_path = run_dir / "instruction.txt"
++        if not isinstance(state, dict) or state.get("run_id") != run_id:
++            raise ValueError("saved run is invalid")
++        instruction_path = _saved_path(run_dir, "instruction.txt")
+         instruction = (
+             instruction_path.read_text(encoding="utf-8") if instruction_path.exists() else ""
+         )
+@@ -180,7 +187,7 @@ class ComparisonStore:
+             if document.get("status") != "succeeded":
+                 continue
+             try:
+-                text, _ = self.manager.result_text(run_id, document["id"])
++                text = _document_result(run_dir, document)
+             except (KeyError, OSError, ValueError):
+                 continue
+             summaries.append(text)
+@@ -205,23 +212,53 @@ class ComparisonStore:
+         }
+ 
+     def _recipe_run_ids(self) -> list[str]:
+-        store = TaskRecipeStore(self.root / "task-recipes")
+         run_ids = []
+-        for recipe in store.list():
+-            for record in store.run_history(recipe.id):
++        for _, history in self._recipe_histories():
++            for record in history:
+                 if record.get("status") in {"completed", "failed"}:
+                     run_id = record.get("run_id")
+                     if isinstance(run_id, str):
+                         run_ids.append(run_id)
+         return list(dict.fromkeys(run_ids))
+ 
++    def _recipe_histories(self) -> list[tuple[TaskRecipe, list[dict[str, Any]]]]:
++        recipes_dir = _saved_path(self.root, "task-recipes/recipes")
++        history_dir = _saved_path(self.root, "task-recipes/history")
++        histories = []
++        for path in sorted(recipes_dir.glob("*.json")):
++            definition = _saved_path(recipes_dir, path.name)
++            recipe = TaskRecipe.from_dict(json.loads(definition.read_text(encoding="utf-8")))
++            history_path = _saved_path(history_dir, f"{recipe.id}.jsonl")
++            history = (
++                [json.loads(line) for line in history_path.read_text(encoding="utf-8").splitlines()
++                 if line]
++                if history_path.exists() else []
++            )
++            histories.append((recipe, history))
++        return histories
++
++    def _recipe_events(self, run_id: str) -> list[Event]:
++        path = _saved_path(self.root, "task-recipe-traces.sqlite")
++        if not path.is_file():
++            return []
++        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as database:
++            if database.execute(
++                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='events'"
++            ).fetchone() is None:
++                return []
++            rows = database.execute(
++                "SELECT sequence, run_id, kind, timestamp, payload FROM events "
++                "WHERE run_id=? ORDER BY sequence", (run_id,),
++            ).fetchall()
++        return [Event(sequence, run, kind, stamp, json.loads(payload))
++                for sequence, run, kind, stamp, payload in rows]
++
+     def _recipe_run(self, run_id: str) -> dict[str, Any]:
+-        store = TaskRecipeStore(self.root / "task-recipes")
+         recipe = None
+         record = None
+-        for candidate in store.list():
++        for candidate, history in self._recipe_histories():
+             match = next(
+-                (item for item in store.run_history(candidate.id) if item.get("run_id") == run_id),
++                (item for item in history if item.get("run_id") == run_id),
+                 None,
+             )
+             if match is not None:
+@@ -230,13 +267,23 @@ class ComparisonStore:
+         if recipe is None or record is None:
+             raise KeyError(run_id)
+ 
+-        events = EventLedger(self.root / "task-recipe-traces.sqlite").events(run_id)
++        events = self._recipe_events(run_id)
+         submitted = next((event for event in events if event.kind == "run.submitted"), None)
+         completed = next(
+             (event for event in reversed(events) if event.kind == "run.completed"), None
+         )
+         failed = next((event for event in reversed(events) if event.kind == "run.failed"), None)
+         output = next((event for event in reversed(events) if event.kind == "llm.completed"), None)
++        instruction = submitted.payload.get("request") if submitted is not None else None
++        instruction_source = "run.submitted.request"
++        if not isinstance(instruction, str):
++            instruction = output.payload.get("prompt") if output is not None else None
++            instruction_source = "llm.completed.prompt"
++        if not isinstance(instruction, str):
++            instruction = (
++                "未保存历史指令；以下是当前模板（可能已修改）：\n\n" + recipe.instruction_template
++            )
++            instruction_source = "current_recipe_template"
+         status = "completed" if completed else "failed" if failed else record.get("status")
+         if status not in {"completed", "failed"}:
+             raise ValueError("recipe run has not finished")
+@@ -274,12 +321,13 @@ class ComparisonStore:
+             ) if isinstance(references, list) else None
+             if isinstance(reference, dict) and "digest" in reference:
+                 try:
+-                    content = open_artifact(
++                    content = _recipe_artifact_content(
+                         reference,
+                         self.root / "task-recipe-artifacts",
+-                        authorized_runs=[run_id],
++                        run_id,
+                     )
+-                except (ArtifactStoreError, KeyError, OSError, ValueError, RuntimeError):
++                except (ArtifactStoreError, KeyError, OSError, ValueError, RuntimeError,
++                        sqlite3.DatabaseError):
+                     content = None
+                 side = self._artifact_side(
+                     run_id,
+@@ -305,7 +353,8 @@ class ComparisonStore:
+         return {
+             "run_id": run_id,
+             "status": status,
+-            "instruction": recipe.instruction_template,
++            "instruction": instruction,
++            "instruction_source": instruction_source,
+             "created_at": created_at,
+             "started_at": created_at,
+             "completed_at": completed_at,
+@@ -324,8 +373,7 @@ class ComparisonStore:
+             records = []
+             for item in state.get("inputs", []):
+                 path = _logical_path(item.get("path", "input"))
+-                target = run_dir / "inputs" / Path(*PurePosixPath(path).parts)
+-                content = _read_if_file(target)
++                content = _read_saved_file(run_dir / "inputs", path)
+                 record = {
+                     "path": path,
+                     "media_type": item.get("media_type", "application/octet-stream"),
+@@ -342,8 +390,12 @@ class ComparisonStore:
+         records = []
+         for document in state.get("documents", []):
+             path = _logical_path(document.get("path", "input.txt"))
+-            source_path = run_dir / "sources" / f"{document.get('id', '')}.txt"
+-            content = _read_if_file(source_path)
++            document_id = document.get("id", "")
++            content = (
++                _read_saved_file(run_dir / "sources", f"{document_id}.txt")
++                if isinstance(document_id, str) and re.fullmatch(r"[a-f0-9]{16}", document_id)
++                else None
++            )
+             record = {"path": path, "media_type": "text/plain"}
+             if content is not None:
+                 record["size"] = len(content)
+@@ -359,12 +411,13 @@ class ComparisonStore:
+         for artifact in state.get("artifacts", []):
+             if artifact.get("status") != "completed":
+                 continue
+-            try:
+-                content, _, media_type = self.manager.artifact_content(
+-                    state["run_id"], artifact["id"]
+-                )
+-            except (KeyError, OSError, ValueError):
+-                content, media_type = None, artifact.get("media_type", "application/octet-stream")
++            artifact_id = artifact.get("id")
++            media_type = artifact.get("media_type", "application/octet-stream")
++            content = (
++                _read_saved_file(run_dir / "artifacts", f"{artifact_id}.blob")
++                if isinstance(artifact_id, str) and re.fullmatch(r"[a-f0-9]{16}", artifact_id)
++                else None
++            )
+             records.append(
+                 self._artifact_side(
+                     state["run_id"],
+@@ -382,7 +435,8 @@ class ComparisonStore:
+             if document.get("status") != "succeeded":
+                 continue
+             try:
+-                text, filename = self.manager.result_text(state["run_id"], document["id"])
++                text = _document_result(run_dir, document)
++                filename = PurePosixPath(document["path"]).name + ".result.md"
+             except (KeyError, OSError, ValueError):
+                 records.append(
+                     self._artifact_side(
+@@ -546,6 +600,128 @@ def _timestamp(value: float) -> str:
+     return datetime.fromtimestamp(value).astimezone().isoformat(timespec="seconds")
+ 
+ 
++def _saved_path(directory: Path, relative: str) -> Path:
++    if not isinstance(relative, str) or not relative:
++        raise ValueError("saved path must be relative")
++    path = PurePosixPath(relative.replace("\\", "/"))
++    if path.is_absolute() or not path.parts or ".." in path.parts:
++        raise ValueError("saved path must stay within its directory")
++    target = directory.joinpath(*path.parts)
++    if not target.resolve().is_relative_to(directory):
++        raise ValueError("saved path must stay within its directory")
++    return target
++
++
++def _read_saved_file(directory: Path, relative: str) -> bytes | None:
++    try:
++        return _read_if_file(_saved_path(directory, relative))
++    except (OSError, ValueError, RuntimeError):
++        return None
++
++
++def _document_result(run_dir: Path, document: dict[str, Any]) -> str:
++    document_id = document.get("id")
++    if (
++        document.get("status") != "succeeded"
++        or not isinstance(document_id, str)
++        or not re.fullmatch(r"[a-f0-9]{16}", document_id)
++    ):
++        raise ValueError("document has no completed result")
++    return _saved_path(run_dir / "results", document["result_file"]).read_text(encoding="utf-8")
++
++
++def _recipe_artifact_registered(root: Path, reference: ArtifactRef) -> bool:
++    index_path = _saved_path(root, "index.sqlite3")
++    if index_path.is_file():
++        with closing(sqlite3.connect(index_path.as_uri() + "?mode=ro", uri=True)) as database:
++            if database.execute("SELECT 1 FROM artifacts LIMIT 1").fetchone() is not None:
++                rows = database.execute(
++                    "SELECT artifacts.size, artifact_references.media_type, "
++                    "artifact_references.producer_run, artifact_references.run_scope, "
++                    "artifact_references.provenance_json, artifact_references.step_id "
++                    "FROM artifacts JOIN artifact_references USING (digest) "
++                    "WHERE digest=? AND run_scope=?",
++                    (reference.digest, reference.run_scope),
++                ).fetchall()
++                for size, media_type, producer, scope, provenance, step in rows:
++                    registered = ArtifactRef(
++                        digest=reference.digest,
++                        size=size,
++                        media_type=media_type,
++                        producer_run=producer,
++                        run_scope=scope,
++                        provenance=json.loads(provenance),
++                        task_id=step,
++                    )
++                    if registered.size != reference.size:
++                        raise ValueError("artifact size conflicts with its registered size")
++                return bool(rows)
++
++    legacy_path = _saved_path(root, "index.json")
++    if not legacy_path.is_file():
++        return False
++    legacy = json.loads(legacy_path.read_text(encoding="utf-8"))
++    if (
++        not isinstance(legacy, dict)
++        or legacy.get("schema_version") != 1
++        or not isinstance(legacy.get("artifacts"), dict)
++    ):
++        raise ValueError("legacy artifact metadata index has an unsupported format")
++    registrations = {}
++    for digest, record in legacy["artifacts"].items():
++        if (
++            not re.fullmatch(r"sha256:[a-f0-9]{64}", digest)
++            or not isinstance(record, dict)
++            or isinstance(record.get("size"), bool)
++            or not isinstance(record.get("size"), int)
++            or record["size"] < 0
++        ):
++            raise ValueError("legacy artifact metadata is malformed")
++        scopes = record.get("run_scopes", [])
++        if not isinstance(scopes, list) or any(
++            not isinstance(scope, str) or not scope for scope in scopes
++        ):
++            raise ValueError("legacy artifact run scopes are malformed")
++        registrations[digest] = {"size": record["size"], "run_scopes": set(scopes)}
++    manifests = _saved_path(root, "manifests")
++    for path in sorted(manifests.glob("*/*.json")):
++        saved = _saved_path(manifests, path.relative_to(manifests).as_posix())
++        manifest = ArtifactRef.from_dict(json.loads(saved.read_text(encoding="utf-8")))
++        registered = registrations.setdefault(
++            manifest.digest, {"size": manifest.size, "run_scopes": set()}
++        )
++        if registered["size"] != manifest.size:
++            raise ValueError("legacy artifact manifest size conflicts with index")
++        registered["run_scopes"].add(manifest.run_scope)
++    registered = registrations.get(reference.digest)
++    return (
++        registered is not None
++        and registered["size"] == reference.size
++        and reference.run_scope in registered["run_scopes"]
++    )
++
++
++def _recipe_artifact_content(
++    value: dict[str, Any], root: Path, run_id: str
++) -> bytes:
++    reference = ArtifactRef.from_dict(value)
++    if reference.run_scope != run_id or not _recipe_artifact_registered(root, reference):
++        raise ArtifactStoreError("artifact is not registered in its run scope")
++    digest = reference.digest.removeprefix("sha256:")
++    path = _saved_path(root, f"objects/{digest[:2]}/{digest[2:]}")
++    checksum = hashlib.sha256()
++    content = bytearray()
++    with path.open("rb") as stream:
++        while chunk := stream.read(1024 * 1024):
++            content.extend(chunk)
++            if len(content) > 1 << 30 or len(content) > reference.size:
++                raise ArtifactStoreError("artifact size exceeds reference")
++            checksum.update(chunk)
++    if len(content) != reference.size or "sha256:" + checksum.hexdigest() != reference.digest:
++        raise ArtifactStoreError("artifact bytes do not match reference")
++    return bytes(content)
++
++
+ def _read_if_file(path: Path) -> bytes | None:
+     try:
+         return path.read_bytes() if path.is_file() else None
+diff --git a/tests/test_result_compare.py b/tests/test_result_compare.py
+index 5965c627351273bb36a262d60fa7b6da09fc5476..e7f073b33fc0b33c8608befe1ad896a4c9d5bebe 100644
+--- a/tests/test_result_compare.py
++++ b/tests/test_result_compare.py
+@@ -3,10 +3,23 @@ from __future__ import annotations
+ import base64
+ import hashlib
+ import json
++from dataclasses import replace
+ from pathlib import Path
+ 
++import pytest
++
+ from omniagent.folder_tasks.manager import FolderTaskManager
+ from omniagent.result_compare import ComparisonStore
++from omniagent.task_recipes import RecipeField, TaskRecipe, TaskRecipeStore
++from omniagent.trace import EventLedger
++
++
++def _snapshot_runs(root: Path) -> dict[str, tuple[bytes, int]]:
++    return {
++        path.relative_to(root).as_posix(): (path.read_bytes(), path.stat().st_mtime_ns)
++        for path in sorted((root / "runs").rglob("*"))
++        if path.is_file()
++    }
+ 
+ 
+ def save_run(root: Path, run_id: str, artifacts: dict[str, tuple[bytes, str] | None]) -> None:
+@@ -71,8 +84,13 @@ def test_path_matching_text_diff_images_and_persisted_choice(tmp_path):
+     artifacts = {item["path"]: item for item in comparison["artifacts"]}
+ 
+     assert artifacts["shared/brief.txt"]["status"] == "changed"
+-    assert "-old line" in artifacts["shared/brief.txt"]["diff"]
+-    assert "+new line" in artifacts["shared/brief.txt"]["diff"]
++    assert artifacts["shared/brief.txt"]["diff"] == (
++        "--- left/shared/brief.txt\n"
++        "+++ right/shared/brief.txt\n"
++        "@@ -1 +1 @@\n"
++        "-old line\n"
++        "+new line\n"
++    )
+     assert artifacts["added.txt"]["status"] == "added"
+     assert artifacts["removed.bin"]["status"] == "removed"
+     assert artifacts["missing.txt"]["status"] == "missing"
+@@ -88,6 +106,20 @@ def test_path_matching_text_diff_images_and_persisted_choice(tmp_path):
+     assert reopened.create(left_id, right_id)["notes"] == "Keep the cleaner copy."
+     assert reopened.get(comparison["id"])["preferred_run_id"] == right_id
+ 
++    reversed_comparison = reopened.create(right_id, left_id)
++    reversed_artifacts = {item["path"]: item for item in reversed_comparison["artifacts"]}
++    assert reversed_comparison["left"]["run_id"] == right_id
++    assert reversed_comparison["right"]["run_id"] == left_id
++    assert reversed_artifacts["added.txt"]["status"] == "removed"
++    assert reversed_artifacts["removed.bin"]["status"] == "added"
++    assert reversed_artifacts["shared/brief.txt"]["diff"] == (
++        "--- left/shared/brief.txt\n"
++        "+++ right/shared/brief.txt\n"
++        "@@ -1 +1 @@\n"
++        "-new line\n"
++        "+old line\n"
++    )
++
+ 
+ def test_binary_artifacts_are_downloadable_without_inline_text(tmp_path):
+     left_id, right_id = "3" * 16, "4" * 16
+@@ -165,7 +197,11 @@ def test_comparison_includes_input_and_output_text_diffs(tmp_path):
+     assert "+new result" in comparison["summary_diff"]
+ 
+ 
+-def test_saved_document_run_includes_original_input_and_only_recorded_metrics(tmp_path):
++@pytest.mark.parametrize("provided_manager", [False, True])
++def test_saved_document_run_reads_legacy_and_active_history_without_side_effects(
++    tmp_path, monkeypatch, provided_manager
++):
++    manager = FolderTaskManager(tmp_path)
+     run_id, document_id = "5" * 16, "6" * 16
+     run_dir = tmp_path / "runs" / run_id
+     (run_dir / "sources").mkdir(parents=True)
+@@ -195,9 +231,70 @@ def test_saved_document_run_includes_original_input_and_only_recorded_metrics(tm
+     right_id = "7" * 16
+     save_run(tmp_path, right_id, {})
+ 
+-    run = ComparisonStore(tmp_path).create(run_id, right_id)["left"]
++    active_ids = []
++    for index, status in enumerate(
++        ("queued", "running", "paused", "cancelling", "awaiting_answer", "awaiting_approval")
++    ):
++        active_id = f"{index:016x}"
++        save_run(tmp_path, active_id, {})
++        state_path = tmp_path / "runs" / active_id / "state.json"
++        active_state = json.loads(state_path.read_text(encoding="utf-8"))
++        active_state["status"] = status
++        state_path.write_text(json.dumps(active_state), encoding="utf-8")
++        active_ids.append(active_id)
++    saved_runs = _snapshot_runs(tmp_path)
++
++    def unexpected_manager_read(*args, **kwargs):
++        raise AssertionError("comparison must not reconcile or execute saved runs")
++
++    for method in ("get_run", "result_text", "_reconcile_approvals", "_launch"):
++        monkeypatch.setattr(FolderTaskManager, method, unexpected_manager_read)
++
++    store = ComparisonStore(tmp_path, manager if provided_manager else None)
++    assert _snapshot_runs(tmp_path) == saved_runs
++    assert {item["run_id"] for item in store.list_runs()} == {run_id, right_id}
++    comparison = store.create(run_id, right_id)
++    run = comparison["left"]
+     assert run["instruction"] == "Rewrite the draft."
+     assert run["inputs"][0]["text"] == "Original draft"
+     assert run["metrics"] == {"elapsed_seconds": 1.25}
++    assert run["summary"] == "Finished draft"
+     assert run["artifacts"][0]["path"] == "results/notes/draft.txt.result.md"
+     assert run["artifacts"][0]["text"] == "Finished draft"
++    assert store.get(comparison["id"])["left"] == run
++    for active_id in active_ids:
++        with pytest.raises(ValueError, match="finished"):
++            store.create(run_id, active_id)
++    assert _snapshot_runs(tmp_path) == saved_runs
++
++
++def test_recipe_instructions_use_saved_requests_after_template_changes(tmp_path):
++    recipe = TaskRecipe.create(
++        name="Summarize",
++        instruction_template="Summarize {{document}}.",
++        fields=[RecipeField("document", "Text file", kind="attachment")],
++    )
++    recipes = TaskRecipeStore(tmp_path / "task-recipes")
++    recipes.save(recipe)
++    ledger = EventLedger(tmp_path / "task-recipe-traces.sqlite")
++    requests = {}
++    for run_id, document in (("a" * 16, "first draft"), ("b" * 16, "second draft")):
++        inputs = {"document": document}
++        requests[run_id] = recipe.render(inputs)
++        recipes.record_run(
++            recipe.id, {"run_id": run_id, "status": "completed", "inputs": inputs}
++        )
++        ledger.append(run_id, "run.submitted", 100.0, {"request": requests[run_id]})
++        ledger.append(run_id, "run.completed", 101.0, {"artifacts": []})
++
++    recipes.save(replace(recipe, instruction_template="Edited request: {{document}}"))
++    store = ComparisonStore(tmp_path)
++    assert {item["run_id"]: item["instruction"] for item in store.list_runs()} == requests
++    comparison = store.create(*requests)
++    assert comparison["left"]["instruction"] == requests[comparison["left"]["run_id"]]
++    assert comparison["right"]["instruction"] == requests[comparison["right"]["run_id"]]
++
++    recipes.save(replace(recipe, instruction_template="Another edit: {{document}}"))
++    reopened = ComparisonStore(tmp_path).get(comparison["id"])
++    assert reopened["left"]["instruction"] == comparison["left"]["instruction"]
++    assert reopened["right"]["instruction"] == comparison["right"]["instruction"]
+diff --git a/tests/test_result_compare_web.py b/tests/test_result_compare_web.py
+index b43bd12d1f78c15b192074e36b8d9a2ee53e3a58..d345e464b812e6ae40b651c39dfb2339e5a6b291 100644
+--- a/tests/test_result_compare_web.py
++++ b/tests/test_result_compare_web.py
+@@ -24,6 +24,14 @@ def _request(base_url: str, path: str, method: str = "GET", body: dict | None =
+         return response.headers, response.read()
+ 
+ 
++def _snapshot_runs(data_dir: Path) -> dict[str, tuple[bytes, int]]:
++    return {
++        path.relative_to(data_dir).as_posix(): (path.read_bytes(), path.stat().st_mtime_ns)
++        for path in sorted((data_dir / "runs").rglob("*"))
++        if path.is_file()
++    }
++
++
+ def _completed_runs(manager: FolderTaskManager, monkeypatch) -> tuple[str, str]:
+     import omniagent.folder_tasks.manager as manager_module
+ 
+@@ -87,6 +95,14 @@ def _workflow_runs_with_different_outcomes(
+ def test_workspace_saves_and_reopens_comparison_notes_preference_and_html(tmp_path, monkeypatch):
+     manager = FolderTaskManager(tmp_path / "workspace")
+     left_id, right_id = _completed_runs(manager, monkeypatch)
++    saved_runs = _snapshot_runs(manager.root)
++
++    def unexpected_manager_read(*args, **kwargs):
++        raise AssertionError("comparison routes must not reconcile or execute saved runs")
++
++    for method in ("get_run", "result_text", "_reconcile_approvals", "_launch"):
++        monkeypatch.setattr(manager, method, unexpected_manager_read)
++
+     handler = type("ComparisonHandler", (FolderTaskHandler,), {"manager": manager})
+     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+     thread = Thread(target=server.serve_forever, daemon=True)
+@@ -124,10 +140,18 @@ def test_workspace_saves_and_reopens_comparison_notes_preference_and_html(tmp_pa
+         server.server_close()
+         thread.join()
+ 
++    assert _snapshot_runs(manager.root) == saved_runs
++
+ 
+ def test_workspace_compares_workflow_inputs_outcomes_and_links(tmp_path, monkeypatch):
+     manager = FolderTaskManager(tmp_path / "workspace")
+     failed_id, completed_id = _workflow_runs_with_different_outcomes(manager, monkeypatch)
++    completed_at = {
++        run_id: json.loads(
++            (manager.root / "runs" / run_id / "state.json").read_text(encoding="utf-8")
++        )["completed_at"]
++        for run_id in (failed_id, completed_id)
++    }
+     handler = type("ComparisonHandler", (FolderTaskHandler,), {"manager": manager})
+     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+     thread = Thread(target=server.serve_forever, daemon=True)
+@@ -138,6 +162,8 @@ def test_workspace_compares_workflow_inputs_outcomes_and_links(tmp_path, monkeyp
+         runs = {item["run_id"]: item for item in json.loads(runs_bytes)["runs"]}
+         assert runs[failed_id]["status"] == "failed"
+         assert runs[completed_id]["status"] == "completed"
++        assert runs[failed_id]["completed_at"] == completed_at[failed_id]
++        assert runs[completed_id]["completed_at"] == completed_at[completed_id]
+ 
+         _, comparison_bytes = _request(
+             base,
+@@ -149,6 +175,8 @@ def test_workspace_compares_workflow_inputs_outcomes_and_links(tmp_path, monkeyp
+         left, right = comparison["left"], comparison["right"]
+         assert left["status"] == "failed"
+         assert right["status"] == "completed"
++        assert left["completed_at"] == completed_at[failed_id]
++        assert right["completed_at"] == completed_at[completed_id]
+         assert left["inputs"][0]["text"] == "original input"
+         assert right["inputs"][0]["text"] == "updated input"
+         assert left["instruction"] == right["instruction"] == "Write a concise brief"

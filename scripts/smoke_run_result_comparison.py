@@ -354,6 +354,7 @@ def verify_binary_view(page, expect, comparison: dict, fixtures: tuple[dict, dic
     artifact, = comparison["artifacts"]
     if artifact["kind"] != "binary" or artifact["status"] != "changed" or artifact["diff"]:
         raise RuntimeError("Binary fixture must show a changed artifact without a text diff")
+    expect(page.locator("#comparison-view")).to_contain_text("两次运行都没有可比较的文本输出。")
     card = page.locator("#comparison-view .comparison-artifact-card")
     expect(card).to_have_count(1)
     expect(card).to_contain_text("内容已变化")
@@ -379,7 +380,10 @@ def verify_binary_view(page, expect, comparison: dict, fixtures: tuple[dict, dic
             denied = page.request.get(urljoin(page.url, url))
             if denied.status != 404:
                 raise RuntimeError(f"Cross-run binary artifact request was not denied: {url}")
-    LOGGER.info("Binary saved-state fixtures (NOT executions): UI fallback and exact downloads;")
+    LOGGER.info(
+        "Binary saved-state fixtures (NOT executions): Chinese no-output state and fallback;"
+    )
+    LOGGER.info("exact browser downloads verified;")
     LOGGER.info("and both cross-run download/preview denials (404) verified")
 
 
@@ -461,6 +465,11 @@ def verify_browser(
                 page.locator("#comparison-view").screenshot(
                     path=str(evidence / f"{label}-comparison.png")
                 )
+                if label == "forward":
+                    page.screenshot(
+                        path=str(evidence / "detail-comparison-forward.png"), full_page=True
+                    )
+                    LOGGER.info("Task detail completed comparison full-page screenshot saved")
                 LOGGER.info("%s comparison verified and screenshot saved", label.capitalize())
             if browser_errors:
                 raise RuntimeError("Browser errors:\n" + "\n".join(browser_errors))

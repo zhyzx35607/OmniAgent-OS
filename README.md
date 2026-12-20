@@ -782,7 +782,7 @@ python3 -m pip install -e '.[browser]'
 python scripts/smoke_run_result_comparison.py
 ```
 
-脚本在 `$TMPDIR`（未设置时使用系统临时目录）下创建 `run-result-comparison-*` 证据目录，并在日志中打印完整路径。退出后保留五张截图、日志、`run-records.json`、四份比较 API 响应及成功时生成的 `summary.json`（含文件校验值和修改时间），便于检查；不再需要时可自行删除该目录。完整历史差异、权限边界及实跑证据索引见 [运行结果对比审查记录](docs/run-result-comparison-review.md)。
+脚本在 `$TMPDIR`（未设置时使用系统临时目录）下创建 `run-result-comparison-*` 证据目录，并在日志中打印完整路径。退出后保留六张截图（包括从任务详情完成比较的全页截图）、日志、`run-records.json`、四份比较 API 响应及成功时生成的 `summary.json`（含文件校验值和修改时间），便于检查；不再需要时可自行删除该目录。完整历史差异、权限边界及实跑证据索引见 [运行结果对比审查记录](docs/run-result-comparison-review.md)。
 
 ### 本地工作流阶段比较示例
 

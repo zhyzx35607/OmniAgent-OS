@@ -1,0 +1,323 @@
+{
+  "id": "5706818824b4476c67a5",
+  "left": {
+    "run_id": "c3631ca0f8644e1f",
+    "status": "completed",
+    "instruction": "Combine the attached CSV files.\nTask body baseline: retain numeric amounts.",
+    "created_at": 1797806179.8024144,
+    "started_at": 1797806179.8035674,
+    "completed_at": 1797806179.824074,
+    "inputs": [
+      {
+        "path": "part-a.csv",
+        "media_type": "text/csv",
+        "size": 29,
+        "missing": false,
+        "content_hash": "9c25096c303e2817fca9ab771d6112f25efd761c2b5ad17fcf4d2de62b377115",
+        "text": "item,amount\nAlpha,10\nBeta,20\n"
+      },
+      {
+        "path": "part-b.csv",
+        "media_type": "text/csv",
+        "size": 20,
+        "missing": false,
+        "content_hash": "9cc703a01d3ce22296c6829b6319961ead5cf8eef1be30ba09a269ac28601f47",
+        "text": "item,amount\nGamma,5\n"
+      }
+    ],
+    "summary": "# CSV 合并摘要\n\n合并文件数：2\n\n- `part-a.csv`：2 行\n- `part-b.csv`：1 行\n\n合并总行数：3\n\n列：item、amount、source_file\n\n数值列合计：\n- `amount`：35\n\n\nitem,amount,source_file\nAlpha,10,part-a.csv\nBeta,20,part-a.csv\nGamma,5,part-b.csv\n",
+    "metrics": {
+      "elapsed_seconds": 0.020506620407104492
+    },
+    "artifacts": [
+      {
+        "path": "summary.md",
+        "media_type": "text/markdown",
+        "size": 179,
+        "kind": "text",
+        "missing": false,
+        "content_hash": "907399635544bfcc383bf05448958641e2cd7069d87b5585b118c4ba9eef029b",
+        "download_url": "/api/runs/c3631ca0f8644e1f/artifacts/9364c78d2524f9a5/download",
+        "preview_url": "/api/runs/c3631ca0f8644e1f/artifacts/9364c78d2524f9a5/preview",
+        "text": "# CSV 合并摘要\n\n合并文件数：2\n\n- `part-a.csv`：2 行\n- `part-b.csv`：1 行\n\n合并总行数：3\n\n列：item、amount、source_file\n\n数值列合计：\n- `amount`：35\n"
+      },
+      {
+        "path": "combined.csv",
+        "media_type": "text/csv",
+        "size": 82,
+        "kind": "text",
+        "missing": false,
+        "content_hash": "c90076654f511074bb02a22dae611644036ddbed82376e35d445c6768fe41e77",
+        "download_url": "/api/runs/c3631ca0f8644e1f/artifacts/d6aea00436a54eb8/download",
+        "preview_url": "/api/runs/c3631ca0f8644e1f/artifacts/d6aea00436a54eb8/preview",
+        "text": "item,amount,source_file\nAlpha,10,part-a.csv\nBeta,20,part-a.csv\nGamma,5,part-b.csv\n"
+      },
+      {
+        "path": "chart.svg",
+        "media_type": "image/svg+xml",
+        "size": 700,
+        "kind": "image",
+        "missing": false,
+        "content_hash": "c7dfbacb0b4491aea8686847776586d01100a9eb7bb6b03fabab72a4d6d3d843",
+        "download_url": "/api/runs/c3631ca0f8644e1f/artifacts/44b2507c5590f368/download",
+        "preview_url": "/api/runs/c3631ca0f8644e1f/artifacts/44b2507c5590f368/preview",
+        "data_url": "data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0nMS4wJyBlbmNvZGluZz0ndXRmLTgnPz4KPG5zMDpzdmcgeG1sbnM6bnMwPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsbGVkYnk9InRpdGxlIGRlc2NyaXB0aW9uIiB3aWR0aD0iNjgwIiBoZWlnaHQ9IjExNCIgdmlld0JveD0iMCAwIDY4MCAxMTQiPjxuczA6dGl0bGUgaWQ9InRpdGxlIj5DU1Yg5pWw5YC85rGH5oC7PC9uczA6dGl0bGU+PG5zMDpkZXNjIGlkPSJkZXNjcmlwdGlvbiI+5ZCI5bm26KGo5qC85Lit5ZCE5pWw5YC85YiX55qE5oC75ZKMPC9uczA6ZGVzYz48bnMwOnJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgcng9IjEyIiBmaWxsPSIjZjdmOWZjIiAvPjxuczA6dGV4dCB4PSIxNiIgeT0iMzAiIGNsYXNzPSJoZWFkaW5nIj7mlbDlgLzliJfmsYfmgLs8L25zMDp0ZXh0PjxuczA6c3R5bGU+dGV4dHtmb250LWZhbWlseTpzeXN0ZW0tdWksc2Fucy1zZXJpZjtmaWxsOiMyMDMyNGF9LmhlYWRpbmd7Zm9udC1zaXplOjE2cHg7Zm9udC13ZWlnaHQ6NzAwfS5sYWJlbCwudmFsdWV7Zm9udC1zaXplOjEzcHh9LnZhbHVle2ZvbnQtdmFyaWFudC1udW1lcmljOnRhYnVsYXItbnVtc308L25zMDpzdHlsZT48bnMwOnRleHQgeD0iMTYiIHk9IjcyIiBjbGFzcz0ibGFiZWwiPmFtb3VudDwvbnMwOnRleHQ+PG5zMDpyZWN0IHg9IjIxMCIgeT0iNTQiIHdpZHRoPSIzNjAiIGhlaWdodD0iMjYiIHJ4PSI0IiBmaWxsPSIjMzk3NmQyIiAvPjxuczA6dGV4dCB4PSI1ODAiIHk9IjcyIiBjbGFzcz0idmFsdWUiPjM1PC9uczA6dGV4dD48L25zMDpzdmc+"
+      },
+      {
+        "path": "chart.png",
+        "media_type": "image/png",
+        "size": 442,
+        "kind": "image",
+        "missing": false,
+        "content_hash": "dbe58985f00ddc80da142ce8c413ac2e91d3b2e1f755cad62cbc265a91c19bfd",
+        "download_url": "/api/runs/c3631ca0f8644e1f/artifacts/e8b110f25ea1a65d/download",
+        "preview_url": "/api/runs/c3631ca0f8644e1f/artifacts/e8b110f25ea1a65d/preview",
+        "data_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAqgAAABECAIAAADCw1DbAAABgUlEQVR4nO3VsWkDABTFQK+VxTyolwkBF57BTT4PHdwA6vT4/XsDABGP8wIA4N8YPwCEGD8AhBg/AIQYPwCEGD8AhBg/AIQYPwCEGD8AhBg/AIQYPwCEGD8AhBg/AIQYPwCEGD8AhHw9/p/nCwDOnR90lPEDMOn8oKOMH4BJ5wcdZfwATDo/6CjjB2DS+UFHGT8Ak84POsr4AZh0ftBRxg/ApPODjjJ+ACadH3SU8QMw6fygo4wfgEnnBx1l/ABMOj/oKOMHYNL5QUcZPwCTzg86yvgBmHR+0FHGD8Ck84OOMn4AJp0fdJTxAzDp/KCjjB+ASecHHWX8AEw6P+ior8cPAOwyfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAI+QB6dNWAeQzC4wAAAABJRU5ErkJggg=="
+      }
+    ],
+    "download_url": "/api/runs/c3631ca0f8644e1f/results.zip",
+    "detail_url": "/folder-tasks?run_id=c3631ca0f8644e1f"
+  },
+  "right": {
+    "run_id": "7e6eadd184904e19",
+    "status": "completed",
+    "instruction": "Combine the attached CSV files.\nTask body baseline: retain numeric amounts.",
+    "created_at": 1797806179.835082,
+    "started_at": 1797806179.9962356,
+    "completed_at": 1797806180.2069497,
+    "inputs": [
+      {
+        "path": "part-a.csv",
+        "media_type": "text/csv",
+        "size": 29,
+        "missing": false,
+        "content_hash": "9c25096c303e2817fca9ab771d6112f25efd761c2b5ad17fcf4d2de62b377115",
+        "text": "item,amount\nAlpha,10\nBeta,20\n"
+      },
+      {
+        "path": "part-b.csv",
+        "media_type": "text/csv",
+        "size": 20,
+        "missing": false,
+        "content_hash": "9cc703a01d3ce22296c6829b6319961ead5cf8eef1be30ba09a269ac28601f47",
+        "text": "item,amount\nGamma,5\n"
+      }
+    ],
+    "summary": "# CSV 合并摘要\n\n合并文件数：2\n\n- `part-a.csv`：2 行\n- `part-b.csv`：1 行\n\n合并总行数：3\n\n列：item、amount、source_file\n\n数值列合计：\n- `amount`：35\n\n\nitem,amount,source_file\nAlpha,10,part-a.csv\nBeta,20,part-a.csv\nGamma,5,part-b.csv\n",
+    "metrics": {
+      "elapsed_seconds": 0.21071410179138184
+    },
+    "artifacts": [
+      {
+        "path": "summary.md",
+        "media_type": "text/markdown",
+        "size": 179,
+        "kind": "text",
+        "missing": false,
+        "content_hash": "907399635544bfcc383bf05448958641e2cd7069d87b5585b118c4ba9eef029b",
+        "download_url": "/api/runs/7e6eadd184904e19/artifacts/9364c78d2524f9a5/download",
+        "preview_url": "/api/runs/7e6eadd184904e19/artifacts/9364c78d2524f9a5/preview",
+        "text": "# CSV 合并摘要\n\n合并文件数：2\n\n- `part-a.csv`：2 行\n- `part-b.csv`：1 行\n\n合并总行数：3\n\n列：item、amount、source_file\n\n数值列合计：\n- `amount`：35\n"
+      },
+      {
+        "path": "combined.csv",
+        "media_type": "text/csv",
+        "size": 82,
+        "kind": "text",
+        "missing": false,
+        "content_hash": "c90076654f511074bb02a22dae611644036ddbed82376e35d445c6768fe41e77",
+        "download_url": "/api/runs/7e6eadd184904e19/artifacts/d6aea00436a54eb8/download",
+        "preview_url": "/api/runs/7e6eadd184904e19/artifacts/d6aea00436a54eb8/preview",
+        "text": "item,amount,source_file\nAlpha,10,part-a.csv\nBeta,20,part-a.csv\nGamma,5,part-b.csv\n"
+      },
+      {
+        "path": "chart.svg",
+        "media_type": "image/svg+xml",
+        "size": 700,
+        "kind": "image",
+        "missing": false,
+        "content_hash": "c7dfbacb0b4491aea8686847776586d01100a9eb7bb6b03fabab72a4d6d3d843",
+        "download_url": "/api/runs/7e6eadd184904e19/artifacts/44b2507c5590f368/download",
+        "preview_url": "/api/runs/7e6eadd184904e19/artifacts/44b2507c5590f368/preview",
+        "data_url": "data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0nMS4wJyBlbmNvZGluZz0ndXRmLTgnPz4KPG5zMDpzdmcgeG1sbnM6bnMwPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsbGVkYnk9InRpdGxlIGRlc2NyaXB0aW9uIiB3aWR0aD0iNjgwIiBoZWlnaHQ9IjExNCIgdmlld0JveD0iMCAwIDY4MCAxMTQiPjxuczA6dGl0bGUgaWQ9InRpdGxlIj5DU1Yg5pWw5YC85rGH5oC7PC9uczA6dGl0bGU+PG5zMDpkZXNjIGlkPSJkZXNjcmlwdGlvbiI+5ZCI5bm26KGo5qC85Lit5ZCE5pWw5YC85YiX55qE5oC75ZKMPC9uczA6ZGVzYz48bnMwOnJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgcng9IjEyIiBmaWxsPSIjZjdmOWZjIiAvPjxuczA6dGV4dCB4PSIxNiIgeT0iMzAiIGNsYXNzPSJoZWFkaW5nIj7mlbDlgLzliJfmsYfmgLs8L25zMDp0ZXh0PjxuczA6c3R5bGU+dGV4dHtmb250LWZhbWlseTpzeXN0ZW0tdWksc2Fucy1zZXJpZjtmaWxsOiMyMDMyNGF9LmhlYWRpbmd7Zm9udC1zaXplOjE2cHg7Zm9udC13ZWlnaHQ6NzAwfS5sYWJlbCwudmFsdWV7Zm9udC1zaXplOjEzcHh9LnZhbHVle2ZvbnQtdmFyaWFudC1udW1lcmljOnRhYnVsYXItbnVtc308L25zMDpzdHlsZT48bnMwOnRleHQgeD0iMTYiIHk9IjcyIiBjbGFzcz0ibGFiZWwiPmFtb3VudDwvbnMwOnRleHQ+PG5zMDpyZWN0IHg9IjIxMCIgeT0iNTQiIHdpZHRoPSIzNjAiIGhlaWdodD0iMjYiIHJ4PSI0IiBmaWxsPSIjMzk3NmQyIiAvPjxuczA6dGV4dCB4PSI1ODAiIHk9IjcyIiBjbGFzcz0idmFsdWUiPjM1PC9uczA6dGV4dD48L25zMDpzdmc+"
+      },
+      {
+        "path": "chart.png",
+        "media_type": "image/png",
+        "size": 442,
+        "kind": "image",
+        "missing": false,
+        "content_hash": "dbe58985f00ddc80da142ce8c413ac2e91d3b2e1f755cad62cbc265a91c19bfd",
+        "download_url": "/api/runs/7e6eadd184904e19/artifacts/e8b110f25ea1a65d/download",
+        "preview_url": "/api/runs/7e6eadd184904e19/artifacts/e8b110f25ea1a65d/preview",
+        "data_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAqgAAABECAIAAADCw1DbAAABgUlEQVR4nO3VsWkDABTFQK+VxTyolwkBF57BTT4PHdwA6vT4/XsDABGP8wIA4N8YPwCEGD8AhBg/AIQYPwCEGD8AhBg/AIQYPwCEGD8AhBg/AIQYPwCEGD8AhBg/AIQYPwCEGD8AhHw9/p/nCwDOnR90lPEDMOn8oKOMH4BJ5wcdZfwATDo/6CjjB2DS+UFHGT8Ak84POsr4AZh0ftBRxg/ApPODjjJ+ACadH3SU8QMw6fygo4wfgEnnBx1l/ABMOj/oKOMHYNL5QUcZPwCTzg86yvgBmHR+0FHGD8Ck84OOMn4AJp0fdJTxAzDp/KCjjB+ASecHHWX8AEw6P+ior8cPAOwyfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAI+QB6dNWAeQzC4wAAAABJRU5ErkJggg=="
+      }
+    ],
+    "download_url": "/api/runs/7e6eadd184904e19/results.zip",
+    "detail_url": "/folder-tasks?run_id=7e6eadd184904e19"
+  },
+  "input_diffs": [
+    {
+      "path": "part-a.csv",
+      "status": "unchanged",
+      "kind": "text",
+      "left": {
+        "path": "part-a.csv",
+        "media_type": "text/csv",
+        "size": 29,
+        "missing": false,
+        "content_hash": "9c25096c303e2817fca9ab771d6112f25efd761c2b5ad17fcf4d2de62b377115",
+        "text": "item,amount\nAlpha,10\nBeta,20\n"
+      },
+      "right": {
+        "path": "part-a.csv",
+        "media_type": "text/csv",
+        "size": 29,
+        "missing": false,
+        "content_hash": "9c25096c303e2817fca9ab771d6112f25efd761c2b5ad17fcf4d2de62b377115",
+        "text": "item,amount\nAlpha,10\nBeta,20\n"
+      },
+      "diff": null
+    },
+    {
+      "path": "part-b.csv",
+      "status": "unchanged",
+      "kind": "text",
+      "left": {
+        "path": "part-b.csv",
+        "media_type": "text/csv",
+        "size": 20,
+        "missing": false,
+        "content_hash": "9cc703a01d3ce22296c6829b6319961ead5cf8eef1be30ba09a269ac28601f47",
+        "text": "item,amount\nGamma,5\n"
+      },
+      "right": {
+        "path": "part-b.csv",
+        "media_type": "text/csv",
+        "size": 20,
+        "missing": false,
+        "content_hash": "9cc703a01d3ce22296c6829b6319961ead5cf8eef1be30ba09a269ac28601f47",
+        "text": "item,amount\nGamma,5\n"
+      },
+      "diff": null
+    }
+  ],
+  "summary_status": "unchanged",
+  "summary_diff": null,
+  "artifacts": [
+    {
+      "path": "chart.png",
+      "status": "unchanged",
+      "kind": "image",
+      "left": {
+        "path": "chart.png",
+        "media_type": "image/png",
+        "size": 442,
+        "kind": "image",
+        "missing": false,
+        "content_hash": "dbe58985f00ddc80da142ce8c413ac2e91d3b2e1f755cad62cbc265a91c19bfd",
+        "download_url": "/api/runs/c3631ca0f8644e1f/artifacts/e8b110f25ea1a65d/download",
+        "preview_url": "/api/runs/c3631ca0f8644e1f/artifacts/e8b110f25ea1a65d/preview",
+        "data_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAqgAAABECAIAAADCw1DbAAABgUlEQVR4nO3VsWkDABTFQK+VxTyolwkBF57BTT4PHdwA6vT4/XsDABGP8wIA4N8YPwCEGD8AhBg/AIQYPwCEGD8AhBg/AIQYPwCEGD8AhBg/AIQYPwCEGD8AhBg/AIQYPwCEGD8AhHw9/p/nCwDOnR90lPEDMOn8oKOMH4BJ5wcdZfwATDo/6CjjB2DS+UFHGT8Ak84POsr4AZh0ftBRxg/ApPODjjJ+ACadH3SU8QMw6fygo4wfgEnnBx1l/ABMOj/oKOMHYNL5QUcZPwCTzg86yvgBmHR+0FHGD8Ck84OOMn4AJp0fdJTxAzDp/KCjjB+ASecHHWX8AEw6P+ior8cPAOwyfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAI+QB6dNWAeQzC4wAAAABJRU5ErkJggg=="
+      },
+      "right": {
+        "path": "chart.png",
+        "media_type": "image/png",
+        "size": 442,
+        "kind": "image",
+        "missing": false,
+        "content_hash": "dbe58985f00ddc80da142ce8c413ac2e91d3b2e1f755cad62cbc265a91c19bfd",
+        "download_url": "/api/runs/7e6eadd184904e19/artifacts/e8b110f25ea1a65d/download",
+        "preview_url": "/api/runs/7e6eadd184904e19/artifacts/e8b110f25ea1a65d/preview",
+        "data_url": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAqgAAABECAIAAADCw1DbAAABgUlEQVR4nO3VsWkDABTFQK+VxTyolwkBF57BTT4PHdwA6vT4/XsDABGP8wIA4N8YPwCEGD8AhBg/AIQYPwCEGD8AhBg/AIQYPwCEGD8AhBg/AIQYPwCEGD8AhBg/AIQYPwCEGD8AhHw9/p/nCwDOnR90lPEDMOn8oKOMH4BJ5wcdZfwATDo/6CjjB2DS+UFHGT8Ak84POsr4AZh0ftBRxg/ApPODjjJ+ACadH3SU8QMw6fygo4wfgEnnBx1l/ABMOj/oKOMHYNL5QUcZPwCTzg86yvgBmHR+0FHGD8Ck84OOMn4AJp0fdJTxAzDp/KCjjB+ASecHHWX8AEw6P+ior8cPAOwyfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAIMX4ACDF+AAgxfgAI+QB6dNWAeQzC4wAAAABJRU5ErkJggg=="
+      },
+      "diff": null
+    },
+    {
+      "path": "chart.svg",
+      "status": "unchanged",
+      "kind": "image",
+      "left": {
+        "path": "chart.svg",
+        "media_type": "image/svg+xml",
+        "size": 700,
+        "kind": "image",
+        "missing": false,
+        "content_hash": "c7dfbacb0b4491aea8686847776586d01100a9eb7bb6b03fabab72a4d6d3d843",
+        "download_url": "/api/runs/c3631ca0f8644e1f/artifacts/44b2507c5590f368/download",
+        "preview_url": "/api/runs/c3631ca0f8644e1f/artifacts/44b2507c5590f368/preview",
+        "data_url": "data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0nMS4wJyBlbmNvZGluZz0ndXRmLTgnPz4KPG5zMDpzdmcgeG1sbnM6bnMwPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsbGVkYnk9InRpdGxlIGRlc2NyaXB0aW9uIiB3aWR0aD0iNjgwIiBoZWlnaHQ9IjExNCIgdmlld0JveD0iMCAwIDY4MCAxMTQiPjxuczA6dGl0bGUgaWQ9InRpdGxlIj5DU1Yg5pWw5YC85rGH5oC7PC9uczA6dGl0bGU+PG5zMDpkZXNjIGlkPSJkZXNjcmlwdGlvbiI+5ZCI5bm26KGo5qC85Lit5ZCE5pWw5YC85YiX55qE5oC75ZKMPC9uczA6ZGVzYz48bnMwOnJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgcng9IjEyIiBmaWxsPSIjZjdmOWZjIiAvPjxuczA6dGV4dCB4PSIxNiIgeT0iMzAiIGNsYXNzPSJoZWFkaW5nIj7mlbDlgLzliJfmsYfmgLs8L25zMDp0ZXh0PjxuczA6c3R5bGU+dGV4dHtmb250LWZhbWlseTpzeXN0ZW0tdWksc2Fucy1zZXJpZjtmaWxsOiMyMDMyNGF9LmhlYWRpbmd7Zm9udC1zaXplOjE2cHg7Zm9udC13ZWlnaHQ6NzAwfS5sYWJlbCwudmFsdWV7Zm9udC1zaXplOjEzcHh9LnZhbHVle2ZvbnQtdmFyaWFudC1udW1lcmljOnRhYnVsYXItbnVtc308L25zMDpzdHlsZT48bnMwOnRleHQgeD0iMTYiIHk9IjcyIiBjbGFzcz0ibGFiZWwiPmFtb3VudDwvbnMwOnRleHQ+PG5zMDpyZWN0IHg9IjIxMCIgeT0iNTQiIHdpZHRoPSIzNjAiIGhlaWdodD0iMjYiIHJ4PSI0IiBmaWxsPSIjMzk3NmQyIiAvPjxuczA6dGV4dCB4PSI1ODAiIHk9IjcyIiBjbGFzcz0idmFsdWUiPjM1PC9uczA6dGV4dD48L25zMDpzdmc+"
+      },
+      "right": {
+        "path": "chart.svg",
+        "media_type": "image/svg+xml",
+        "size": 700,
+        "kind": "image",
+        "missing": false,
+        "content_hash": "c7dfbacb0b4491aea8686847776586d01100a9eb7bb6b03fabab72a4d6d3d843",
+        "download_url": "/api/runs/7e6eadd184904e19/artifacts/44b2507c5590f368/download",
+        "preview_url": "/api/runs/7e6eadd184904e19/artifacts/44b2507c5590f368/preview",
+        "data_url": "data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0nMS4wJyBlbmNvZGluZz0ndXRmLTgnPz4KPG5zMDpzdmcgeG1sbnM6bnMwPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsbGVkYnk9InRpdGxlIGRlc2NyaXB0aW9uIiB3aWR0aD0iNjgwIiBoZWlnaHQ9IjExNCIgdmlld0JveD0iMCAwIDY4MCAxMTQiPjxuczA6dGl0bGUgaWQ9InRpdGxlIj5DU1Yg5pWw5YC85rGH5oC7PC9uczA6dGl0bGU+PG5zMDpkZXNjIGlkPSJkZXNjcmlwdGlvbiI+5ZCI5bm26KGo5qC85Lit5ZCE5pWw5YC85YiX55qE5oC75ZKMPC9uczA6ZGVzYz48bnMwOnJlY3Qgd2lkdGg9IjEwMCUiIGhlaWdodD0iMTAwJSIgcng9IjEyIiBmaWxsPSIjZjdmOWZjIiAvPjxuczA6dGV4dCB4PSIxNiIgeT0iMzAiIGNsYXNzPSJoZWFkaW5nIj7mlbDlgLzliJfmsYfmgLs8L25zMDp0ZXh0PjxuczA6c3R5bGU+dGV4dHtmb250LWZhbWlseTpzeXN0ZW0tdWksc2Fucy1zZXJpZjtmaWxsOiMyMDMyNGF9LmhlYWRpbmd7Zm9udC1zaXplOjE2cHg7Zm9udC13ZWlnaHQ6NzAwfS5sYWJlbCwudmFsdWV7Zm9udC1zaXplOjEzcHh9LnZhbHVle2ZvbnQtdmFyaWFudC1udW1lcmljOnRhYnVsYXItbnVtc308L25zMDpzdHlsZT48bnMwOnRleHQgeD0iMTYiIHk9IjcyIiBjbGFzcz0ibGFiZWwiPmFtb3VudDwvbnMwOnRleHQ+PG5zMDpyZWN0IHg9IjIxMCIgeT0iNTQiIHdpZHRoPSIzNjAiIGhlaWdodD0iMjYiIHJ4PSI0IiBmaWxsPSIjMzk3NmQyIiAvPjxuczA6dGV4dCB4PSI1ODAiIHk9IjcyIiBjbGFzcz0idmFsdWUiPjM1PC9uczA6dGV4dD48L25zMDpzdmc+"
+      },
+      "diff": null
+    },
+    {
+      "path": "combined.csv",
+      "status": "unchanged",
+      "kind": "text",
+      "left": {
+        "path": "combined.csv",
+        "media_type": "text/csv",
+        "size": 82,
+        "kind": "text",
+        "missing": false,
+        "content_hash": "c90076654f511074bb02a22dae611644036ddbed82376e35d445c6768fe41e77",
+        "download_url": "/api/runs/c3631ca0f8644e1f/artifacts/d6aea00436a54eb8/download",
+        "preview_url": "/api/runs/c3631ca0f8644e1f/artifacts/d6aea00436a54eb8/preview",
+        "text": "item,amount,source_file\nAlpha,10,part-a.csv\nBeta,20,part-a.csv\nGamma,5,part-b.csv\n"
+      },
+      "right": {
+        "path": "combined.csv",
+        "media_type": "text/csv",
+        "size": 82,
+        "kind": "text",
+        "missing": false,
+        "content_hash": "c90076654f511074bb02a22dae611644036ddbed82376e35d445c6768fe41e77",
+        "download_url": "/api/runs/7e6eadd184904e19/artifacts/d6aea00436a54eb8/download",
+        "preview_url": "/api/runs/7e6eadd184904e19/artifacts/d6aea00436a54eb8/preview",
+        "text": "item,amount,source_file\nAlpha,10,part-a.csv\nBeta,20,part-a.csv\nGamma,5,part-b.csv\n"
+      },
+      "diff": null
+    },
+    {
+      "path": "summary.md",
+      "status": "unchanged",
+      "kind": "text",
+      "left": {
+        "path": "summary.md",
+        "media_type": "text/markdown",
+        "size": 179,
+        "kind": "text",
+        "missing": false,
+        "content_hash": "907399635544bfcc383bf05448958641e2cd7069d87b5585b118c4ba9eef029b",
+        "download_url": "/api/runs/c3631ca0f8644e1f/artifacts/9364c78d2524f9a5/download",
+        "preview_url": "/api/runs/c3631ca0f8644e1f/artifacts/9364c78d2524f9a5/preview",
+        "text": "# CSV 合并摘要\n\n合并文件数：2\n\n- `part-a.csv`：2 行\n- `part-b.csv`：1 行\n\n合并总行数：3\n\n列：item、amount、source_file\n\n数值列合计：\n- `amount`：35\n"
+      },
+      "right": {
+        "path": "summary.md",
+        "media_type": "text/markdown",
+        "size": 179,
+        "kind": "text",
+        "missing": false,
+        "content_hash": "907399635544bfcc383bf05448958641e2cd7069d87b5585b118c4ba9eef029b",
+        "download_url": "/api/runs/7e6eadd184904e19/artifacts/9364c78d2524f9a5/download",
+        "preview_url": "/api/runs/7e6eadd184904e19/artifacts/9364c78d2524f9a5/preview",
+        "text": "# CSV 合并摘要\n\n合并文件数：2\n\n- `part-a.csv`：2 行\n- `part-b.csv`：1 行\n\n合并总行数：3\n\n列：item、amount、source_file\n\n数值列合计：\n- `amount`：35\n"
+      },
+      "diff": null
+    }
+  ],
+  "notes": "",
+  "preferred_run_id": null
+}
