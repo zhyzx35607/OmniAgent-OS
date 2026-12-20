@@ -6,6 +6,7 @@ import html
 import json
 import re
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 from ..task_recipes import redact_credentials
@@ -20,6 +21,8 @@ _STATUS_LABELS = {
     "cancelled": "已取消",
     "skipped": "已跳过",
     "missing": "缺失",
+    "timed_out": "超时",
+    "rejected": "已拒绝",
 }
 _ATTEMPT_KIND_LABELS = {
     "original": "原始执行",
@@ -53,6 +56,92 @@ def render_run_report(
     if format == "html":
         return _render_html(run)
     raise ValueError("报告格式必须是 json、markdown 或 html。")
+
+
+def render_handoff_report(
+    run: Mapping[str, Any],
+    timeline: Mapping[str, Any] | None = None,
+    *,
+    artifacts_root: str | Path | None = None,
+) -> str:
+    """Render a concise Markdown handoff for a saved workflow run."""
+    if not isinstance(run, Mapping):
+        raise ValueError("运行详情必须是对象。")
+    if timeline is not None and not isinstance(timeline, Mapping):
+        raise ValueError("运行时间线必须是对象。")
+
+    workflow = _mapping(run.get("workflow"))
+    goal = _task_goal(run, workflow)
+    root = _resolved_path(artifacts_root) if artifacts_root is not None else None
+    steps = _run_steps(run)
+    events = _handoff_timeline_events(timeline)
+    successful_steps = [step for step in steps if step.get("status") == "succeeded"]
+    failed_steps = _handoff_failures(run, steps)
+    artifacts, missing_artifacts = _handoff_artifacts(run, steps, root)
+
+    lines = [
+        "# 运行交接报告",
+        "",
+        f"- 运行 ID：{_handoff_text(_text(run.get('run_id'), '未知'), limit=120)}",
+        f"- 状态：{_handoff_text(_status(run.get('status')), limit=80)}",
+        f"- 工作流：{_handoff_text(_workflow_name(workflow), limit=160)}",
+    ]
+    if run.get("created_at") not in (None, ""):
+        lines.append(f"- 创建时间：{_handoff_text(run['created_at'], limit=100)}")
+    if run.get("duration_ms") is not None:
+        lines.append(f"- 运行耗时：{_duration(run.get('duration_ms'))}")
+
+    lines.extend(["", "## 任务目标", ""])
+    lines.append(_code_block(_handoff_text(goal)) if goal not in (None, "") else "未记录任务目标。")
+
+    lines.extend(["", "## 已完成输出", ""])
+    if successful_steps:
+        for index, step in enumerate(successful_steps, 1):
+            step_id = _step_id(step, index)
+            summary = _handoff_output_summary(step.get("output"))
+            lines.append(f"- {_handoff_text(step_id, limit=120)}：{summary}")
+    else:
+        lines.append("没有成功步骤输出。")
+
+    lines.extend(["", "## 实际执行时间线", ""])
+    if events:
+        lines.extend(events)
+    else:
+        lines.append("未记录实际执行事件。")
+
+    lines.extend(["", "## 失败步骤", ""])
+    if failed_steps:
+        for step_id, status, error in failed_steps:
+            detail = f"- {_handoff_text(step_id, limit=120)}：{_handoff_status(status)}"
+            if error:
+                detail += f"，{_single_line(error)}"
+            lines.append(detail)
+    elif run.get("status") in ("failed", "失败"):
+        lines.append("运行失败，但未记录具体失败步骤。")
+    elif run.get("status") in ("timed_out", "超时"):
+        lines.append("运行超时，但未记录具体超时步骤。")
+    else:
+        lines.append("没有失败或超时步骤。")
+
+    lines.extend(["", "## 文件产物", ""])
+    if artifacts:
+        lines.extend(
+            f"- {_handoff_text(name, limit=120)}：{_inline_code(_handoff_text(path, limit=200))}"
+            for name, path in artifacts
+        )
+    else:
+        lines.append("未发现可读取的文件产物。")
+    if missing_artifacts:
+        for name, path in missing_artifacts:
+            safe_name = _handoff_text(name, limit=120)
+            safe_path = _inline_code(_handoff_text(path, limit=200))
+            lines.append(f"- 缺失文件产物：{safe_name}（{safe_path}）")
+    elif artifacts:
+        lines.append("- 缺失产物：无")
+    else:
+        lines.append("- 缺失产物：没有可核对的文件路径")
+
+    return "\n".join(lines) + "\n"
 
 
 def _render_json(run: Mapping[str, Any]) -> str:
@@ -504,6 +593,283 @@ def _mapping(value: Any) -> Mapping[str, Any]:
     return value if isinstance(value, Mapping) else {}
 
 
+def _handoff_text(value: Any, *, limit: int = 240) -> str:
+    sanitized = _sanitize(value)
+    text = " ".join(_value_text(sanitized).split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def _handoff_output_summary(output: Any) -> str:
+    if output is None:
+        return "无输出内容"
+    if isinstance(output, Mapping):
+        if isinstance(output.get("path"), str) and output.get("path"):
+            filename = output.get("filename")
+            if isinstance(filename, str) and filename:
+                return f"已生成文件 {_handoff_filename(filename)}"
+            return "已生成文件产物"
+        selected = {}
+        for key, value in output.items():
+            if isinstance(key, str) and _omit_handoff_field(key):
+                continue
+            if isinstance(key, str) and _omit_handoff_path_field(key):
+                continue
+            selected[key] = _handoff_public_value(value)
+            if len(selected) == 3:
+                break
+        if not selected:
+            return "有输出，内容已省略"
+        return _handoff_text(selected)
+    if isinstance(output, Sequence) and not isinstance(output, str | bytes):
+        public_values = [_handoff_public_value(item) for item in output[:3]]
+        return _handoff_text(public_values)
+    return _handoff_text(output)
+
+
+def _handoff_public_value(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {
+            key: _handoff_public_value(item)
+            for key, item in value.items()
+            if not isinstance(key, str)
+            or (not _omit_handoff_field(key) and not _omit_handoff_path_field(key))
+        }
+    if isinstance(value, Sequence) and not isinstance(value, str | bytes):
+        return [_handoff_public_value(item) for item in value[:3]]
+    return _sanitize(value)
+
+
+def _omit_handoff_field(field: str) -> bool:
+    normalized = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", field).lower()
+    return _is_environment_field(field) or bool(
+        re.search(r"(?:^|[^a-z0-9])(?:prompt|input|log|logs)(?:$|[^a-z0-9])", normalized)
+    )
+
+
+def _omit_handoff_path_field(field: str) -> bool:
+    normalized = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", field).lower()
+    parts = re.split(r"[^a-z0-9]+", normalized)
+    path_fields = {"path", "paths", "directory", "directories", "dir", "cwd", "workdir"}
+    return bool(path_fields & set(parts)) or normalized.replace("_", "").endswith("path")
+
+
+def _handoff_filename(value: Any) -> str:
+    text = _handoff_text(value, limit=120).replace("\\", "/")
+    return text.rsplit("/", 1)[-1] or "未知文件"
+
+
+def _handoff_timeline_events(timeline: Mapping[str, Any] | None) -> list[str]:
+    if timeline is None:
+        return []
+    steps = _steps(timeline.get("steps"))
+    actual = []
+    for index, step in enumerate(steps, 1):
+        order = step.get("start_order")
+        started_at = step.get("started_at")
+        if started_at is None:
+            started_at = step.get("step_started_at")
+        duration_ms = step.get("duration_ms")
+        has_order = isinstance(order, (int, float)) and not isinstance(order, bool)
+        has_start_time = started_at not in (None, "")
+        has_duration = isinstance(duration_ms, (int, float)) and not isinstance(duration_ms, bool)
+        if not (has_order or has_start_time or has_duration):
+            continue
+        actual.append((index, step, order, started_at, duration_ms))
+
+    actual.sort(key=lambda event: (
+        not (isinstance(event[2], (int, float)) and not isinstance(event[2], bool)),
+        event[2] if isinstance(event[2], (int, float)) and not isinstance(event[2], bool) else 0,
+        event[0],
+    ))
+    result = []
+    for fallback_index, step, order, started_at, duration_ms in actual:
+        labels = []
+        if isinstance(order, (int, float)) and not isinstance(order, bool):
+            labels.append(f"顺序 {_handoff_text(order, limit=40)}")
+        labels.append(f"步骤 {_handoff_text(_step_id(step, fallback_index), limit=120)}")
+        labels.append(f"状态 {_status(step.get('status'))}")
+        if started_at not in (None, ""):
+            labels.append(f"开始 {_handoff_text(started_at, limit=80)}")
+        if isinstance(duration_ms, (int, float)) and not isinstance(duration_ms, bool):
+            labels.append(f"耗时 {_duration(duration_ms)}")
+        result.append("- " + "；".join(labels))
+    return result
+
+
+def _handoff_failures(
+    run: Mapping[str, Any], steps: Sequence[Mapping[str, Any]]
+) -> list[tuple[str, str, str]]:
+    failures: list[tuple[str, str, str]] = []
+    seen_step_ids: set[str] = set()
+    reported = run.get("失败步骤")
+    if isinstance(reported, Sequence) and not isinstance(reported, str | bytes):
+        for item in reported:
+            if not isinstance(item, Mapping):
+                continue
+            step_id = item.get("步骤ID", item.get("step_id"))
+            if step_id in (None, ""):
+                continue
+            status = item.get("状态", item.get("status", "failed"))
+            if not _is_handoff_failure_status(status):
+                continue
+            error = item.get("错误", item.get("error"))
+            safe_step_id = _handoff_text(step_id, limit=120)
+            safe_error = _handoff_text(error) if error else ""
+            failures.append((safe_step_id, _handoff_status(status), safe_error))
+            seen_step_ids.add(safe_step_id)
+
+    for index, step in enumerate(steps, 1):
+        status = step.get("status")
+        if not _is_handoff_failure_status(status):
+            continue
+        safe_step_id = _handoff_text(_step_id(step, index), limit=120)
+        if safe_step_id in seen_step_ids:
+            continue
+        error = step.get("error")
+        failures.append((
+            safe_step_id,
+            _handoff_status(status),
+            _handoff_text(error) if error else "",
+        ))
+        seen_step_ids.add(safe_step_id)
+    return failures
+
+
+def _is_handoff_failure_status(value: Any) -> bool:
+    return value in ("failed", "timed_out", "失败", "超时")
+
+
+def _handoff_status(value: Any) -> str:
+    if value == "失败":
+        return "失败"
+    if value == "超时":
+        return "超时"
+    return _status(value)
+
+
+def _handoff_artifacts(
+    run: Mapping[str, Any],
+    steps: Sequence[Mapping[str, Any]],
+    root: Path | None,
+) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    artifacts: list[tuple[str, str]] = []
+    missing: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    def add(path_value: Any, name_value: Any = None, *, missing_hint: bool = False) -> None:
+        if not isinstance(path_value, str) or not path_value.strip():
+            return
+        path = Path(path_value).expanduser()
+        resolved = _artifact_candidate(path, root)
+        try:
+            key = str(resolved.resolve())
+        except (OSError, RuntimeError):
+            key = path.as_posix()
+        if key in seen:
+            return
+        seen.add(key)
+        scoped = _artifact_is_within_root(path, root)
+        exists = scoped and _is_readable_file(resolved)
+        display_path = _handoff_artifact_path(path, root, resolved)
+        name = _handoff_filename(name_value or path.name)
+        if exists:
+            artifacts.append((name, display_path))
+        elif missing_hint:
+            missing.append((name, display_path))
+
+    reported = run.get("已生成成果")
+    if isinstance(reported, Sequence) and not isinstance(reported, str | bytes):
+        for item in reported:
+            if isinstance(item, Mapping):
+                add(
+                    item.get("位置", item.get("path")),
+                    item.get("名称", item.get("filename")),
+                    missing_hint=True,
+                )
+
+    reported_paths = run.get("已生成成果路径")
+    if isinstance(reported_paths, Sequence) and not isinstance(reported_paths, str | bytes):
+        for path in reported_paths:
+            add(path, missing_hint=True)
+
+    workflow = _mapping(run.get("workflow"))
+    write_file_steps = set()
+    tasks = workflow.get("tasks")
+    if isinstance(tasks, Sequence) and not isinstance(tasks, str | bytes):
+        for task in tasks:
+            if not isinstance(task, Mapping):
+                continue
+            payload = _mapping(task.get("payload"))
+            task_id = task.get("id", task.get("task_id"))
+            if payload.get("operation") == "write_file" and isinstance(task_id, str):
+                write_file_steps.add(task_id)
+    for index, step in enumerate(steps, 1):
+        if step.get("status") != "succeeded" or _step_id(step, index) not in write_file_steps:
+            continue
+        output = _mapping(step.get("output"))
+        path_value = output.get("path")
+        add(path_value, output.get("filename"), missing_hint=True)
+
+    return artifacts, missing
+
+
+def _resolved_path(value: str | Path | None) -> Path | None:
+    if value is None:
+        return None
+    try:
+        return Path(value).expanduser().resolve()
+    except (OSError, RuntimeError, TypeError, ValueError):
+        return Path(value).expanduser()
+
+
+def _artifact_candidate(path: Path, root: Path | None) -> Path:
+    if path.is_absolute():
+        return path
+    return root / path if root is not None else path
+
+
+def _artifact_is_within_root(path: Path, root: Path | None) -> bool:
+    if root is None or path.is_absolute():
+        return True
+    try:
+        (root / path).resolve().relative_to(root)
+        return True
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _is_readable_file(path: Path) -> bool:
+    try:
+        if not path.is_file():
+            return False
+        with path.open("rb"):
+            return True
+    except (OSError, ValueError):
+        return False
+
+
+def _handoff_artifact_path(path: Path, root: Path | None, candidate: Path) -> str:
+    try:
+        resolved = candidate.resolve()
+        if root is not None:
+            relative = resolved.relative_to(root)
+            return relative.as_posix() or "."
+    except (OSError, RuntimeError, ValueError):
+        pass
+    if path.is_absolute():
+        return path.name or "未知文件"
+    if ".." in path.parts:
+        return path.name or "未知文件"
+    return path.as_posix()
+
+
+def _inline_code(value: str) -> str:
+    longest = max((len(match.group()) for match in re.finditer(r"`+", value)), default=0)
+    fence = "`" * (longest + 1)
+    padding = " " if value.startswith(("`", " ")) or value.endswith(("`", " ")) else ""
+    return f"{fence}{padding}{value}{padding}{fence}"
+
+
 def _workflow_name(workflow: Mapping[str, Any]) -> str:
     return _text(workflow.get("name"), _text(workflow.get("id"), "未命名工作流"))
 
@@ -630,4 +996,4 @@ def _sanitize(value: Any, field: Any = None) -> Any:
     return value
 
 
-__all__ = ["render_run_report"]
+__all__ = ["render_handoff_report", "render_run_report"]

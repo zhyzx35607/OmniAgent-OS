@@ -8,8 +8,8 @@ import pytest
 
 from omniagent.folder_tasks.manager import FolderTaskManager
 from omniagent.folder_tasks.webapp import FolderTaskHandler
-from omniagent.run_replay.runner import create_run, show_run
-from omniagent.run_reports import render_run_report
+from omniagent.run_replay.runner import create_run, run_timeline, show_run
+from omniagent.run_reports import render_handoff_report, render_run_report
 
 
 def test_reports_match_a_completed_workflow_run(tmp_path):
@@ -330,6 +330,185 @@ def test_report_handles_non_string_mapping_keys():
     assert "value" in render_run_report(detail)
 
 
+def test_handoff_report_summarizes_run_and_only_actual_timeline_events(tmp_path):
+    artifact_root = tmp_path / "artifacts"
+    artifact = artifact_root / "result.md"
+    artifact.parent.mkdir(parents=True)
+    artifact.write_text("Saved result", encoding="utf-8")
+    detail = {
+        "run_id": "run-handoff",
+        "status": "succeeded",
+        "created_at": "2026-12-20T12:00:00Z",
+        "duration_ms": 1250,
+        "workflow": {
+            "name": "交接示例",
+            "objective": "输出简要结论",
+            "tasks": [{
+                "id": "write",
+                "payload": {
+                    "operation": "write_file",
+                    "filename": "secret-task-payload.md",
+                    "input": {"prompt": "must not be included"},
+                },
+            }],
+        },
+        "steps": [{
+            "step_id": "write",
+            "status": "succeeded",
+            "output": {
+                "path": str(artifact),
+                "filename": "result.md",
+                "content": "Saved result",
+                "prompt": "private prompt",
+                "input": "private input",
+                "environment": {"API_KEY": "private environment"},
+                "logs": "private logs",
+                "summary": "结论已保存",
+            },
+        }],
+        "已生成成果": [{"名称": "result.md", "位置": str(artifact)}],
+    }
+    timeline = {
+        "steps": [
+            {
+                "step_id": "write",
+                "status": "succeeded",
+                "start_order": 1,
+                "step_started_at": "2026-12-20T12:00:00Z",
+                "duration_ms": 100,
+            },
+            {
+                "step_id": "not-started",
+                "status": "missing",
+                "start_order": None,
+                "step_started_at": None,
+                "duration_ms": None,
+            },
+        ],
+    }
+
+    report = render_handoff_report(detail, timeline, artifacts_root=artifact_root)
+
+    assert "run-handoff" in report
+    assert "成功" in report
+    assert "输出简要结论" in report
+    assert "write" in report and "已生成文件 result.md" in report
+    assert "顺序 1" in report and "2026-12-20T12:00:00Z" in report
+    assert "not-started" not in report
+    assert "result.md" in report and "workflow-output" not in report
+    assert "private prompt" not in report
+    assert "private input" not in report
+    assert "private environment" not in report
+    assert "private logs" not in report
+    assert "secret-task-payload.md" not in report
+    assert "缺失产物：无" in report
+
+
+def test_handoff_report_identifies_failed_steps_and_missing_artifacts(tmp_path):
+    artifact = tmp_path / "outside-root" / "missing-result.md"
+    detail = {
+        "run_id": "run-missing",
+        "status": "failed",
+        "workflow": {
+            "tasks": [{"id": "writer", "payload": {"operation": "write_file"}}],
+        },
+        "steps": [
+            {
+                "step_id": "writer",
+                "status": "succeeded",
+                "output": {"path": str(artifact), "filename": "missing-result.md"},
+            },
+            {
+                "step_id": "publish",
+                "status": "failed",
+                "error": "publish failed",
+                "input": {"token": "must not leak"},
+            },
+        ],
+        "失败步骤": [{"步骤ID": "publish", "状态": "失败", "错误": "publish failed"}],
+    }
+
+    report = render_handoff_report(detail, artifacts_root=tmp_path / "artifacts")
+
+    assert "publish：失败" in report
+    assert "publish failed" in report
+    assert "缺失文件产物：missing-result.md" in report
+    assert str(artifact) not in report
+    assert "must not leak" not in report
+
+
+def test_handoff_report_omits_nested_path_fields_from_output_summary():
+    detail = {
+        "status": "succeeded",
+        "steps": [{
+            "step_id": "summarize",
+            "status": "succeeded",
+            "output": {
+                "summary": "Public result",
+                "metadata": {
+                    "file_path": "/private/file.txt",
+                    "directory": "/private/directory",
+                    "working_directory": "/private/workspace",
+                    "answer": "Also public",
+                },
+            },
+        }],
+    }
+
+    report = render_handoff_report(detail)
+
+    assert "Public result" in report
+    assert "Also public" in report
+    assert "/private/" not in report
+
+
+def test_handoff_report_resolves_relative_missing_artifacts_under_root(tmp_path, monkeypatch):
+    outside_artifact = tmp_path / "result.md"
+    outside_artifact.write_text("Outside the artifacts root", encoding="utf-8")
+    artifacts_root = tmp_path / "artifacts"
+    artifacts_root.mkdir()
+    monkeypatch.chdir(tmp_path)
+    detail = {
+        "已生成成果": [{"名称": "result.md", "位置": "result.md"}],
+    }
+
+    report = render_handoff_report(detail, artifacts_root=artifacts_root)
+
+    assert "缺失文件产物：result.md" in report
+    assert "- result.md：`result.md`" not in report
+    assert str(outside_artifact) not in report
+
+
+def test_handoff_report_uses_safe_inline_code_for_artifact_paths(tmp_path):
+    artifact_root = tmp_path / "artifacts"
+    artifact_root.mkdir()
+    artifact = artifact_root / "result`file.md"
+    artifact.write_text("Saved result", encoding="utf-8")
+    detail = {
+        "已生成成果": [{"名称": artifact.name, "位置": artifact.name}],
+    }
+
+    report = render_handoff_report(detail, artifacts_root=artifact_root)
+
+    assert f"result`file.md：``{artifact.name}``" in report
+
+
+def test_handoff_report_supplements_reported_failures_with_failed_steps():
+    detail = {
+        "status": "failed",
+        "失败步骤": [{"步骤ID": "draft", "状态": "失败"}],
+        "steps": [
+            {"step_id": "draft", "status": "failed", "error": "draft failed"},
+            {"step_id": "publish", "status": "timed_out", "error": "publish timed out"},
+        ],
+    }
+
+    report = render_handoff_report(detail)
+
+    assert report.count("draft：失败") == 1
+    assert "publish：超时，publish timed out" in report
+
+
 def test_run_detail_page_and_report_downloads(tmp_path):
     manager = FolderTaskManager(tmp_path / "workspace")
     workflow_path = Path(__file__).resolve().parents[1] / "examples/run-replay/workflow.json"
@@ -349,12 +528,36 @@ def test_run_detail_page_and_report_downloads(tmp_path):
             assert response.status == 200
             assert 'id="run-report-markdown"' in page
             assert 'id="run-report-html"' in page
+            assert 'id="run-handoff-report"' in page
             assert 'download' in page
 
         with urlopen(f"{base_url}/api/run-replay/{run['run_id']}", timeout=5) as response:
             detail = json.loads(response.read())
             assert response.status == 200
             assert detail["run_id"] == run["run_id"]
+
+        with urlopen(
+            f"{base_url}/api/run-replay/{run['run_id']}/handoff.md", timeout=5
+        ) as response:
+            handoff = response.read().decode("utf-8")
+            assert response.status == 200
+            assert response.headers["Content-Type"] == "text/markdown; charset=utf-8"
+            assert response.headers["Content-Disposition"].endswith(
+                f"workflow-run-{run['run_id']}-handoff.md"
+            )
+            replay_detail = show_run(
+                run["run_id"],
+                runs=manager.root / "run-replay",
+                artifacts=manager.root / "run-replay-artifacts",
+            )
+            timeline = run_timeline(
+                run["run_id"], runs=manager.root / "run-replay"
+            )
+            assert handoff == render_handoff_report(
+                replay_detail,
+                timeline,
+                artifacts_root=manager.root / "run-replay-artifacts",
+            )
 
         for extension, report_format, media_type in (
             ("md", "markdown", "text/markdown; charset=utf-8"),

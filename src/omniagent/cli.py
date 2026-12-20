@@ -412,13 +412,20 @@ def _delivery_command(args: argparse.Namespace) -> int:
 
 
 def _run_report_command(args: argparse.Namespace) -> None:
-    from .run_replay.runner import show_run
-    from .run_reports import render_run_report
+    from .run_replay.runner import run_timeline, show_run
+    from .run_reports import render_handoff_report, render_run_report
 
     try:
         detail = show_run(args.run_id, runs=args.runs, artifacts=args.artifacts)
-        content = render_run_report(detail, args.format)
-        extension = "md" if args.format == "markdown" else "html"
+        if args.handoff:
+            timeline = run_timeline(args.run_id, runs=args.runs)
+            content = render_handoff_report(detail, timeline, artifacts_root=args.artifacts)
+            report_format = "交接 Markdown"
+            extension = "md"
+        else:
+            content = render_run_report(detail, args.format)
+            report_format = args.format
+            extension = "md" if args.format == "markdown" else "html"
         output = args.output or Path(f"omniagent-run-{args.run_id}.{extension}")
         output = output.expanduser()
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -428,7 +435,7 @@ def _run_report_command(args: argparse.Namespace) -> None:
 
     print(
         json.dumps(
-            {"运行编号": args.run_id, "格式": args.format, "报告文件": str(output)},
+            {"运行编号": args.run_id, "格式": report_format, "报告文件": str(output)},
             ensure_ascii=False,
             indent=2,
         )
@@ -480,6 +487,11 @@ def main() -> None:
         choices=("markdown", "html"),
         default="markdown",
         help="报告格式，默认为 Markdown",
+    )
+    report.add_argument(
+        "--handoff",
+        action="store_true",
+        help="导出包含实际结果、时间线和文件产物的交接 Markdown 报告",
     )
     report.add_argument("--output", type=Path, metavar="文件路径", help="报告保存路径")
     report.add_argument(

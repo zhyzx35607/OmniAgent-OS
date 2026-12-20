@@ -15,6 +15,7 @@ const runSelectedBranches = document.querySelector("#run-selected-branches");
 const runResultLink = document.querySelector("#run-result-link");
 const runReportMarkdownLink = document.querySelector("#run-report-markdown");
 const runReportHtmlLink = document.querySelector("#run-report-html");
+const runHandoffReportLink = document.querySelector("#run-handoff-report");
 const runLogsJsonLink = document.querySelector("#run-logs-json");
 const runLogsMarkdownLink = document.querySelector("#run-logs-markdown");
 const runLogsForm = document.querySelector("#run-logs-form");
@@ -1283,6 +1284,7 @@ function updateRunHeader(run, runId) {
   const encodedRunId = encodeURIComponent(run.run_id || runId);
   runReportMarkdownLink.href = runReportMarkdownUrl(run.run_id || runId);
   runReportHtmlLink.href = `/api/run-replay/${encodedRunId}/report.html`;
+  runHandoffReportLink.href = `/api/run-replay/${encodedRunId}/handoff.md`;
 }
 
 function resetRunReportPreview() {

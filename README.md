@@ -861,7 +861,7 @@ omniagent delivery export "$RUN_ID" "成果交付包.zip" \
 
 ## 导出运行报告
 
-打开浏览器工作区的“运行记录”，进入某次运行详情页后，可点击“预览 Markdown 报告”在线查看，也可点击“下载 Markdown 报告”或“下载 HTML 报告”导出。HTML 文件可直接用浏览器预览；Markdown 文件可用 VS Code 等编辑器打开。命令行也可将 `run-replay` 保存的运行记录导出到指定路径。网页工作区和 `run-replay` 使用不同的运行数据目录，完整命令示例见[报告导出指南](docs/run-report-export.md)。
+打开浏览器工作区的“运行记录”，进入某次运行详情页后，可点击“预览 Markdown 报告”在线查看，也可点击“下载 Markdown 报告”“下载 HTML 报告”或“下载交接报告”导出。交接报告是供后续接手者查看的 Markdown 摘要，下载请求使用 `/api/run-replay/{运行编号}/handoff.md`。HTML 文件可直接用浏览器预览；Markdown 文件可用 VS Code 等编辑器打开。命令行也可将 `run-replay` 保存的运行记录导出到指定路径。网页工作区和 `run-replay` 使用不同的运行数据目录，完整命令示例见[报告导出指南](docs/run-report-export.md)。
 
 Markdown 报告为 UTF-8 文本，包含运行编号、状态、创建时间、耗时、任务目标（如有）、参数摘要、最终结果，以及失败步骤和错误摘要；步骤详情按日志列表当前的步骤、状态、级别和关键词筛选条件生成，筛选后仍保留运行级信息和失败上下文。输入、输出、错误和重试信息以可读文本呈现，步骤输入输出使用代码块并可折叠。日志和报告仅来自运行记录中已保存的数据，不包含未捕获的 `stdout` 或 `console` 日志。报告会移除环境变量映射，并遮盖凭据类字段及常见凭据赋值（如 API key、令牌、密码、Cookie 和授权信息）；token 用量统计字段会保留。脱敏不等于匿名化，分享前仍应检查报告内容。
 
@@ -881,29 +881,80 @@ omniagent folder-tasks web --host 127.0.0.1 --port 8765 \
 
 打开 <http://127.0.0.1:8765/run-workflows?new=1>，填写名称，将[示例工作流](examples/run-replay/workflow.json)的 `objective` 填入“说明”、`tasks` 数组填入“任务与连接关系”。点击“创建工作流”→“运行工作流”，自动进入 `/run-replay/<RUN_ID>`；等待状态为“成功”，再点击“下载 Markdown 报告”。浏览器保存的文件名为 `workflow-run-<RUN_ID>.md`，下载路径为 `/api/run-replay/<RUN_ID>/report.md`，报告包含任务目标、三个阶段的输出及最终结果。
 
-下面的命令创建一次真实的三步本地工作流运行，并导出两种格式的报告。请先按上文安装项目，再在仓库根目录复制执行；无需模型服务或密钥：
+下面的命令创建一次真实的三步本地工作流运行，并导出 Markdown、HTML 和交接报告。请先在仓库根目录安装项目，再复制执行；无需模型服务或密钥。临时运行记录和报告保存在输出目录中，便于检查：
 
 ```sh
 set -eu
-: "${TMPDIR:?请先设置 TMPDIR，并将临时文件保存在该目录中}"
-DEMO_DIR=$(mktemp -d "$TMPDIR/omniagent-run-report.XXXXXX")
+DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/omniagent-run-report.XXXXXX")
 RUNS="$DEMO_DIR/runs"
 ARTIFACTS="$DEMO_DIR/artifacts"
+REPO_ROOT=$PWD
 
 RUN_JSON=$(omniagent run-replay create \
-  --workflow examples/run-replay/workflow.json \
+  --workflow "$REPO_ROOT/examples/run-replay/workflow.json" \
   --runs "$RUNS" --artifacts "$ARTIFACTS")
 RUN_ID=$(printf '%s' "$RUN_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
 
-omniagent run-report "$RUN_ID" --format markdown \
-  --output "$DEMO_DIR/$RUN_ID.md" --runs "$RUNS" --artifacts "$ARTIFACTS"
-omniagent run-report "$RUN_ID" --format html \
-  --output "$DEMO_DIR/$RUN_ID.html" --runs "$RUNS" --artifacts "$ARTIFACTS"
+omniagent run-report "$RUN_ID" --handoff \
+  --runs "$RUNS" --artifacts "$ARTIFACTS" \
+  --output "$DEMO_DIR/$RUN_ID-handoff.md"
 
-printf '报告目录：%s\n' "$DEMO_DIR"
+printf '成功运行编号：%s\n交接报告：%s\n' "$RUN_ID" "$DEMO_DIR/$RUN_ID-handoff.md"
 ```
 
-导出已有运行时，将 `RUN_ID` 替换为实际运行编号，并使用创建该运行时相同的 `--runs` 和 `--artifacts` 目录。`--format` 支持 `markdown` 和 `html`，默认为 Markdown；不提供 `--output` 时，报告保存在当前目录，文件名为 `omniagent-run-<运行编号>.md` 或 `.html`。网页工作区中的运行请使用详情页下载入口，不要将 `--data-dir` 直接作为 `run-report --runs`。
+交接报告也可从已失败的运行记录导出。下面的示例在临时工作目录中创建一个受阻的文件产物步骤，确认运行状态为 `failed` 后导出交接报告。导出读取已保存记录，不会重试或重新运行工作流：
+
+```sh
+set -eu
+DEMO_DIR=$(mktemp -d "${TMPDIR:-/tmp}/omniagent-failed-handoff.XXXXXX")
+FAILURE_DIR="$DEMO_DIR/workdir"
+RUNS="$DEMO_DIR/runs"
+ARTIFACTS="$DEMO_DIR/artifacts"
+mkdir -p "$FAILURE_DIR"
+printf '阻止创建同名目录' > "$FAILURE_DIR/workflow-output"
+
+cat > "$DEMO_DIR/failing-workflow.json" <<'JSON'
+{
+  "schema_version": 1,
+  "id": "handoff-failed-example",
+  "objective": "演示失败运行的交接报告导出",
+  "tasks": [
+    {
+      "id": "publish",
+      "payload": {
+        "operation": "write_file",
+        "filename": "result.txt",
+        "input": "此步骤会因 workflow-output 路径被文件占用而失败。"
+      }
+    }
+  ]
+}
+JSON
+
+FAILED_RUN_JSON=$(cd "$FAILURE_DIR" && omniagent run-replay create \
+  --workflow "$DEMO_DIR/failing-workflow.json" \
+  --runs "$RUNS" --artifacts "$ARTIFACTS")
+FAILED_RUN_ID=$(printf '%s' "$FAILED_RUN_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run_id"])')
+FAILED_STATUS=$(printf '%s' "$FAILED_RUN_JSON" | python3 -c 'import json, sys; print(json.load(sys.stdin)["status"])')
+test "$FAILED_STATUS" = failed
+
+omniagent run-report "$FAILED_RUN_ID" --handoff \
+  --runs "$RUNS" --artifacts "$ARTIFACTS" \
+  --output "$DEMO_DIR/$FAILED_RUN_ID-handoff.md"
+
+printf '失败运行编号：%s\n交接报告：%s\n' \
+  "$FAILED_RUN_ID" "$DEMO_DIR/$FAILED_RUN_ID-handoff.md"
+```
+
+`omniagent run-report RUN_ID --handoff` 导出交接用 Markdown，`--runs` 和 `--artifacts` 必须指向创建该运行时使用的目录。省略 `--output` 时，文件保存在当前目录。普通报告可继续使用 `--format markdown` 或 `--format html`；网页工作区中的运行请使用详情页下载入口，不要将 `--data-dir` 直接作为 `run-report --runs`。
+
+交接报告包括任务目标、成功步骤的输出摘要、实际执行时间线、失败或超时步骤、错误摘要，以及当前可读取的文件产物路径。时间线只列出有实际开始记录的步骤，未执行的步骤不会显示为已执行。报告不包含步骤输入、提示词、日志或环境变量映射，常见凭据字段及凭据赋值会脱敏；报告仍可能包含任务目标、输出摘要、错误文本和文件名或相对路径。脱敏不等于匿名化，也不检查业务内容中的个人信息。分享前请检查这些内容，并确认所列文件适合接收者访问。
+
+在仓库根目录安装工具后，也可运行交接报告端到端冒烟，验证成功和失败运行的 CLI 导出及报告内容。脚本无需模型服务或密钥：
+
+```sh
+python scripts/smoke_run_handoff_report.py
+```
 
 运行报告包含任务摘要、输入、各步骤的状态与输入输出，以及最终结果；对于已重试的步骤，报告也会列出各次尝试的状态、错误和输出，重试记录还会显示开始与结束时间。导出时会省略环境变量映射，并脱敏凭据类字段和值；分享前仍请检查报告中是否有不应公开的信息。可在本仓库运行以下命令，验证报告生成：
 

@@ -30,7 +30,8 @@ from ..run_comparison import (
 )
 from ..run_comparison.report import render_run_comparison_report
 from ..run_output_gallery import ArtifactViewer
-from ..run_reports import render_run_report
+from ..run_replay.runner import run_timeline
+from ..run_reports import render_handoff_report, render_run_report
 from ..run_rerun import is_sensitive_input_name, relate_run_history, resolve_source_run
 from ..run_to_workflow import RunWorkflowDefinition, create_recipe_from_run
 from ..run_to_workflow.service import RunWorkflowService
@@ -97,6 +98,19 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
         filename = f"workflow-run-{run['run_id']}.{extension}"
         self.send_response(200)
         self.send_header("Content-Type", f"{media_type}; charset=utf-8")
+        self.send_header(
+            "Content-Disposition",
+            f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
+        )
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_handoff_report(self, run_id: str, content: str) -> None:
+        body = content.encode("utf-8")
+        filename = f"workflow-run-{run_id}-handoff.md"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/markdown; charset=utf-8")
         self.send_header(
             "Content-Disposition",
             f"attachment; filename*=UTF-8''{quote(filename, safe='')}",
@@ -873,6 +887,46 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
+        handoff_match = re.fullmatch(
+            r"/api/run-replay/([a-f0-9]{32})/handoff\.md", path
+        )
+        if handoff_match:
+            run_id = handoff_match.group(1)
+            service = self._run_workflow_service()
+            try:
+                run = service.detail(run_id)
+            except KeyError:
+                self._error("未找到此工作流运行。", 404)
+                return
+            except ValueError as error:
+                self._error(str(error), 409)
+                return
+
+            timeline = None
+            try:
+                timeline = run_timeline(
+                    run_id,
+                    runs=self.manager.root / "run-replay",
+                )
+            except ValueError as error:
+                if str(error) != f"saved run {run_id} was not found":
+                    self._error(str(error), 409)
+                    return
+            except OSError as error:
+                self._error(str(error), 409)
+                return
+
+            try:
+                content = render_handoff_report(
+                    run,
+                    timeline,
+                    artifacts_root=self.manager.root / "run-replay-artifacts",
+                )
+            except ValueError as error:
+                self._error(str(error), 409)
+                return
+            self._send_handoff_report(run_id, content)
+            return
         report_match = re.fullmatch(
             r"/api/run-replay/([a-f0-9]{32})/report\.(md|html)", path
         )
@@ -1195,6 +1249,29 @@ class FolderTaskHandler(BaseHTTPRequestHandler):
             self._json({"questions": self.manager.list_clarifications("pending")})
             return
         if path.startswith("/api/runs/"):
+            handoff_match = re.fullmatch(
+                r"/api/runs/([a-f0-9]+)/handoff\.md", path
+            )
+            if handoff_match:
+                run_id = handoff_match.group(1)
+                try:
+                    run = self._run_detail(run_id)
+                except KeyError:
+                    self._error("未找到此运行。", 404)
+                    return
+                except ValueError as error:
+                    self._error(str(error), 409)
+                    return
+                try:
+                    content = render_handoff_report(
+                        run,
+                        artifacts_root=self.manager._run_dir(run_id) / "workspace",
+                    )
+                except ValueError as error:
+                    self._error(str(error), 409)
+                    return
+                self._send_handoff_report(run_id, content)
+                return
             report_match = re.fullmatch(
                 r"/api/runs/([a-f0-9]+)/report\.(md|html)", path
             )

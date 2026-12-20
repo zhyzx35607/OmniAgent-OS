@@ -30,6 +30,7 @@ const runControlMessage = document.querySelector("#run-control-message");
 const runControlLog = document.querySelector("#run-control-log");
 const runReportMarkdownLink = document.querySelector("#run-report-markdown");
 const runReportHtmlLink = document.querySelector("#run-report-html");
+const runHandoffReportLink = document.querySelector("#run-handoff-report");
 const runReportPreviewButton = document.querySelector("#run-report-preview-button");
 const runReportPreview = document.querySelector("#run-report-preview");
 const runReportPreviewMessage = document.querySelector("#run-report-preview-message");
@@ -415,8 +416,10 @@ function renderRunReportControls() {
   const encodedRunId = encodeURIComponent(runId);
   runReportMarkdownLink.hidden = !runId;
   runReportHtmlLink.hidden = !runId;
+  runHandoffReportLink.hidden = !runId;
   runReportMarkdownLink.href = `/api/runs/${encodedRunId}/report.md`;
   runReportHtmlLink.href = `/api/runs/${encodedRunId}/report.html`;
+  runHandoffReportLink.href = `/api/runs/${encodedRunId}/handoff.md`;
 }
 
 async function toggleRunReportPreview() {

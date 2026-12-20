@@ -8,7 +8,7 @@ from urllib.request import urlopen
 from omniagent.folder_tasks.manager import FolderTaskManager
 from omniagent.folder_tasks.webapp import FolderTaskHandler
 from omniagent.run_replay.runner import create_run, show_run
-from omniagent.run_reports import render_run_report
+from omniagent.run_reports import render_handoff_report, render_run_report
 
 
 def test_run_detail_exposes_safe_markdown_report_preview(tmp_path):
@@ -34,6 +34,7 @@ def test_run_detail_exposes_safe_markdown_report_preview(tmp_path):
             assert 'id="run-report-preview-content"' in page
             assert 'id="run-report-markdown"' in page
             assert 'id="run-report-html"' in page
+            assert 'id="run-handoff-report"' in page
 
         with urlopen(
             f"{base_url}/api/run-replay/{run['run_id']}/report.md", timeout=5
@@ -114,6 +115,20 @@ def test_folder_task_run_report_preview_and_download(tmp_path):
             report = response.read().decode("utf-8")
             assert response.status == 200
             assert report == render_run_report(detail)
+
+        with urlopen(
+            f"{base_url}/api/runs/{run['run_id']}/handoff.md", timeout=5
+        ) as response:
+            handoff = response.read().decode("utf-8")
+            assert response.status == 200
+            assert response.headers["Content-Type"] == "text/markdown; charset=utf-8"
+            assert response.headers["Content-Disposition"].endswith(
+                f"workflow-run-{run['run_id']}-handoff.md"
+            )
+            assert handoff == render_handoff_report(
+                detail,
+                artifacts_root=manager._run_dir(run["run_id"]) / "workspace",
+            )
 
         with urlopen(f"{base_url}/folder-tasks/assets/app.js", timeout=5) as response:
             script = response.read().decode("utf-8")
