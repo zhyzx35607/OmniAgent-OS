@@ -409,9 +409,39 @@ python scripts/smoke_run_artifact_handoff.py
 
 ### 查看单次运行时间线
 
-`timeline` 根据已保存的运行记录展示时间线，便于快速回顾运行过程。它只读取持久化记录，不会重放任务或改变执行行为；旧记录或记录缺少时间线所需字段时，命令会提示信息，不会推测或补造数据：
+`timeline` 根据已保存的运行记录展示时间线，便于快速回顾运行过程。使用 `create --summary` 执行工作流时，摘要会给出 `run_id`；将该 ID 传给 `timeline` 即可查看对应记录。`--runs` 必须指向创建运行时使用的记录目录，默认目录为 `omniagent-runs`：
 
 ```sh
+RUNS=omniagent-runs
+ARTIFACTS=omniagent-artifacts
+SUMMARY=$(omniagent run-replay create --workflow examples/run-replay/workflow.json \
+  --runs "$RUNS" --artifacts "$ARTIFACTS" --summary)
+printf '%s\n' "$SUMMARY"
+RUN_ID=$(printf '%s\n' "$SUMMARY" | sed -n 's/^运行 ID：//p')
+omniagent run-replay timeline "$RUN_ID" --runs "$RUNS"
+```
+
+时间线按每次步骤尝试的开始顺序排列，列出顺序号、步骤 ID、状态、开始时间和耗时。重试会为同一步骤增加一行，因此可以看到每次尝试的结果。工作流中没有执行尝试的步骤会以占位行显示，开始顺序、开始时间和耗时为“未记录”，并列入缺少步骤提示。旧运行记录或缺少时间线字段的记录也会将相应值显示为“未记录”；命令只读取持久化数据，不会重放工作流或推测时间。记录不完整时，输出会提示时间线可能只包含部分步骤。
+
+#### 多代理交接示例
+
+代理 A 执行工作流并分享运行 ID、摘要和运行记录目录。以下本地工作流无需模型服务或密钥；两个代理都需要能访问同一个 `RUNS` 目录：
+
+```sh
+RUNS="$PWD/omniagent-runs"
+ARTIFACTS="$PWD/omniagent-artifacts"
+SUMMARY=$(omniagent run-replay create --workflow examples/run-replay/workflow.json \
+  --runs "$RUNS" --artifacts "$ARTIFACTS" --summary)
+printf '%s\n' "$SUMMARY"
+RUN_ID=$(printf '%s\n' "$SUMMARY" | sed -n 's/^运行 ID：//p')
+printf '交接给代理 B：RUN_ID=%s\nRUNS=%s\n' "$RUN_ID" "$RUNS"
+```
+
+代理 B 将收到的 `RUN_ID` 和 `RUNS` 值填入下方命令，检查已保存的步骤时间线：
+
+```sh
+RUN_ID='粘贴代理 A 分享的运行 ID'
+RUNS='粘贴代理 A 分享的运行记录目录'
 omniagent run-replay timeline "$RUN_ID" --runs "$RUNS"
 ```
 
