@@ -274,19 +274,17 @@ uv run omniagent-handoff --journal "$JOURNAL" commit \
 uv run omniagent-handoff --journal "$JOURNAL" inspect
 ```
 
-下面的冒烟脚本在临时目录通过正式 CLI 子进程走完准备、接收、提交和重启后检查，并逐步断言所有权与待处理状态：
+冒烟脚本在临时目录通过 CLI 子进程完成 `prepare`、`accept` 和 `commit`，再用新进程执行 `inspect`，逐步检查所有权和待处理状态。脚本优先使用 `PATH` 上的 `omniagent-handoff`，找不到该入口时通过 `python -m omniagent.handoff_journal.cli` 从源码运行 CLI。普通 Python 与 `python -O` 下均会执行这些检查。
 
-```sh
-python scripts/smoke_run_handoff.py
-```
-
-定向测试保留对进程重启恢复、重复投递幂等性、所有权冲突和日志损坏的断言；CI 还会执行完整 Ruff 检查与交接冒烟：
+使用已安装开发依赖的 Python 环境，在仓库根目录运行以下命令。
 
 ```sh
 ruff check .
 python scripts/smoke_run_handoff.py
 pytest -q tests/test_handoff_journal.py
 ```
+
+CI 执行前两条命令，并运行完整的 pytest 测试套件。第三条命令用于本地定向测试，覆盖进程重启恢复、重复投递的幂等性、所有权冲突和日志损坏。
 
 ## 重放已保存的任务运行
 

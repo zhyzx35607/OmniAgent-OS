@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -16,20 +17,37 @@ OPERATION_ID = "handoff-smoke-1"
 TASK_ID = "job-1"
 
 
+def _resolve_cli(path: str | None) -> tuple[tuple[str, ...], str]:
+    """Choose the installed entry point, with a source-tree fallback."""
+
+    executable = shutil.which("omniagent-handoff", path=path)
+    if executable is not None:
+        return (executable,), f"已找到已安装的 omniagent-handoff 入口：{executable}"
+    module_command = (sys.executable, "-m", "omniagent.handoff_journal.cli")
+    return module_command, f"未找到 omniagent-handoff，回退到源码模块：{shlex.join(module_command)}"
+
+
+def _require(condition: bool, details: object) -> None:
+    """Raise an active check even when Python runs with optimization enabled."""
+
+    if not condition:
+        raise AssertionError(details)
+
+
 def main() -> int:
     environment = os.environ.copy()
     environment["PYTHONPATH"] = os.pathsep.join(
         part for part in (str(ROOT / "src"), environment.get("PYTHONPATH", "")) if part
     )
+    cli_prefix, cli_description = _resolve_cli(environment.get("PATH", ""))
+    print(cli_description)
 
     with tempfile.TemporaryDirectory(prefix="omniagent-handoff-") as temporary:
         journal = Path(temporary) / "handoffs.jsonl"
 
         def cli(*arguments: str) -> dict[str, object]:
             command = [
-                sys.executable,
-                "-m",
-                "omniagent.handoff_journal.cli",
+                *cli_prefix,
                 "--journal",
                 str(journal),
                 *arguments,
@@ -48,11 +66,11 @@ def main() -> int:
                 str(journal), "$TMPDIR/handoffs.jsonl"
             )
             print(f"$ {display_command}")
-            assert completed.returncode == 0, completed.stderr or completed.stdout
+            _require(completed.returncode == 0, completed.stderr or completed.stdout)
             result = json.loads(completed.stdout)
-            assert result["operation"] == arguments[0], result
+            _require(result["operation"] == arguments[0], result)
             if arguments[0] != "inspect":
-                assert result["status"] == "ok", result
+                _require(result["status"] == "ok", result)
             return result
 
         prepared = cli(
@@ -71,8 +89,8 @@ def main() -> int:
             '{"goal":"完成并验证报告"}',
         )
         prepared_state = prepared["state"]
-        assert prepared_state["owners"] == {TASK_ID: "agent-a"}, prepared_state
-        assert set(prepared_state["pending"]) == {TASK_ID}, prepared_state
+        _require(prepared_state["owners"] == {TASK_ID: "agent-a"}, prepared_state)
+        _require(set(prepared_state["pending"]) == {TASK_ID}, prepared_state)
         print("PASS：准备后所有者仍为 agent-a，交接待处理。")
 
         accepted = cli(
@@ -85,23 +103,23 @@ def main() -> int:
             "agent-b",
         )
         accepted_state = accepted["state"]
-        assert accepted_state["owners"] == {TASK_ID: "agent-a"}, accepted_state
-        assert accepted_state["accepted"] == [OPERATION_ID], accepted_state
+        _require(accepted_state["owners"] == {TASK_ID: "agent-a"}, accepted_state)
+        _require(accepted_state["accepted"] == [OPERATION_ID], accepted_state)
         print("PASS：接收方已确认，提交前所有者仍为 agent-a。")
 
         committed = cli(
             "commit", "--operation-id", OPERATION_ID, "--task-id", TASK_ID
         )
         committed_state = committed["state"]
-        assert committed_state["owners"] == {TASK_ID: "agent-b"}, committed_state
-        assert committed_state["pending"] == {}, committed_state
+        _require(committed_state["owners"] == {TASK_ID: "agent-b"}, committed_state)
+        _require(committed_state["pending"] == {}, committed_state)
         print("PASS：提交后所有者变为 agent-b，待处理交接已清除。")
 
         inspected = cli("inspect")
         inspected_state = inspected["state"]
-        assert inspected_state["owners"] == {TASK_ID: "agent-b"}, inspected_state
-        assert inspected_state["pending"] == {}, inspected_state
-        assert inspected_state["sequence"] == 3, inspected_state
+        _require(inspected_state["owners"] == {TASK_ID: "agent-b"}, inspected_state)
+        _require(inspected_state["pending"] == {}, inspected_state)
+        _require(inspected_state["sequence"] == 3, inspected_state)
         print("PASS：新 CLI 进程重放日志后仍观察到已提交所有权。")
 
     print("任务交接冒烟通过。")

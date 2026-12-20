@@ -4,10 +4,13 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
 from omniagent.handoff_journal import Conflict, HandoffJournal, Manifest, replay
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def prepare(journal, operation="op-1"):
@@ -108,3 +111,40 @@ def test_cli_crash_restart_scenario(tmp_path):
         )
         assert json.loads(result.stdout)["status"] == "ok"
     assert replay(path).owners == {"job": "b"}
+
+
+def _run_handoff_smoke(path: Path) -> subprocess.CompletedProcess[str]:
+    environment = {**os.environ, "PATH": str(path)}
+    return subprocess.run(
+        [sys.executable, "scripts/smoke_run_handoff.py"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env=environment,
+        check=False,
+    )
+
+
+def test_handoff_smoke_uses_source_module_when_console_script_is_missing(tmp_path):
+    result = _run_handoff_smoke(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert "回退到源码模块" in result.stdout
+    assert "-m omniagent.handoff_journal.cli" in result.stdout
+
+
+def test_handoff_smoke_prefers_installed_console_script(tmp_path):
+    executable = tmp_path / "omniagent-handoff"
+    executable.write_text(
+        f"#!{sys.executable}\n"
+        "from omniagent.handoff_journal.cli import main\n"
+        "raise SystemExit(main())\n",
+        encoding="utf-8",
+    )
+    executable.chmod(0o755)
+
+    result = _run_handoff_smoke(tmp_path)
+
+    assert result.returncode == 0, result.stderr
+    assert f"已找到已安装的 omniagent-handoff 入口：{executable}" in result.stdout
+    assert f"$ {executable} --journal" in result.stdout
