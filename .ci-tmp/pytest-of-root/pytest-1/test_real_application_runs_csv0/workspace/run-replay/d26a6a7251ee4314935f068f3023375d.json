@@ -1,0 +1,212 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "d26a6a7251ee4314935f068f3023375d"
+  ],
+  "boundary_step": null,
+  "executed_steps": [
+    "prepare",
+    "result"
+  ],
+  "input_overrides": {
+    "prepare": "社区将在秋季举办科学讲座。"
+  },
+  "kind": "original",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "prepare",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "prepare",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "result",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "result",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "4e90ddef571047f5a7a4f06a8ecedaf8",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "prepare"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "result"
+      }
+    ],
+    "schema_version": 1,
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 2,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "d26a6a7251ee4314935f068f3023375d",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "prepare": {
+      "duration_ms": 0.008884,
+      "input_ref": {
+        "digest": "sha256:69d1ba64edbe03e85a1245cbe91b97c247e3b859a77cd8b7e84822ef250ea433",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "d26a6a7251ee4314935f068f3023375d",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "prepare"
+        },
+        "run_scope": "d26a6a7251ee4314935f068f3023375d",
+        "schema_version": 1,
+        "size": 100,
+        "step_id": "prepare.input",
+        "task_id": "prepare.input"
+      },
+      "output_ref": {
+        "digest": "sha256:ce559dae06dd12a94aca8256b290ef94208d120e1bec46f71331323a05af8a12",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:69d1ba64edbe03e85a1245cbe91b97c247e3b859a77cd8b7e84822ef250ea433"
+        ],
+        "producer_run": "d26a6a7251ee4314935f068f3023375d",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "prepare"
+        },
+        "run_scope": "d26a6a7251ee4314935f068f3023375d",
+        "schema_version": 1,
+        "size": 41,
+        "step_id": "prepare.output",
+        "task_id": "prepare.output"
+      },
+      "status": "succeeded"
+    },
+    "result": {
+      "duration_ms": 0.027842,
+      "input_ref": {
+        "digest": "sha256:192d8dbdf7eaf9e677b75fa5dd8f639cec3e2db957a620dcd347812cc7c3a318",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:ce559dae06dd12a94aca8256b290ef94208d120e1bec46f71331323a05af8a12"
+        ],
+        "producer_run": "d26a6a7251ee4314935f068f3023375d",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "result"
+        },
+        "run_scope": "d26a6a7251ee4314935f068f3023375d",
+        "schema_version": 1,
+        "size": 130,
+        "step_id": "result.input",
+        "task_id": "result.input"
+      },
+      "output_ref": {
+        "digest": "sha256:bc35c49a83045e8314607ae2d0fcb03c69df143cda8911dab57d0cefceac353a",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:192d8dbdf7eaf9e677b75fa5dd8f639cec3e2db957a620dcd347812cc7c3a318"
+        ],
+        "producer_run": "d26a6a7251ee4314935f068f3023375d",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "result"
+        },
+        "run_scope": "d26a6a7251ee4314935f068f3023375d",
+        "schema_version": 1,
+        "size": 56,
+        "step_id": "result.output",
+        "task_id": "result.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "description": "逐条保留输入内容并生成带有中文标记的结果。",
+    "id": "4e90ddef571047f5a7a4f06a8ecedaf8",
+    "input_fields": [
+      {
+        "default": "海滨图书馆周六开放阅读区。",
+        "description": "将 CSV 中选定列的内容送入工作流。",
+        "kind": "text",
+        "label": "待整理文本",
+        "name": "document",
+        "options": [],
+        "required": true,
+        "task_id": "prepare"
+      }
+    ],
+    "max_concurrency": 1,
+    "name": "本地文本整理验收工作流",
+    "schema_version": 1,
+    "source_run_id": "batch-local-text-example",
+    "tasks": [
+      {
+        "deadline_seconds": null,
+        "depends_on": [],
+        "id": "prepare",
+        "max_attempts": 1,
+        "payload": {
+          "input": "社区将在秋季举办科学讲座。",
+          "operation": "copy"
+        },
+        "required_capabilities": []
+      },
+      {
+        "deadline_seconds": null,
+        "depends_on": [
+          "prepare"
+        ],
+        "id": "result",
+        "max_attempts": 1,
+        "payload": {
+          "operation": "prefix",
+          "prefix": "整理结果："
+        },
+        "required_capabilities": []
+      }
+    ]
+  },
+  "workflow_id": "4e90ddef571047f5a7a4f06a8ecedaf8"
+}

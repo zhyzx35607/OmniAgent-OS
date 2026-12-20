@@ -1,0 +1,3 @@
+{"data":{"task":{"attempt":1,"payload":{"value":1},"required_capabilities":[],"run_id":"run-a","task_id":"same-id","version":1},"task_id":"same-id"},"kind":"task.submitted","sequence":1}
+{"data":{"attempt":1,"expires_at":14.0,"heartbeat_at":10.0,"task_id":"same-id","worker_id":"worker-a"},"kind":"lease.assigned","sequence":2}
+{"data":{"result":{"attempt":1,"result":{"value":2},"run_id":"run-a","task_id":"same-id","version":1,"worker_id":"worker-a"},"task_id":"same-id"},"kind":"result.accepted","sequence":3}

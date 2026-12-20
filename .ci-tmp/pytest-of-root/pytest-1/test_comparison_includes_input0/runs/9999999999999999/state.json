@@ -1,0 +1,38 @@
+{
+  "artifacts": [
+    {
+      "id": "6f222478288ceb4e",
+      "media_type": "text/plain",
+      "path": "result.txt",
+      "size": 11,
+      "status": "completed"
+    }
+  ],
+  "documents": [],
+  "execution": "agent",
+  "favorite": false,
+  "file_task": true,
+  "inputs": [
+    {
+      "id": "4af0fb030ef927df",
+      "media_type": "text/plain",
+      "path": "request.txt",
+      "size": 12
+    },
+    {
+      "id": "065b8515653398e5",
+      "media_type": "application/octet-stream",
+      "path": "archive.bin",
+      "size": 10
+    },
+    {
+      "id": "f6cbb32d2efa095b",
+      "media_type": "text/plain",
+      "path": "missing.txt",
+      "size": null
+    }
+  ],
+  "run_id": "9999999999999999",
+  "schema_version": 1,
+  "status": "completed"
+}

@@ -1,0 +1,1 @@
+{"rules": [{"id": "visible", "effect": "allow", "reason": "visible grant reason"}, {"id": "unseen", "effect": "deny"}]}

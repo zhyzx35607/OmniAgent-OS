@@ -1,0 +1,340 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "efbb93bd84964ed28bcd2a508d27a20c"
+  ],
+  "boundary_step": null,
+  "executed_steps": [
+    "source",
+    "summary",
+    "summary-finish"
+  ],
+  "input_overrides": {},
+  "kind": "original",
+  "outcomes": {
+    "condition_results": [
+      {
+        "actual_state": "succeeded",
+        "expected_state": "failed",
+        "matched": false,
+        "step_id": "diagnosis",
+        "task_id": "source"
+      },
+      {
+        "actual_state": "succeeded",
+        "expected_state": "succeeded",
+        "matched": true,
+        "step_id": "summary",
+        "task_id": "source"
+      }
+    ],
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "source",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "source",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "summary",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "summary",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "summary-finish",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "summary-finish",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "conditional-workflow",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "source"
+      },
+      {
+        "attempts": 0,
+        "error": null,
+        "state": "skipped",
+        "task_id": "diagnosis"
+      },
+      {
+        "attempts": 0,
+        "error": null,
+        "state": "skipped",
+        "task_id": "diagnosis-finish"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "summary"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "summary-finish"
+      }
+    ],
+    "schema_version": 1,
+    "selected_branch_task_ids": [
+      "summary"
+    ],
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 2,
+      "succeeded": 3,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "efbb93bd84964ed28bcd2a508d27a20c",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "source": {
+      "duration_ms": 0.005228,
+      "input_ref": {
+        "digest": "sha256:783d4d4c61df760e6567dc2d010923a70eaf1364e1b4e0bb363402481a59a57d",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "efbb93bd84964ed28bcd2a508d27a20c",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "source"
+        },
+        "run_scope": "efbb93bd84964ed28bcd2a508d27a20c",
+        "schema_version": 1,
+        "size": 73,
+        "step_id": "source.input",
+        "task_id": "source.input"
+      },
+      "output_ref": {
+        "digest": "sha256:71e2d69a57b7ef5bba340d009a21aeb1a811279c65584582765ac9d747c22f47",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:783d4d4c61df760e6567dc2d010923a70eaf1364e1b4e0bb363402481a59a57d"
+        ],
+        "producer_run": "efbb93bd84964ed28bcd2a508d27a20c",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "source"
+        },
+        "run_scope": "efbb93bd84964ed28bcd2a508d27a20c",
+        "schema_version": 1,
+        "size": 14,
+        "step_id": "source.output",
+        "task_id": "source.output"
+      },
+      "status": "succeeded"
+    },
+    "summary": {
+      "duration_ms": 0.016864,
+      "input_ref": {
+        "digest": "sha256:fdda25d2e0067ee2f530fdff33d8da724a10adbde9e8aa40649e5f80b5100b42",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:71e2d69a57b7ef5bba340d009a21aeb1a811279c65584582765ac9d747c22f47"
+        ],
+        "producer_run": "efbb93bd84964ed28bcd2a508d27a20c",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "summary"
+        },
+        "run_scope": "efbb93bd84964ed28bcd2a508d27a20c",
+        "schema_version": 1,
+        "size": 146,
+        "step_id": "summary.input",
+        "task_id": "summary.input"
+      },
+      "output_ref": {
+        "digest": "sha256:3a6613b78331e1dc86bab746443556ad0927930ceda8aa3a64db5375d7da1054",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:fdda25d2e0067ee2f530fdff33d8da724a10adbde9e8aa40649e5f80b5100b42"
+        ],
+        "producer_run": "efbb93bd84964ed28bcd2a508d27a20c",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "summary"
+        },
+        "run_scope": "efbb93bd84964ed28bcd2a508d27a20c",
+        "schema_version": 1,
+        "size": 23,
+        "step_id": "summary.output",
+        "task_id": "summary.output"
+      },
+      "status": "succeeded"
+    },
+    "summary-finish": {
+      "duration_ms": 0.01118,
+      "input_ref": {
+        "digest": "sha256:c4ff510b4546cb26f09a4cd2d39abf2e5cfb0043a5e0c0c460401958878c594b",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:3a6613b78331e1dc86bab746443556ad0927930ceda8aa3a64db5375d7da1054"
+        ],
+        "producer_run": "efbb93bd84964ed28bcd2a508d27a20c",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "summary-finish"
+        },
+        "run_scope": "efbb93bd84964ed28bcd2a508d27a20c",
+        "schema_version": 1,
+        "size": 112,
+        "step_id": "summary-finish.input",
+        "task_id": "summary-finish.input"
+      },
+      "output_ref": {
+        "digest": "sha256:e8c2c5abb94ba6e563838ebf4f758da919ae5f948830f2c940e86bb4b8a1b9c5",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:c4ff510b4546cb26f09a4cd2d39abf2e5cfb0043a5e0c0c460401958878c594b"
+        ],
+        "producer_run": "efbb93bd84964ed28bcd2a508d27a20c",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "summary-finish"
+        },
+        "run_scope": "efbb93bd84964ed28bcd2a508d27a20c",
+        "schema_version": 1,
+        "size": 38,
+        "step_id": "summary-finish.output",
+        "task_id": "summary-finish.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "description": "",
+    "id": "conditional-workflow",
+    "input_fields": [],
+    "max_concurrency": 1,
+    "name": "条件分支验证",
+    "schema_version": 1,
+    "source_run_id": "source-run",
+    "tasks": [
+      {
+        "deadline_seconds": null,
+        "depends_on": [],
+        "id": "source",
+        "max_attempts": 1,
+        "payload": {
+          "input": "发布内容",
+          "operation": "copy"
+        },
+        "required_capabilities": []
+      },
+      {
+        "deadline_seconds": null,
+        "depends_on": [
+          "source"
+        ],
+        "id": "summary",
+        "max_attempts": 1,
+        "payload": {
+          "condition": {
+            "state": "succeeded",
+            "task": "source"
+          },
+          "operation": "prefix",
+          "prefix": "摘要："
+        },
+        "required_capabilities": []
+      },
+      {
+        "deadline_seconds": null,
+        "depends_on": [
+          "summary"
+        ],
+        "id": "summary-finish",
+        "max_attempts": 1,
+        "payload": {
+          "operation": "append",
+          "suffix": "（已完成）"
+        },
+        "required_capabilities": []
+      },
+      {
+        "deadline_seconds": null,
+        "depends_on": [
+          "source"
+        ],
+        "id": "diagnosis",
+        "max_attempts": 1,
+        "payload": {
+          "condition": {
+            "state": "failed",
+            "task": "source"
+          },
+          "input": "已生成失败诊断",
+          "operation": "copy"
+        },
+        "required_capabilities": []
+      },
+      {
+        "deadline_seconds": null,
+        "depends_on": [
+          "diagnosis"
+        ],
+        "id": "diagnosis-finish",
+        "max_attempts": 1,
+        "payload": {
+          "operation": "append",
+          "suffix": "（已完成）"
+        },
+        "required_capabilities": []
+      }
+    ]
+  },
+  "workflow_id": "conditional-workflow"
+}

@@ -1,0 +1,1 @@
+[{"step_id": "reserve", "status": "executing"}, {"step_id": "reserve", "status": "succeeded", "result": {"ok": true}}, {"step_id": "charge", "status": "executing"}, {"step_id": "charge", "status": "retryable_failure", "result": {"error": "busy"}}]

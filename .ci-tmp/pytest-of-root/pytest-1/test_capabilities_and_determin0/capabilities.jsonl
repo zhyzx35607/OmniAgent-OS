@@ -1,0 +1,2 @@
+{"data":{"task":{"attempt":1,"payload":{},"required_capabilities":["gpu"],"run_id":"run","task_id":"gpu-task","version":1},"task_id":"gpu-task"},"kind":"task.submitted","sequence":1}
+{"data":{"attempt":1,"expires_at":25.0,"heartbeat_at":10.0,"task_id":"gpu-task","worker_id":"gpu-worker"},"kind":"lease.assigned","sequence":2}

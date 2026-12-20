@@ -1,0 +1,18 @@
+{
+  "artifacts": [
+    {
+      "created_at": "2025-01-02T03:04:05+08:00",
+      "id": "2e9939cb43e6caed",
+      "media_type": "Text/Plain; charset=utf-8",
+      "path": "\u8bf4\u660e.txt",
+      "size": 43,
+      "source_step": "\u751f\u6210\u8bf4\u660e",
+      "status": "completed"
+    }
+  ],
+  "declared_artifacts": [],
+  "documents": [],
+  "favorite": false,
+  "run_id": "aaaaaaaaaaaaaaaa",
+  "status": "completed"
+}

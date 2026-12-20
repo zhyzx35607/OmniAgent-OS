@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "source", "tasks": [{"id": "research", "payload": {"operation": "copy", "input": "\u65e7\u4e3b\u9898"}}, {"id": "draft", "depends_on": ["research"], "payload": {"operation": "prefix", "prefix": "\u53d1\u5e03\u6458\u8981\uff1a"}}]}

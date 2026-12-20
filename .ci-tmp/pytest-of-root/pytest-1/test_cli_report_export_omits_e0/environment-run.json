@@ -1,0 +1,110 @@
+{
+  "approval": null,
+  "approvals": [],
+  "boundary_step": null,
+  "condition_results": [],
+  "created_at": "2026-12-20T08:48:03+00:00",
+  "duration_ms": 180.109093,
+  "executed_steps": [
+    "copy-input"
+  ],
+  "human_input": null,
+  "human_inputs": [],
+  "kind": "original",
+  "linked_runs": {
+    "replay_run_ids": [],
+    "retry_run_ids": [],
+    "source_run_id": null
+  },
+  "replay_action": {
+    "launch": "omniagent run-replay rerun 0ea8525647bf4b9d9840665218c79d39 --runs /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_cli_report_export_omits_e0/runs --artifacts /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_cli_report_export_omits_e0/artifacts",
+    "review": "omniagent run-replay plan 0ea8525647bf4b9d9840665218c79d39 --runs /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_cli_report_export_omits_e0/runs --artifacts /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_cli_report_export_omits_e0/artifacts"
+  },
+  "replay_mode": null,
+  "reused_steps": [],
+  "run_id": "0ea8525647bf4b9d9840665218c79d39",
+  "selected_branch_task_ids": [],
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": [
+    {
+      "duration_ms": 0.003771,
+      "error": null,
+      "input": {
+        "dependencies": {},
+        "payload": {
+          "input": {
+            "request": {
+              "token_count": 17
+            }
+          },
+          "operation": "copy"
+        }
+      },
+      "input_artifact": {
+        "digest": "sha256:2fe2f022b1e1a4258fe21124d8f4cca0563d54dada65597063256265c2d7c2da",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "0ea8525647bf4b9d9840665218c79d39",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "copy-input"
+        },
+        "run_scope": "0ea8525647bf4b9d9840665218c79d39",
+        "schema_version": 1,
+        "size": 233,
+        "step_id": "copy-input.input",
+        "task_id": "copy-input.input"
+      },
+      "output": {
+        "request": {
+          "token_count": 17
+        }
+      },
+      "output_artifact": {
+        "digest": "sha256:675fe58da0de204b7be9f812dc8dc798402ef05b0948245a130f70c3625ac595",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:2fe2f022b1e1a4258fe21124d8f4cca0563d54dada65597063256265c2d7c2da"
+        ],
+        "producer_run": "0ea8525647bf4b9d9840665218c79d39",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "copy-input"
+        },
+        "run_scope": "0ea8525647bf4b9d9840665218c79d39",
+        "schema_version": 1,
+        "size": 174,
+        "step_id": "copy-input.output",
+        "task_id": "copy-input.output"
+      },
+      "status": "succeeded",
+      "step_id": "copy-input"
+    }
+  ],
+  "workflow": {
+    "id": "environment-redaction",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "copy-input",
+        "payload": {
+          "input": {
+            "request": {
+              "token_count": 17
+            }
+          },
+          "operation": "copy"
+        }
+      }
+    ]
+  },
+  "失败步骤": [],
+  "已生成成果": [],
+  "已生成成果路径": [],
+  "错误摘要": "没有失败或超时步骤"
+}

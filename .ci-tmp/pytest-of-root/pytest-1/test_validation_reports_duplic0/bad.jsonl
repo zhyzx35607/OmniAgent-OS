@@ -1,0 +1,2 @@
+{"record_type": "span", "schema_version": 1, "span_id": "child", "run_id": "r", "name": "worker", "kind": "agent", "start_ns": 4, "end_ns": null, "parent_span_id": "lost", "links": [], "attributes": {}, "status": "INCOMPLETE"}
+{"record_type": "span", "schema_version": 1, "span_id": "child", "run_id": "r", "name": "worker", "kind": "agent", "start_ns": 4, "end_ns": null, "parent_span_id": "lost", "links": [], "attributes": {}, "status": "INCOMPLETE"}

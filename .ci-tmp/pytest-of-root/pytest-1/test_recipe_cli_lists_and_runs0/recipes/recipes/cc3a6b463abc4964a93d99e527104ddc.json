@@ -1,0 +1,16 @@
+{
+  "description": "",
+  "fields": [
+    {
+      "default": "",
+      "kind": "attachment",
+      "label": "Text file",
+      "name": "document",
+      "required": true
+    }
+  ],
+  "id": "cc3a6b463abc4964a93d99e527104ddc",
+  "instruction_template": "Summarize:\n{{document}}",
+  "name": "Summarize a file",
+  "version": 1
+}

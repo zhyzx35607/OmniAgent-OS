@@ -1,0 +1,58 @@
+{
+  "artifacts": [],
+  "completed_at": 1797756260.7931225,
+  "control_log": [
+    {
+      "action": "pause",
+      "status": "paused",
+      "timestamp": 1797756260.7800934
+    },
+    {
+      "action": "resume",
+      "status": "running",
+      "timestamp": 1797756260.7807348
+    },
+    {
+      "action": "cancel",
+      "status": "cancelling",
+      "timestamp": 1797756260.7845287
+    }
+  ],
+  "control_status": "cancelled",
+  "created_at": 1797756260.312375,
+  "declared_artifacts": [],
+  "documents": [
+    {
+      "attempts": 1,
+      "clarification_ids": [],
+      "document_id": "0d9727c479387a78",
+      "error": {
+        "type": "cancelled"
+      },
+      "id": "0d9727c479387a78",
+      "path": "slow.md",
+      "status": "cancelled"
+    },
+    {
+      "attempts": 1,
+      "clarification_ids": [],
+      "document_id": "f082fcae0627cae8",
+      "error": null,
+      "id": "f082fcae0627cae8",
+      "path": "fast.md",
+      "result_file": "f082fcae0627cae8.md",
+      "source_step": "\u6587\u6863\u5904\u7406",
+      "status": "succeeded"
+    }
+  ],
+  "execution": "agent",
+  "favorite": false,
+  "inputs": [],
+  "metrics": {
+    "elapsed_seconds": 0.3838505744934082
+  },
+  "run_id": "b5468373642b4a75",
+  "schema_version": 1,
+  "started_at": 1797756260.409272,
+  "status": "cancelled"
+}

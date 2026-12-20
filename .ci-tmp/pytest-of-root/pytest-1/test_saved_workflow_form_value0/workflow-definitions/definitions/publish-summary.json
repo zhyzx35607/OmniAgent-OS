@@ -1,0 +1,46 @@
+{
+  "description": "",
+  "id": "publish-summary",
+  "input_fields": [
+    {
+      "default": null,
+      "description": "填写本次发布主题。",
+      "kind": "text",
+      "label": "发布主题",
+      "name": "topic",
+      "options": [],
+      "required": true,
+      "task_id": "research"
+    }
+  ],
+  "max_concurrency": 1,
+  "name": "发布摘要",
+  "schema_version": 1,
+  "source_run_id": "26484f2d999d4abda2c799571602fe68",
+  "tasks": [
+    {
+      "deadline_seconds": null,
+      "depends_on": [],
+      "id": "research",
+      "max_attempts": 1,
+      "payload": {
+        "input": "旧主题",
+        "operation": "copy"
+      },
+      "required_capabilities": []
+    },
+    {
+      "deadline_seconds": null,
+      "depends_on": [
+        "research"
+      ],
+      "id": "draft",
+      "max_attempts": 1,
+      "payload": {
+        "operation": "prefix",
+        "prefix": "发布摘要："
+      },
+      "required_capabilities": []
+    }
+  ]
+}

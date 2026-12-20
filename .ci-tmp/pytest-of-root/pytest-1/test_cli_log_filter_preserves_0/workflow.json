@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "filtered-failure-context", "tasks": [{"id": "selected", "payload": {"operation": "copy", "input": "visible"}}, {"id": "broken", "required_capabilities": ["unavailable-capability"], "payload": {"operation": "copy", "input": "unused"}}]}

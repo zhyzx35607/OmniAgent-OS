@@ -1,0 +1,12 @@
+{"data":{"saga":{"saga_id":"order-demo","steps":[{"compensation":{"input":{"sku":"widget"},"tool":"inventory.release","version":1},"idempotency_key":{"value":"reserve-key","version":1},"input":{"sku":"widget"},"step_id":"reserve","tool":"inventory.reserve","version":1},{"compensation":{"input":{"amount":10},"tool":"billing.refund","version":1},"idempotency_key":{"value":"charge-key","version":1},"input":{"amount":10},"step_id":"charge","tool":"billing.charge","version":1}],"version":1}},"idempotency_key":"start-order-demo","kind":"saga.started","sequence":1,"version":1}
+{"data":{"outcome":null,"step_id":"reserve","to":"executing"},"idempotency_key":"reserve-intent","kind":"step.transition","sequence":2,"version":1}
+{"data":{"outcome":{"reservation":"r-1"},"step_id":"reserve","to":"succeeded"},"idempotency_key":"reserve-result","kind":"step.transition","sequence":3,"version":1}
+{"data":{"outcome":null,"step_id":"charge","to":"executing"},"idempotency_key":"charge-intent","kind":"step.transition","sequence":4,"version":1}
+{"data":{"outcome":{"charge":"c-1"},"step_id":"charge","to":"succeeded"},"idempotency_key":"charge-result","kind":"step.transition","sequence":5,"version":1}
+{"data":{},"idempotency_key":"compensation-start","kind":"compensation.started","sequence":6,"version":1}
+{"data":{"outcome":null,"step_id":"charge","to":"compensating"},"idempotency_key":"refund-intent","kind":"step.transition","sequence":7,"version":1}
+{"data":{"outcome":{"error":"temporary outage"},"step_id":"charge","to":"compensation_failed"},"idempotency_key":"refund-failed","kind":"step.transition","sequence":8,"version":1}
+{"data":{"outcome":null,"step_id":"charge","to":"compensating"},"idempotency_key":"refund-retry-intent","kind":"step.transition","sequence":9,"version":1}
+{"data":{"outcome":{"refunded":true},"step_id":"charge","to":"compensated"},"idempotency_key":"refund-result","kind":"step.transition","sequence":10,"version":1}
+{"data":{"outcome":null,"step_id":"reserve","to":"compensating"},"idempotency_key":"release-intent","kind":"step.transition","sequence":11,"version":1}
+{"data":{"outcome":{"released":true},"step_id":"reserve","to":"compensated"},"idempotency_key":"release-result","kind":"step.transition","sequence":12,"version":1}

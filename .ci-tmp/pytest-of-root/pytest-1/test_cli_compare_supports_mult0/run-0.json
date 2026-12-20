@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "baseline", "objective": "Baseline objective", "tasks": [{"id": "stable", "payload": {"operation": "copy", "input": "same"}}, {"id": "changed", "payload": {"operation": "copy", "input": "before"}}, {"id": "removed", "payload": {"operation": "copy", "input": "gone"}}]}

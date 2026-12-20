@@ -1,0 +1,60 @@
+{
+  "default_inputs": {
+    "prepare": "海滨图书馆周六开放阅读区。"
+  },
+  "description": "整理 CSV 中的单条文本，无需模型密钥。",
+  "id": "batch-local-text",
+  "name": "CSV 本地文本整理",
+  "schema_version": 1,
+  "step_count": 2,
+  "tags": [
+    "CSV",
+    "本地运行"
+  ],
+  "workflow": {
+    "description": "逐条保留输入内容并生成带有中文标记的结果。",
+    "id": "batch-local-text-definition",
+    "input_fields": [
+      {
+        "default": "海滨图书馆周六开放阅读区。",
+        "description": "将 CSV 中选定列的内容送入工作流。",
+        "kind": "text",
+        "label": "待整理文本",
+        "name": "document",
+        "options": [],
+        "required": true,
+        "task_id": "prepare"
+      }
+    ],
+    "max_concurrency": 1,
+    "name": "CSV 本地文本整理",
+    "schema_version": 1,
+    "source_run_id": "batch-local-text-example",
+    "tasks": [
+      {
+        "deadline_seconds": null,
+        "depends_on": [],
+        "id": "prepare",
+        "max_attempts": 1,
+        "payload": {
+          "input": "海滨图书馆周六开放阅读区。",
+          "operation": "copy"
+        },
+        "required_capabilities": []
+      },
+      {
+        "deadline_seconds": null,
+        "depends_on": [
+          "prepare"
+        ],
+        "id": "result",
+        "max_attempts": 1,
+        "payload": {
+          "operation": "prefix",
+          "prefix": "整理结果："
+        },
+        "required_capabilities": []
+      }
+    ]
+  }
+}

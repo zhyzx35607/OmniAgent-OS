@@ -1,0 +1,101 @@
+{
+  "artifacts": [
+    {
+      "created_at": 1797756190.706951,
+      "id": "5e085c9c8d54ed25",
+      "media_type": "text/markdown",
+      "path": "summary.md",
+      "size": 178,
+      "source_step": "CSV \u672c\u5730\u6c47\u603b",
+      "status": "completed"
+    },
+    {
+      "created_at": 1797756190.7074752,
+      "id": "2fbdfa3010434f13",
+      "media_type": "text/csv",
+      "path": "combined.csv",
+      "size": 55,
+      "source_step": "merge",
+      "status": "completed"
+    },
+    {
+      "created_at": 1797756190.7075872,
+      "id": "566114640020501f",
+      "media_type": "image/svg+xml",
+      "path": "chart.svg",
+      "size": 698,
+      "source_step": "CSV \u672c\u5730\u6c47\u603b",
+      "status": "completed"
+    },
+    {
+      "created_at": 1797756190.70767,
+      "id": "e8b110f25ea1a65d",
+      "media_type": "image/png",
+      "path": "chart.png",
+      "size": 442,
+      "source_step": "CSV \u672c\u5730\u6c47\u603b",
+      "status": "completed"
+    }
+  ],
+  "completed_at": 1797756190.7083058,
+  "control_log": [],
+  "control_status": "running",
+  "created_at": 1797756190.6872067,
+  "declared_artifacts": [
+    {
+      "artifact_id": "2fbdfa3010434f13",
+      "display_name": "\u5408\u5e76\u62a5\u8868",
+      "path": "combined.csv",
+      "size": 55,
+      "source_step": "merge",
+      "source_step_name": null,
+      "status": "completed"
+    },
+    {
+      "artifact_id": null,
+      "display_name": "\u5f85\u4ea4\u4ed8\u6587\u6863",
+      "path": "\u672a\u751f\u6210.pdf",
+      "size": null,
+      "source_step": "report",
+      "source_step_name": null,
+      "status": "missing"
+    }
+  ],
+  "documents": [
+    {
+      "attempts": 1,
+      "clarification_ids": [],
+      "document_id": "93a2e36f385ca706",
+      "error": null,
+      "id": "93a2e36f385ca706",
+      "path": "Attached files",
+      "status": "succeeded"
+    }
+  ],
+  "execution": "local",
+  "favorite": false,
+  "file_task": true,
+  "inputs": [
+    {
+      "id": "9cd05cd489eabf9c",
+      "media_type": "text/csv",
+      "path": "\u6570\u636e0.csv",
+      "preview": "name,value\na,2\n",
+      "size": 15
+    },
+    {
+      "id": "c8ca29f9af409d5d",
+      "media_type": "text/csv",
+      "path": "\u6570\u636e1.csv",
+      "preview": "name,value\nb,3\n",
+      "size": 15
+    }
+  ],
+  "metrics": {
+    "elapsed_seconds": 0.0189669132232666
+  },
+  "run_id": "b6e0b6e8ebab477b",
+  "schema_version": 1,
+  "started_at": 1797756190.689339,
+  "status": "completed"
+}

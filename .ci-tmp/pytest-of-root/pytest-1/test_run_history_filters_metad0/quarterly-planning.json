@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "quarterly-planning", "name": "Quarterly Planning", "tasks": [{"id": "review", "name": "Northstar Brief", "payload": {"operation": "copy", "input": "ready"}}]}

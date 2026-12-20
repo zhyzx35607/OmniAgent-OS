@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "summary-workflow", "tasks": [{"id": "produce", "payload": {"operation": "copy", "input": "report api_key=output-secret and Bearer bearer-secret"}}, {"id": "unavailable", "required_capabilities": ["api_key=capability-secret"], "payload": {"operation": "copy", "input": "unused"}}]}

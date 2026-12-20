@@ -1,0 +1,82 @@
+{
+  "artifacts": [
+    {
+      "created_at": 1797756220.9737132,
+      "id": "8713e661ae9b2bbd",
+      "media_type": "text/markdown",
+      "path": "summary.md",
+      "size": 181,
+      "source_step": "CSV \u672c\u5730\u6c47\u603b",
+      "status": "completed"
+    },
+    {
+      "created_at": 1797756220.9738307,
+      "id": "5c839584198e1bdc",
+      "media_type": "text/csv",
+      "path": "combined.csv",
+      "size": 101,
+      "source_step": "CSV \u672c\u5730\u6c47\u603b",
+      "status": "completed"
+    },
+    {
+      "created_at": 1797756220.973918,
+      "id": "6e9120077b976bc7",
+      "media_type": "image/svg+xml",
+      "path": "chart.svg",
+      "size": 701,
+      "source_step": "CSV \u672c\u5730\u6c47\u603b",
+      "status": "completed"
+    },
+    {
+      "created_at": 1797756220.974062,
+      "id": "e8b110f25ea1a65d",
+      "media_type": "image/png",
+      "path": "chart.png",
+      "size": 442,
+      "source_step": "CSV \u672c\u5730\u6c47\u603b",
+      "status": "completed"
+    }
+  ],
+  "completed_at": 1797756220.974522,
+  "control_log": [],
+  "control_status": "running",
+  "created_at": 1797756220.9037282,
+  "declared_artifacts": [],
+  "documents": [
+    {
+      "attempts": 1,
+      "clarification_ids": [],
+      "document_id": "21a8384c2259ef14",
+      "error": null,
+      "id": "21a8384c2259ef14",
+      "path": "Attached files",
+      "status": "succeeded"
+    }
+  ],
+  "execution": "local",
+  "favorite": false,
+  "file_task": true,
+  "inputs": [
+    {
+      "id": "a7456440762fdad0",
+      "media_type": "text/csv",
+      "path": "north.csv",
+      "preview": "region,revenue\nNorth,12\nNorth,8\n",
+      "size": 32
+    },
+    {
+      "id": "07efcb26d7accc5d",
+      "media_type": "text/csv",
+      "path": "south.csv",
+      "preview": "region,revenue\nSouth,11\nSouth,8\n",
+      "size": 32
+    }
+  ],
+  "metrics": {
+    "elapsed_seconds": 0.06102752685546875
+  },
+  "run_id": "26c67cf1e4e4430d",
+  "schema_version": 1,
+  "started_at": 1797756220.9134946,
+  "status": "completed"
+}

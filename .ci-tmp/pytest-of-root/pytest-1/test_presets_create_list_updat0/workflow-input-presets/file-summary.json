@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "workflow_id": "file-summary",
+  "presets": [
+    {
+      "id": "6744d73829d04707a1ecd256cbb49e88",
+      "name": "会议摘要",
+      "values": {
+        "document": "新内容",
+        "count": "5"
+      },
+      "created_at": "2026-12-20T08:51:06.002244+00:00",
+      "updated_at": "2026-12-20T08:51:06.003866+00:00"
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+[
+  {
+    "_config": {
+      "directory": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_http_folder_inbox_waits_f0/incoming",
+      "extensions": [
+        ".txt"
+      ],
+      "input_mapping": {
+        "document": "content"
+      },
+      "workflow_id": "be853ea79650481cb0be3f9a60caaca8"
+    },
+    "_file_signature": [
+      64769,
+      3370938,
+      54,
+      1797756225183000000
+    ],
+    "discovered_at": "2026-12-20T08:43:45Z",
+    "error": null,
+    "file_name": "meeting.txt",
+    "id": "90e0abe3d99b49bcb2daa9310a2b5198",
+    "path": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_http_folder_inbox_waits_f0/incoming/meeting.txt",
+    "result_url": "/api/task-recipes/be853ea79650481cb0be3f9a60caaca8/runs/e4e7e0b25cd04691ae83f497957d8eb9/artifact",
+    "run_id": "e4e7e0b25cd04691ae83f497957d8eb9",
+    "run_url": "/folder-tasks?run_id=e4e7e0b25cd04691ae83f497957d8eb9",
+    "status": "completed"
+  }
+]

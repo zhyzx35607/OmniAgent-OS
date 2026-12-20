@@ -1,0 +1,125 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "01be1252c2204a2f83a007cd6ac8da7f"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:45:43+00:00",
+  "duration_ms": 362.895956,
+  "executed_steps": [
+    "write_report"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.46636,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "write_report",
+      "step_started_at": "2026-12-20T08:45:43.510622+00:00"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "write_report",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "write_report",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "artifact-export",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "write_report"
+      }
+    ],
+    "schema_version": 1,
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 1,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "01be1252c2204a2f83a007cd6ac8da7f",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "write_report": {
+      "duration_ms": 0.362074,
+      "input_ref": {
+        "digest": "sha256:6f93d26d26d1bc5b4264e355c0c6d62fd1f15322f8a29ead0f5e24b052b13624",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "01be1252c2204a2f83a007cd6ac8da7f",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "write_report"
+        },
+        "run_scope": "01be1252c2204a2f83a007cd6ac8da7f",
+        "schema_version": 1,
+        "size": 110,
+        "step_id": "write_report.input",
+        "task_id": "write_report.input"
+      },
+      "output_ref": {
+        "digest": "sha256:dd80df600b3ed68ddd86211a7c905fe4b82d67dba045deced4e90c2db8003e5b",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:6f93d26d26d1bc5b4264e355c0c6d62fd1f15322f8a29ead0f5e24b052b13624"
+        ],
+        "producer_run": "01be1252c2204a2f83a007cd6ac8da7f",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "write_report"
+        },
+        "run_scope": "01be1252c2204a2f83a007cd6ac8da7f",
+        "schema_version": 1,
+        "size": 251,
+        "step_id": "write_report.output",
+        "task_id": "write_report.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "artifact-export",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "write_report",
+        "payload": {
+          "filename": "report.txt",
+          "input": "New report contents",
+          "operation": "write_file"
+        }
+      }
+    ]
+  }
+}

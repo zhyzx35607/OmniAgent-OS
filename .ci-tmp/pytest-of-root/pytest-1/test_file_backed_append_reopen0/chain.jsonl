@@ -1,0 +1,1 @@
+{"inputs":{},"output":null,"parent_run_id":null,"policy":{"decision":"deny"},"previous_hash":null,"record_hash":"d3382ec2f84d1e042cb0c34627045e65cae1afa33bfc82411a56dfc9d6558885","redacted_fields":[],"run_id":"r","schema_version":1,"sequence":1,"tool_name":"fetch"}

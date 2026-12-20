@@ -1,0 +1,1 @@
+{"version": 1, "subject": "worker", "now": 5, "capability": {"kind": "network", "resource": "api.example", "operation": "connect"}}

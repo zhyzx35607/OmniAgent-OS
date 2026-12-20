@@ -1,0 +1,128 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "553da12cf48742379dec777f19ac9bd9"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:47:00+00:00",
+  "duration_ms": 206.936242,
+  "executed_steps": [
+    "draft"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.102174,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "draft",
+      "step_started_at": "2026-12-20T08:47:00.703748+00:00"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "draft",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "draft",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "left",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "draft"
+      }
+    ],
+    "schema_version": 1,
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 1,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "553da12cf48742379dec777f19ac9bd9",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "draft": {
+      "duration_ms": 0.003043,
+      "input_ref": {
+        "digest": "sha256:e19e3481821ae45f3225aaef84c063dde65d59ea510e7c2c5c7c99c836f560a7",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "553da12cf48742379dec777f19ac9bd9",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "draft"
+        },
+        "run_scope": "553da12cf48742379dec777f19ac9bd9",
+        "schema_version": 1,
+        "size": 182,
+        "step_id": "draft.input",
+        "task_id": "draft.input"
+      },
+      "output_ref": {
+        "digest": "sha256:6b11e088cfdc94c83a4257055892d063b8053427a0f7f869c1234eb4f639dcd6",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:e19e3481821ae45f3225aaef84c063dde65d59ea510e7c2c5c7c99c836f560a7"
+        ],
+        "producer_run": "553da12cf48742379dec777f19ac9bd9",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "draft"
+        },
+        "run_scope": "553da12cf48742379dec777f19ac9bd9",
+        "schema_version": 1,
+        "size": 33,
+        "step_id": "draft.output",
+        "task_id": "draft.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "left",
+    "objective": "Complete left release",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "draft",
+        "payload": {
+          "api_key": "left-api-secret",
+          "input": "Draft <script>alert(1)</script>",
+          "notes": "password=hunter2 and Bearer abc123",
+          "operation": "copy",
+          "token_count": 42
+        }
+      }
+    ]
+  }
+}

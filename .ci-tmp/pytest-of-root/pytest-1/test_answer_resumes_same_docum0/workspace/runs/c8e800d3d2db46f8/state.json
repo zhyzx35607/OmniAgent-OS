@@ -1,0 +1,33 @@
+{
+  "artifacts": [],
+  "completed_at": 1797756189.0926156,
+  "control_log": [],
+  "control_status": "running",
+  "created_at": 1797756188.510117,
+  "declared_artifacts": [],
+  "documents": [
+    {
+      "attempts": 1,
+      "clarification_ids": [
+        "7aad2991381c4ed6800e5a72634ebdaa"
+      ],
+      "document_id": "904dca34f0e01319",
+      "error": null,
+      "id": "904dca34f0e01319",
+      "path": "greeting.md",
+      "result_file": "904dca34f0e01319.md",
+      "source_step": "\u6587\u6863\u5904\u7406",
+      "status": "succeeded"
+    }
+  ],
+  "execution": "agent",
+  "favorite": false,
+  "inputs": [],
+  "metrics": {
+    "elapsed_seconds": 0.5736854076385498
+  },
+  "run_id": "c8e800d3d2db46f8",
+  "schema_version": 1,
+  "started_at": 1797756188.5189302,
+  "status": "completed"
+}

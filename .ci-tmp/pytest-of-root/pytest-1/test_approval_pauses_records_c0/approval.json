@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "approval-test", "tasks": [{"id": "prepare", "payload": {"operation": "copy", "input": "Review this"}}, {"id": "review", "depends_on": ["prepare"], "payload": {"type": "approval", "prompt": "Confirm this result"}}, {"id": "continue", "depends_on": ["review"], "payload": {"operation": "append", "suffix": " approved"}}]}

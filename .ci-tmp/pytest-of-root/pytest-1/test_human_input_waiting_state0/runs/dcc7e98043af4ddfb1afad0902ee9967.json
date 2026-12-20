@@ -1,0 +1,296 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "dcc7e98043af4ddfb1afad0902ee9967"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:51:03+00:00",
+  "duration_ms": 760.134311,
+  "executed_steps": [
+    "draft",
+    "human_input",
+    "final"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.093311,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "draft",
+      "step_started_at": "2026-12-20T08:51:03.684051+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.048171,
+      "start_order": 2,
+      "status": "succeeded",
+      "step_id": "human_input",
+      "step_started_at": "2026-12-20T08:51:03.684181+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.113927,
+      "start_order": 3,
+      "status": "succeeded",
+      "step_id": "final",
+      "step_started_at": "2026-12-20T08:51:04.177028+00:00"
+    }
+  ],
+  "human_inputs": [
+    {
+      "created_at": "2026-12-20T08:51:04+00:00",
+      "step_id": "human_input",
+      "text": "本周完成用户访谈，并整理出三个主要需求。"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "condition_results": [],
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "draft",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "draft",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "human_input",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "human_input",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "final",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "final",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "human-input-workflow",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "draft"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "human_input"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "final"
+      }
+    ],
+    "schema_version": 1,
+    "selected_branch_task_ids": [],
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 3,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "dcc7e98043af4ddfb1afad0902ee9967",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "draft": {
+      "duration_ms": 0.003044,
+      "input_ref": {
+        "digest": "sha256:e33ab3a9248f80381647849536e2dcd37810ed2274133f18b76040d3d5f7c7d2",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "dcc7e98043af4ddfb1afad0902ee9967",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "draft"
+        },
+        "run_scope": "dcc7e98043af4ddfb1afad0902ee9967",
+        "schema_version": 1,
+        "size": 88,
+        "step_id": "draft.input",
+        "task_id": "draft.input"
+      },
+      "output_ref": {
+        "digest": "sha256:6fa360691ead0df5dc0169b041ec113c02287cadd38a33f1bd92c93c2d077c9f",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:e33ab3a9248f80381647849536e2dcd37810ed2274133f18b76040d3d5f7c7d2"
+        ],
+        "producer_run": "dcc7e98043af4ddfb1afad0902ee9967",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "draft"
+        },
+        "run_scope": "dcc7e98043af4ddfb1afad0902ee9967",
+        "schema_version": 1,
+        "size": 29,
+        "step_id": "draft.output",
+        "task_id": "draft.output"
+      },
+      "status": "succeeded"
+    },
+    "final": {
+      "duration_ms": 0.017783,
+      "input_ref": {
+        "digest": "sha256:be98f2ad90ae2764ee2028d18fbfbfebe0b8a281a9b085c18628e47142840c02",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:fc5dc3a7b68cab9ef4d23dd37f23da3089897f099769a32f73fb6a3ecc2453a6"
+        ],
+        "producer_run": "dcc7e98043af4ddfb1afad0902ee9967",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "final"
+        },
+        "run_scope": "dcc7e98043af4ddfb1afad0902ee9967",
+        "schema_version": 1,
+        "size": 155,
+        "step_id": "final.input",
+        "task_id": "final.input"
+      },
+      "output_ref": {
+        "digest": "sha256:fc3d94c856600af557196b3421d05651af559207ba181217eddd818bf2792879",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:be98f2ad90ae2764ee2028d18fbfbfebe0b8a281a9b085c18628e47142840c02"
+        ],
+        "producer_run": "dcc7e98043af4ddfb1afad0902ee9967",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "final"
+        },
+        "run_scope": "dcc7e98043af4ddfb1afad0902ee9967",
+        "schema_version": 1,
+        "size": 77,
+        "step_id": "final.output",
+        "task_id": "final.output"
+      },
+      "status": "succeeded"
+    },
+    "human_input": {
+      "duration_ms": null,
+      "input_ref": {
+        "digest": "sha256:19fb59a83692695fc0aed1a896a587d93d76b907c21ad1192b07d41b64d23f99",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:6fa360691ead0df5dc0169b041ec113c02287cadd38a33f1bd92c93c2d077c9f"
+        ],
+        "producer_run": "dcc7e98043af4ddfb1afad0902ee9967",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "human_input"
+        },
+        "run_scope": "dcc7e98043af4ddfb1afad0902ee9967",
+        "schema_version": 1,
+        "size": 154,
+        "step_id": "human_input.input",
+        "task_id": "human_input.input"
+      },
+      "output_ref": {
+        "digest": "sha256:fc5dc3a7b68cab9ef4d23dd37f23da3089897f099769a32f73fb6a3ecc2453a6",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:19fb59a83692695fc0aed1a896a587d93d76b907c21ad1192b07d41b64d23f99"
+        ],
+        "producer_run": "dcc7e98043af4ddfb1afad0902ee9967",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "human_input"
+        },
+        "run_scope": "dcc7e98043af4ddfb1afad0902ee9967",
+        "schema_version": 1,
+        "size": 62,
+        "step_id": "human_input.output",
+        "task_id": "human_input.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "human-input-workflow",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "draft",
+        "payload": {
+          "input": "本周完成用户访谈。",
+          "operation": "copy"
+        }
+      },
+      {
+        "depends_on": [
+          "draft"
+        ],
+        "id": "human_input",
+        "payload": {
+          "default_from_previous": true,
+          "prompt": "请补充本周进展。",
+          "type": "human_input"
+        }
+      },
+      {
+        "depends_on": [
+          "human_input"
+        ],
+        "id": "final",
+        "payload": {
+          "operation": "append",
+          "suffix": "（已确认）"
+        }
+      }
+    ]
+  }
+}

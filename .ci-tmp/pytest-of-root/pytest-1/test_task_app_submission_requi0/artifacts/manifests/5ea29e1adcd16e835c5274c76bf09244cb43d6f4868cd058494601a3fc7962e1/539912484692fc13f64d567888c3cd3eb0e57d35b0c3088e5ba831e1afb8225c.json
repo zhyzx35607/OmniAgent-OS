@@ -1,0 +1,1 @@
+{"digest":"sha256:5d464f0136b224931658c701b5365a8a73ac2e794699732032a74986659daf3b","media_type":"text/plain; charset=utf-8","parent_digests":[],"producer_run":"3baf5aed716a410db78e0d0b1e8a1b6c","provenance":{"source":"model-response","task_app_id":"summary"},"run_scope":"3baf5aed716a410db78e0d0b1e8a1b6c","schema_version":1,"size":54,"step_id":"response","task_id":"response"}

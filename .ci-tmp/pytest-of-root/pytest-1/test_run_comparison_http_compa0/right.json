@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "right-workflow", "tasks": [{"id": "draft", "payload": {"operation": "copy", "input": "Draft B"}}]}

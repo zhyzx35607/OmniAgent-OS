@@ -1,0 +1,2 @@
+{"kind": "value", "payload": {"x": 1}, "run_id": "a", "sequence": 1, "timestamp": 1}
+{"kind": "value", "payload": {"x": 2}, "run_id": "b", "sequence": 2, "timestamp": 1}

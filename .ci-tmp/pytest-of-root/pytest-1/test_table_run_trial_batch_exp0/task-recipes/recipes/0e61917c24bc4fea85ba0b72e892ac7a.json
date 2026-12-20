@@ -1,0 +1,16 @@
+{
+  "description": "",
+  "fields": [
+    {
+      "default": "",
+      "kind": "text",
+      "label": "待整理文本",
+      "name": "document",
+      "required": true
+    }
+  ],
+  "id": "0e61917c24bc4fea85ba0b72e892ac7a",
+  "instruction_template": "请整理下面的文本。\n\n待整理文本：\n{{document}}",
+  "name": "本地文本整理",
+  "version": 1
+}

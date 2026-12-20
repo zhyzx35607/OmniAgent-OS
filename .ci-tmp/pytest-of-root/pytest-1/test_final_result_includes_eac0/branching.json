@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "branching", "tasks": [{"id": "source", "payload": {"operation": "copy", "input": "source"}}, {"id": "left-terminal", "depends_on": ["source"], "payload": {"operation": "prefix", "prefix": "left: "}}, {"id": "right-terminal", "depends_on": ["source"], "payload": {"operation": "append", "suffix": " :right"}}]}

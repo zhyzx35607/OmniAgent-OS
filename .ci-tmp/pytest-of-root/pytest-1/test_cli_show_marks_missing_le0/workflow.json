@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "legacy-failure", "tasks": [{"id": "unavailable", "required_capabilities": ["unavailable-capability"], "payload": {"operation": "copy", "input": "unused"}}]}

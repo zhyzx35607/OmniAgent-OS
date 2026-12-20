@@ -1,0 +1,23 @@
+{
+  "description": "Summarize reports for a selected audience.",
+  "fields": [
+    {
+      "default": "",
+      "kind": "text",
+      "label": "Audience",
+      "name": "audience",
+      "required": true
+    },
+    {
+      "default": "",
+      "kind": "attachment",
+      "label": "Source document",
+      "name": "document",
+      "required": true
+    }
+  ],
+  "id": "a7926893d0534f62ad96b68e8c6af446",
+  "instruction_template": "Summarize this report for {{audience}}.\n\nSource document:\n{{document}}",
+  "name": "Reusable report summary",
+  "version": 1
+}

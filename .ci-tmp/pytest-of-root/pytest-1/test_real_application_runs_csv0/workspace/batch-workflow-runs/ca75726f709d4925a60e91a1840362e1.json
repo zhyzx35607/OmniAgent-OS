@@ -1,0 +1,117 @@
+{
+  "columns": [
+    "编号",
+    "正文"
+  ],
+  "created_at": "2026-12-20T08:50:02.312302+00:00",
+  "finished_at": "2026-12-20T08:50:05.384190+00:00",
+  "id": "ca75726f709d4925a60e91a1840362e1",
+  "id_column": "编号",
+  "mapping": {
+    "document": "正文"
+  },
+  "output_fields": [
+    "输出"
+  ],
+  "provider": "local-text",
+  "rows": [
+    {
+      "attempts": [
+        {
+          "error": null,
+          "output": "整理结果：图书馆将在六月开放周末阅读区。",
+          "outputs": {
+            "输出": "整理结果：图书馆将在六月开放周末阅读区。"
+          },
+          "result_url": "/run-replay/76b47bfd986e432084f44d90c6bd3ef6",
+          "row_id": "记录-01",
+          "run_id": "76b47bfd986e432084f44d90c6bd3ef6",
+          "status": "completed",
+          "task_url": "/run-replay/76b47bfd986e432084f44d90c6bd3ef6"
+        }
+      ],
+      "error": null,
+      "original": {
+        "正文": "图书馆将在六月开放周末阅读区。",
+        "编号": "记录-01"
+      },
+      "output": "整理结果：图书馆将在六月开放周末阅读区。",
+      "outputs": {
+        "输出": "整理结果：图书馆将在六月开放周末阅读区。"
+      },
+      "result_url": "/run-replay/76b47bfd986e432084f44d90c6bd3ef6",
+      "row_id": "记录-01",
+      "row_number": 2,
+      "run_id": "76b47bfd986e432084f44d90c6bd3ef6",
+      "status": "completed",
+      "task_url": "/run-replay/76b47bfd986e432084f44d90c6bd3ef6"
+    },
+    {
+      "attempts": [
+        {
+          "error": null,
+          "output": "整理结果：社区将在秋季举办科学讲座。",
+          "outputs": {
+            "输出": "整理结果：社区将在秋季举办科学讲座。"
+          },
+          "result_url": "/run-replay/d26a6a7251ee4314935f068f3023375d",
+          "row_id": "记录-02",
+          "run_id": "d26a6a7251ee4314935f068f3023375d",
+          "status": "completed",
+          "task_url": "/run-replay/d26a6a7251ee4314935f068f3023375d"
+        }
+      ],
+      "error": null,
+      "original": {
+        "正文": "社区将在秋季举办科学讲座。",
+        "编号": "记录-02"
+      },
+      "output": "整理结果：社区将在秋季举办科学讲座。",
+      "outputs": {
+        "输出": "整理结果：社区将在秋季举办科学讲座。"
+      },
+      "result_url": "/run-replay/d26a6a7251ee4314935f068f3023375d",
+      "row_id": "记录-02",
+      "row_number": 3,
+      "run_id": "d26a6a7251ee4314935f068f3023375d",
+      "status": "completed",
+      "task_url": "/run-replay/d26a6a7251ee4314935f068f3023375d"
+    },
+    {
+      "attempts": [
+        {
+          "error": null,
+          "output": "整理结果：社区将在秋季举办科学讲座。",
+          "outputs": {
+            "输出": "整理结果：社区将在秋季举办科学讲座。"
+          },
+          "result_url": "/run-replay/abc24dad378c4290b067da2007ee72c7",
+          "row_id": "记录-03",
+          "run_id": "abc24dad378c4290b067da2007ee72c7",
+          "status": "completed",
+          "task_url": "/run-replay/abc24dad378c4290b067da2007ee72c7"
+        }
+      ],
+      "error": null,
+      "original": {
+        "正文": "社区将在秋季举办科学讲座。",
+        "编号": "记录-03"
+      },
+      "output": "整理结果：社区将在秋季举办科学讲座。",
+      "outputs": {
+        "输出": "整理结果：社区将在秋季举办科学讲座。"
+      },
+      "result_url": "/run-replay/abc24dad378c4290b067da2007ee72c7",
+      "row_id": "记录-03",
+      "row_number": 4,
+      "run_id": "abc24dad378c4290b067da2007ee72c7",
+      "status": "completed",
+      "task_url": "/run-replay/abc24dad378c4290b067da2007ee72c7"
+    }
+  ],
+  "source_name": "验收数据.csv",
+  "started_at": "2026-12-20T08:50:02.410392+00:00",
+  "status": "completed",
+  "workflow_id": "4e90ddef571047f5a7a4f06a8ecedaf8",
+  "workflow_name": "本地文本整理验收工作流"
+}

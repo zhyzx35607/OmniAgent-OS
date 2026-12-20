@@ -1,0 +1,98 @@
+{
+  "approval": null,
+  "approvals": [],
+  "boundary_step": null,
+  "condition_results": [],
+  "created_at": "2026-12-20T08:47:26+00:00",
+  "duration_ms": 1685.410622,
+  "executed_steps": [
+    "publish"
+  ],
+  "human_input": null,
+  "human_inputs": [],
+  "kind": "original",
+  "linked_runs": {
+    "replay_run_ids": [],
+    "retry_run_ids": [],
+    "source_run_id": null
+  },
+  "replay_action": {
+    "launch": "omniagent run-replay rerun a94578892e384adf928bd2a382863ca1 --runs /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_cli_export_writes_saved_r0/runs --artifacts omniagent-artifacts",
+    "review": "omniagent run-replay plan a94578892e384adf928bd2a382863ca1 --runs /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_cli_export_writes_saved_r0/runs --artifacts omniagent-artifacts"
+  },
+  "replay_mode": null,
+  "reused_steps": [],
+  "run_id": "a94578892e384adf928bd2a382863ca1",
+  "selected_branch_task_ids": [],
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": [
+    {
+      "duration_ms": 0.004477,
+      "error": null,
+      "input": {
+        "dependencies": {},
+        "payload": {
+          "input": "Exported workflow output",
+          "operation": "copy"
+        }
+      },
+      "input_artifact": {
+        "digest": "sha256:602815037822dd84cfbbd1c8fd7005c447a6611ada27ca292f35d40747fa934f",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "a94578892e384adf928bd2a382863ca1",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "publish"
+        },
+        "run_scope": "a94578892e384adf928bd2a382863ca1",
+        "schema_version": 1,
+        "size": 85,
+        "step_id": "publish.input",
+        "task_id": "publish.input"
+      },
+      "output": "Exported workflow output",
+      "output_artifact": {
+        "digest": "sha256:4191eaec1e65ba0b048c345ae53548c015f960ca3cc22d8397c4869b178cc298",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:602815037822dd84cfbbd1c8fd7005c447a6611ada27ca292f35d40747fa934f"
+        ],
+        "producer_run": "a94578892e384adf928bd2a382863ca1",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "publish"
+        },
+        "run_scope": "a94578892e384adf928bd2a382863ca1",
+        "schema_version": 1,
+        "size": 26,
+        "step_id": "publish.output",
+        "task_id": "publish.output"
+      },
+      "status": "succeeded",
+      "step_id": "publish"
+    }
+  ],
+  "workflow": {
+    "id": "export-workflow",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "publish",
+        "payload": {
+          "input": "Exported workflow output",
+          "operation": "copy"
+        }
+      }
+    ]
+  },
+  "失败步骤": [],
+  "已生成成果": [],
+  "已生成成果路径": [],
+  "错误摘要": "没有失败或超时步骤"
+}

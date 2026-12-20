@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "rerun-output-locations", "tasks": [{"id": "publish", "payload": {"operation": "write_file", "filename": "result.txt", "input": "Generated content"}}]}

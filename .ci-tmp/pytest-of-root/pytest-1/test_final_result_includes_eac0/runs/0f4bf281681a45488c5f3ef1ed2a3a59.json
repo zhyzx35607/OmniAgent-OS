@@ -1,0 +1,286 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "0f4bf281681a45488c5f3ef1ed2a3a59"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:46:40+00:00",
+  "duration_ms": 1799.959873,
+  "executed_steps": [
+    "source",
+    "left-terminal",
+    "right-terminal"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.11798,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "source",
+      "step_started_at": "2026-12-20T08:46:40.106837+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.059501,
+      "start_order": 2,
+      "status": "succeeded",
+      "step_id": "left-terminal",
+      "step_started_at": "2026-12-20T08:46:40.107020+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.037095,
+      "start_order": 3,
+      "status": "succeeded",
+      "step_id": "right-terminal",
+      "step_started_at": "2026-12-20T08:46:40.107111+00:00"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "source",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "source",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "left-terminal",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "left-terminal",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "right-terminal",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "right-terminal",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "branching",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "source"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "left-terminal"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "right-terminal"
+      }
+    ],
+    "schema_version": 1,
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 3,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "0f4bf281681a45488c5f3ef1ed2a3a59",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "left-terminal": {
+      "duration_ms": 0.007605,
+      "input_ref": {
+        "digest": "sha256:806bdc4919538ff471f31a4630ed48992366854ac5ffff45289bab8fae5c0eca",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:073171f7f5e1438ae632cb252bda87d19e1bfab1a0ba309e91bdd645886f24ea"
+        ],
+        "producer_run": "0f4bf281681a45488c5f3ef1ed2a3a59",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "left-terminal"
+        },
+        "run_scope": "0f4bf281681a45488c5f3ef1ed2a3a59",
+        "schema_version": 1,
+        "size": 87,
+        "step_id": "left-terminal.input",
+        "task_id": "left-terminal.input"
+      },
+      "output_ref": {
+        "digest": "sha256:b2b0a368132d6c1da2fa46d8840f7709b01a90565beb6834b2ca156f46865ade",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:806bdc4919538ff471f31a4630ed48992366854ac5ffff45289bab8fae5c0eca"
+        ],
+        "producer_run": "0f4bf281681a45488c5f3ef1ed2a3a59",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "left-terminal"
+        },
+        "run_scope": "0f4bf281681a45488c5f3ef1ed2a3a59",
+        "schema_version": 1,
+        "size": 14,
+        "step_id": "left-terminal.output",
+        "task_id": "left-terminal.output"
+      },
+      "status": "succeeded"
+    },
+    "right-terminal": {
+      "duration_ms": 0.003836,
+      "input_ref": {
+        "digest": "sha256:9844801e8341bc67189d656c5ac4449851dd3b003b3c8e891143c59394f19ba5",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:073171f7f5e1438ae632cb252bda87d19e1bfab1a0ba309e91bdd645886f24ea"
+        ],
+        "producer_run": "0f4bf281681a45488c5f3ef1ed2a3a59",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "right-terminal"
+        },
+        "run_scope": "0f4bf281681a45488c5f3ef1ed2a3a59",
+        "schema_version": 1,
+        "size": 88,
+        "step_id": "right-terminal.input",
+        "task_id": "right-terminal.input"
+      },
+      "output_ref": {
+        "digest": "sha256:24ec6cacaa43ec89b4abffff4770c5c5299b1056b9aad3a9c022b0545d0ee74b",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:9844801e8341bc67189d656c5ac4449851dd3b003b3c8e891143c59394f19ba5"
+        ],
+        "producer_run": "0f4bf281681a45488c5f3ef1ed2a3a59",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "right-terminal"
+        },
+        "run_scope": "0f4bf281681a45488c5f3ef1ed2a3a59",
+        "schema_version": 1,
+        "size": 15,
+        "step_id": "right-terminal.output",
+        "task_id": "right-terminal.output"
+      },
+      "status": "succeeded"
+    },
+    "source": {
+      "duration_ms": 0.005205,
+      "input_ref": {
+        "digest": "sha256:89dcee51d2e7f6d3a8822781024a0269de438e4a25c1f08a04944aef17a67716",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "0f4bf281681a45488c5f3ef1ed2a3a59",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "source"
+        },
+        "run_scope": "0f4bf281681a45488c5f3ef1ed2a3a59",
+        "schema_version": 1,
+        "size": 67,
+        "step_id": "source.input",
+        "task_id": "source.input"
+      },
+      "output_ref": {
+        "digest": "sha256:073171f7f5e1438ae632cb252bda87d19e1bfab1a0ba309e91bdd645886f24ea",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:89dcee51d2e7f6d3a8822781024a0269de438e4a25c1f08a04944aef17a67716"
+        ],
+        "producer_run": "0f4bf281681a45488c5f3ef1ed2a3a59",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "source"
+        },
+        "run_scope": "0f4bf281681a45488c5f3ef1ed2a3a59",
+        "schema_version": 1,
+        "size": 8,
+        "step_id": "source.output",
+        "task_id": "source.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "branching",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "source",
+        "payload": {
+          "input": "source",
+          "operation": "copy"
+        }
+      },
+      {
+        "depends_on": [
+          "source"
+        ],
+        "id": "left-terminal",
+        "payload": {
+          "operation": "prefix",
+          "prefix": "left: "
+        }
+      },
+      {
+        "depends_on": [
+          "source"
+        ],
+        "id": "right-terminal",
+        "payload": {
+          "operation": "append",
+          "suffix": " :right"
+        }
+      }
+    ]
+  }
+}

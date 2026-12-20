@@ -1,0 +1,8 @@
+{"data":{"payload":{"value":7},"run_id":"default","submitted_at":10.0,"task_id":"task"},"kind":"task.submitted","sequence":1}
+{"data":{"last_seen":10.0,"worker_id":"worker-a"},"kind":"worker.seen","sequence":2}
+{"data":{"expires_at":14.0,"fence":1,"run_id":"default","task_id":"task","worker_id":"worker-a"},"kind":"lease.assigned","sequence":3}
+{"data":{"last_seen":10.0,"worker_id":"worker-duplicate"},"kind":"worker.seen","sequence":4}
+{"data":{"last_seen":14.0,"worker_id":"worker-b"},"kind":"worker.seen","sequence":5}
+{"data":{"at":14.0,"expires_at":14.0,"fence":1,"run_id":"default","task_id":"task","worker_id":"worker-a"},"kind":"lease.expired","sequence":6}
+{"data":{"expires_at":18.0,"fence":2,"run_id":"default","task_id":"task","worker_id":"worker-b"},"kind":"lease.assigned","sequence":7}
+{"data":{"completed_at":14.0,"fence":2,"result":"result","run_id":"default","task_id":"task","worker_id":"worker-b"},"kind":"task.completed","sequence":8}

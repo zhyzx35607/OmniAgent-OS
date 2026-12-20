@@ -1,0 +1,60 @@
+{
+  "default_inputs": {
+    "input": "模板默认主题"
+  },
+  "description": "生成发布主题摘要",
+  "id": "7d2443c6727a49459e8cd743bbad1251",
+  "name": "发布摘要",
+  "schema_version": 1,
+  "step_count": 2,
+  "tags": [
+    "发布",
+    "摘要"
+  ],
+  "workflow": {
+    "description": "",
+    "id": "8fc7877e65b843ed9fcc9bf85195dea6",
+    "input_fields": [
+      {
+        "default": null,
+        "description": "",
+        "kind": "json",
+        "label": "主题",
+        "name": "topic",
+        "options": [],
+        "required": false,
+        "task_id": "input"
+      }
+    ],
+    "max_concurrency": 1,
+    "name": "原工作流",
+    "schema_version": 1,
+    "source_run_id": "1fb295874fe647809ec959baa899ca1b",
+    "tasks": [
+      {
+        "deadline_seconds": null,
+        "depends_on": [],
+        "id": "input",
+        "max_attempts": 1,
+        "payload": {
+          "input": "原始输入",
+          "operation": "copy"
+        },
+        "required_capabilities": []
+      },
+      {
+        "deadline_seconds": null,
+        "depends_on": [
+          "input"
+        ],
+        "id": "summary",
+        "max_attempts": 1,
+        "payload": {
+          "operation": "prefix",
+          "prefix": "摘要："
+        },
+        "required_capabilities": []
+      }
+    ]
+  }
+}

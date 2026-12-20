@@ -1,0 +1,60 @@
+[
+  {
+    "action": "Send north.md to the configured agent",
+    "artifacts": [
+      {
+        "artifact_id": "north.md",
+        "current": {
+          "provider_submission": "not approved"
+        },
+        "proposed": {
+          "provider_submission": "send source document for processing"
+        }
+      }
+    ],
+    "created_at": 1797756262.613825,
+    "decided_at": 1797756263.0950296,
+    "decision": "approve",
+    "item_id": "folder-a581f69598c84621bc79b0d79702d926",
+    "note": null,
+    "reason": "Review source sharing first.",
+    "run_context": {
+      "document_id": "e82e523207a1bb27",
+      "folder_run_id": "825a8a187c9741ce",
+      "ledger_path": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_policy_review_uses_approv0/data/runs/825a8a187c9741ce/.events-e82e523207a1bb27-1.sqlite",
+      "workflow_name": "folder_task"
+    },
+    "run_id": "825a8a187c9741ce-e82e523207a1bb27-1",
+    "status": "approved",
+    "step_id": "e82e523207a1bb27"
+  },
+  {
+    "action": "Send south.md to the configured agent",
+    "artifacts": [
+      {
+        "artifact_id": "south.md",
+        "current": {
+          "provider_submission": "not approved"
+        },
+        "proposed": {
+          "provider_submission": "send source document for processing"
+        }
+      }
+    ],
+    "created_at": 1797756263.0718057,
+    "decided_at": 1797756263.7869818,
+    "decision": "approve",
+    "item_id": "folder-8239ccb6efb14cf0b7ff4482dba22bcd",
+    "note": null,
+    "reason": "Review source sharing first.",
+    "run_context": {
+      "document_id": "88a8873abb109990",
+      "folder_run_id": "825a8a187c9741ce",
+      "ledger_path": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_policy_review_uses_approv0/data/runs/825a8a187c9741ce/.events-88a8873abb109990-1.sqlite",
+      "workflow_name": "folder_task"
+    },
+    "run_id": "825a8a187c9741ce-88a8873abb109990-1",
+    "status": "approved",
+    "step_id": "88a8873abb109990"
+  }
+]

@@ -1,0 +1,2 @@
+{"account_id":"run","amounts":{"compute_micros":0,"cost_micros":0,"elapsed_ms":30,"requests":0,"tokens":75},"detail":null,"execution_id":"c1","kind":"charge","sequence":1}
+{"account_id":"run","amounts":{"compute_micros":0,"cost_micros":0,"elapsed_ms":0,"requests":0,"tokens":26},"detail":"run:tokens:25","execution_id":"c2","kind":"rejected","sequence":2}

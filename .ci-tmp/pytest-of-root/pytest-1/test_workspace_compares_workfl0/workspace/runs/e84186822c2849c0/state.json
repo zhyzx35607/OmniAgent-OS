@@ -1,0 +1,32 @@
+{
+  "artifacts": [],
+  "completed_at": 1797756335.9123201,
+  "control_log": [],
+  "control_status": "running",
+  "created_at": 1797756335.9067733,
+  "declared_artifacts": [],
+  "documents": [
+    {
+      "attempts": 1,
+      "clarification_ids": [],
+      "document_id": "87667851223b2529",
+      "error": {
+        "message": "deliberate workflow failure",
+        "type": "RuntimeError"
+      },
+      "id": "87667851223b2529",
+      "path": "brief.txt",
+      "status": "failed"
+    }
+  ],
+  "execution": "agent",
+  "favorite": false,
+  "inputs": [],
+  "metrics": {
+    "elapsed_seconds": 0.004721641540527344
+  },
+  "run_id": "e84186822c2849c0",
+  "schema_version": 1,
+  "started_at": 1797756335.9075985,
+  "status": "failed"
+}

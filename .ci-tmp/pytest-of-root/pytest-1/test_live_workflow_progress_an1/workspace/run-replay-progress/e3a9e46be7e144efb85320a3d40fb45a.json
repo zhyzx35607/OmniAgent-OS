@@ -1,0 +1,189 @@
+{
+  "run_id": "e3a9e46be7e144efb85320a3d40fb45a",
+  "kind": "original",
+  "replay_mode": null,
+  "source_run_id": null,
+  "boundary_step": null,
+  "status": "failed",
+  "created_at": null,
+  "duration_ms": null,
+  "executed_steps": [
+    "research",
+    "draft",
+    "publish"
+  ],
+  "reused_steps": [],
+  "condition_results": [],
+  "selected_branch_task_ids": [],
+  "失败步骤": [
+    {
+      "步骤ID": "draft",
+      "状态": "失败",
+      "错误": "missing capabilities: unavailable-publisher"
+    }
+  ],
+  "错误摘要": "步骤 draft 失败：missing capabilities: unavailable-publisher",
+  "已生成成果路径": [],
+  "已生成成果": [],
+  "workflow": {
+    "description": "",
+    "id": "launch-brief",
+    "input_fields": [],
+    "max_concurrency": 1,
+    "name": "发布进度验证",
+    "schema_version": 1,
+    "source_run_id": "source-run",
+    "tasks": [
+      {
+        "deadline_seconds": null,
+        "depends_on": [],
+        "id": "research",
+        "max_attempts": 1,
+        "payload": {
+          "input": "The launch is scheduled for 18 June.",
+          "operation": "copy"
+        },
+        "required_capabilities": []
+      },
+      {
+        "deadline_seconds": null,
+        "depends_on": [
+          "research"
+        ],
+        "id": "draft",
+        "max_attempts": 1,
+        "payload": {
+          "operation": "prefix",
+          "prefix": "Launch update: "
+        },
+        "required_capabilities": [
+          "unavailable-publisher"
+        ]
+      },
+      {
+        "deadline_seconds": null,
+        "depends_on": [
+          "draft"
+        ],
+        "id": "publish",
+        "max_attempts": 1,
+        "payload": {
+          "operation": "append",
+          "suffix": " [ready]"
+        },
+        "required_capabilities": []
+      }
+    ]
+  },
+  "linked_runs": {
+    "source_run_id": null,
+    "replay_run_ids": [],
+    "retry_run_ids": []
+  },
+  "replay_action": {
+    "review": "omniagent run-replay plan e3a9e46be7e144efb85320a3d40fb45a --runs /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_live_workflow_progress_an1/workspace/run-replay --artifacts /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_live_workflow_progress_an1/workspace/run-replay-artifacts",
+    "launch": "omniagent run-replay rerun e3a9e46be7e144efb85320a3d40fb45a --runs /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_live_workflow_progress_an1/workspace/run-replay --artifacts /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_live_workflow_progress_an1/workspace/run-replay-artifacts"
+  },
+  "approval": null,
+  "human_input": null,
+  "approvals": [],
+  "human_inputs": [],
+  "steps": [
+    {
+      "step_id": "research",
+      "status": "succeeded",
+      "input": {
+        "dependencies": {},
+        "payload": {
+          "input": "The launch is scheduled for 18 June.",
+          "operation": "copy"
+        }
+      },
+      "output": "The launch is scheduled for 18 June.",
+      "error": null,
+      "duration_ms": 0.01335,
+      "input_artifact": {
+        "digest": "sha256:611fe2c46c3a64190ae8fc56ed01c0d40f80135a0c8d2467187c19448da3c0b4",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "e3a9e46be7e144efb85320a3d40fb45a",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "research"
+        },
+        "run_scope": "e3a9e46be7e144efb85320a3d40fb45a",
+        "schema_version": 1,
+        "size": 97,
+        "step_id": "research.input",
+        "task_id": "research.input"
+      },
+      "output_artifact": {
+        "digest": "sha256:8b2400a71ac8c925d0874b52d74585f7873e071ae8ffeca91ad46d9f61f9e5d7",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:611fe2c46c3a64190ae8fc56ed01c0d40f80135a0c8d2467187c19448da3c0b4"
+        ],
+        "producer_run": "e3a9e46be7e144efb85320a3d40fb45a",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "research"
+        },
+        "run_scope": "e3a9e46be7e144efb85320a3d40fb45a",
+        "schema_version": 1,
+        "size": 38,
+        "step_id": "research.output",
+        "task_id": "research.output"
+      }
+    },
+    {
+      "step_id": "draft",
+      "status": "failed",
+      "input": {
+        "dependencies": {
+          "research": "The launch is scheduled for 18 June."
+        },
+        "payload": {
+          "operation": "prefix",
+          "prefix": "Launch update: "
+        }
+      },
+      "output": null,
+      "error": "missing capabilities: unavailable-publisher",
+      "duration_ms": 0.0,
+      "input_artifact": {
+        "digest": "sha256:f018c45e9895f90df36e11d16d8ca585037ff51fe167fe600ec844c5441b64c0",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:8b2400a71ac8c925d0874b52d74585f7873e071ae8ffeca91ad46d9f61f9e5d7"
+        ],
+        "producer_run": "e3a9e46be7e144efb85320a3d40fb45a",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "draft"
+        },
+        "run_scope": "e3a9e46be7e144efb85320a3d40fb45a",
+        "schema_version": 1,
+        "size": 128,
+        "step_id": "draft.input",
+        "task_id": "draft.input"
+      },
+      "output_artifact": null
+    },
+    {
+      "step_id": "publish",
+      "status": "skipped",
+      "input": null,
+      "output": null,
+      "error": null,
+      "duration_ms": 0.0,
+      "input_artifact": null,
+      "output_artifact": null
+    }
+  ]
+}

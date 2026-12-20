@@ -1,0 +1,42 @@
+{
+  "artifacts": [
+    {
+      "file": "summary.md",
+      "path": "summary.md"
+    },
+    {
+      "file": "combined.csv",
+      "path": "combined.csv"
+    },
+    {
+      "file": "chart.svg",
+      "path": "chart.svg"
+    },
+    {
+      "file": "chart.png",
+      "path": "chart.png"
+    }
+  ],
+  "execution": "local",
+  "inputs": [
+    {
+      "download_url": "/api/runs/26c67cf1e4e4430d/inputs/a7456440762fdad0/download",
+      "id": "a7456440762fdad0",
+      "media_type": "text/csv",
+      "path": "north.csv",
+      "preview": "region,revenue\nNorth,12\nNorth,8\n",
+      "preview_url": "/api/runs/26c67cf1e4e4430d/inputs/a7456440762fdad0/preview",
+      "size": 32
+    },
+    {
+      "download_url": "/api/runs/26c67cf1e4e4430d/inputs/07efcb26d7accc5d/download",
+      "id": "07efcb26d7accc5d",
+      "media_type": "text/csv",
+      "path": "south.csv",
+      "preview": "region,revenue\nSouth,11\nSouth,8\n",
+      "preview_url": "/api/runs/26c67cf1e4e4430d/inputs/07efcb26d7accc5d/preview",
+      "size": 32
+    }
+  ],
+  "run_id": "26c67cf1e4e4430d"
+}

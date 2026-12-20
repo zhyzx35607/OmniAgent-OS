@@ -36,10 +36,11 @@ def test_duplicate_delivery_interruption_and_exactly_one_committed_owner(tmp_pat
     restarted.record("accept", operation_id="op-1", task_id="task-1", agent_id="agent-b")
     restarted.record("commit", operation_id="op-1", task_id="task-1")
     restarted.record("commit", operation_id="op-1", task_id="task-1")
+    restarted.record("accept", operation_id="op-1", task_id="task-1", agent_id="agent-b")
     state = replay(path)
     assert state.owners == {"task-1": "agent-b"}
     assert state.pending == {}
-    assert state.sequence == 5
+    assert state.sequence == 6
 
 
 def test_stale_ownership_and_incomplete_commit_are_rejected(tmp_path):
@@ -71,6 +72,10 @@ def test_corrupt_record_and_manifest_bounds(tmp_path):
     assert corrupt.value.code == "corrupt_journal"
     with pytest.raises(ValueError, match="byte limit"):
         Manifest("x" * 16_385)
+    invalid_manifest = Manifest().to_dict()
+    invalid_manifest["artifacts"] = None
+    with pytest.raises(ValueError, match="artifact references must be an array"):
+        Manifest.from_dict(invalid_manifest)
 
 
 def test_cli_crash_restart_scenario(tmp_path):
@@ -111,6 +116,42 @@ def test_cli_crash_restart_scenario(tmp_path):
         )
         assert json.loads(result.stdout)["status"] == "ok"
     assert replay(path).owners == {"job": "b"}
+
+
+def test_cli_rejects_non_object_artifact_as_json_error(tmp_path):
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "omniagent.handoff_journal.cli",
+            "--journal",
+            str(tmp_path / "invalid-artifact.jsonl"),
+            "prepare",
+            "--operation-id",
+            "stable-8",
+            "--task-id",
+            "job",
+            "--from-agent",
+            "a",
+            "--to-agent",
+            "b",
+            "--expected-owner",
+            "a",
+            "--artifact",
+            "null",
+        ],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONPATH": "src"},
+        check=False,
+    )
+
+    assert result.returncode == 1
+    assert result.stderr == ""
+    response = json.loads(result.stdout)
+    assert response["status"] == "error"
+    assert response["error"]["code"] == "invalid_request"
+    assert response["error"]["message"] == "artifact reference must be an object"
 
 
 def _run_handoff_smoke(path: Path) -> subprocess.CompletedProcess[str]:

@@ -1,0 +1,29 @@
+[
+  {
+    "_config": {
+      "directory": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_folder_inbox_web_flow_run0/incoming",
+      "extensions": [
+        ".txt"
+      ],
+      "input_mapping": {
+        "document": "content"
+      },
+      "workflow_id": "ca2636259eae4e7dbf74108981e7ffeb"
+    },
+    "_file_signature": [
+      64769,
+      3371014,
+      39,
+      1797756243707000000
+    ],
+    "discovered_at": "2026-12-20T08:44:04Z",
+    "error": null,
+    "file_name": "会议纪要.txt",
+    "id": "a3595cb2870a43f89d4b883fdd735226",
+    "path": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_folder_inbox_web_flow_run0/incoming/会议纪要.txt",
+    "result_url": "/api/task-recipes/ca2636259eae4e7dbf74108981e7ffeb/runs/fb9707a95c484ecda4b792c423495202/artifact",
+    "run_id": "fb9707a95c484ecda4b792c423495202",
+    "run_url": "/folder-tasks?run_id=fb9707a95c484ecda4b792c423495202",
+    "status": "completed"
+  }
+]

@@ -1,0 +1,4 @@
+{"type": "graph", "graph": {"schema_version": 1, "id": "diamond", "nodes": [{"id": "root"}, {"id": "left", "depends_on": ["root"]}, {"id": "right", "depends_on": ["root"]}, {"id": "join", "depends_on": ["left", "right"]}, {"id": "failed", "depends_on": ["root"]}, {"id": "blocked", "depends_on": ["failed"]}, {"id": "cancel", "depends_on": ["root"]}, {"id": "cancel_blocked", "depends_on": ["cancel"]}]}}
+{"type": "config", "max_concurrency": 2, "failure_policy": "continue_independent"}
+{"type": "result", "node_id": "failed", "state": "failed", "error": "boom"}
+{"type": "cancel", "node_id": "cancel"}

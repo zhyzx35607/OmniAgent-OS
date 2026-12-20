@@ -1,0 +1,1 @@
+{"digest":"sha256:9f91161f43433e49a6de6db680d79f60159f2e4ac9172621a12846428158440b","media_type":"application/json","parent_digests":["sha256:a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa"],"producer_run":"run-c","provenance":{},"run_scope":"run-c","schema_version":1,"size":4,"step_id":"consume","task_id":"consume"}

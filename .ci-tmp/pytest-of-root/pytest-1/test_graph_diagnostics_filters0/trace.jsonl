@@ -1,0 +1,4 @@
+{"event_id": "r", "run_id": "x", "agent_id": "a", "timestamp": 0, "end_time": 1}
+{"event_id": "b", "run_id": "x", "agent_id": "b", "timestamp": 1, "end_time": 4, "parent_id": "r", "tool": "search", "outcome": "ok"}
+{"event_id": "c", "run_id": "x", "agent_id": "c", "timestamp": 1, "end_time": 4, "parent_id": "r", "tool": "write", "outcome": "failed"}
+{"event_id": "orphan", "run_id": "x", "agent_id": "b", "timestamp": 5, "parent_id": "gone"}

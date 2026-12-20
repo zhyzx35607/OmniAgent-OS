@@ -1,0 +1,277 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "8918038677b24f4fa590abe3c197bc0d"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:47:46+00:00",
+  "duration_ms": 684.347489,
+  "executed_steps": [
+    "changed",
+    "removed",
+    "stable"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.092726,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "changed",
+      "step_started_at": "2026-12-20T08:47:46.112594+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.052214,
+      "start_order": 2,
+      "status": "succeeded",
+      "step_id": "removed",
+      "step_started_at": "2026-12-20T08:47:46.112736+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.035589,
+      "start_order": 3,
+      "status": "succeeded",
+      "step_id": "stable",
+      "step_started_at": "2026-12-20T08:47:46.112813+00:00"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "changed",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "changed",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "removed",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "removed",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "stable",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "stable",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "left",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "changed"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "removed"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "stable"
+      }
+    ],
+    "schema_version": 1,
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 3,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "8918038677b24f4fa590abe3c197bc0d",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "changed": {
+      "duration_ms": 0,
+      "input_ref": {
+        "digest": "sha256:b11c5edd7394f2c65033fa399ffd9be20f3eaac334c015cc1f119aaaf997e406",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "8918038677b24f4fa590abe3c197bc0d",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "changed"
+        },
+        "run_scope": "8918038677b24f4fa590abe3c197bc0d",
+        "schema_version": 1,
+        "size": 67,
+        "step_id": "changed.input",
+        "task_id": "changed.input"
+      },
+      "output_ref": {
+        "digest": "sha256:26c4f38e162a98454d54dcd80b8e01c962b52de3b4c965ccfe9d1a91ae7f1862",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:b11c5edd7394f2c65033fa399ffd9be20f3eaac334c015cc1f119aaaf997e406"
+        ],
+        "producer_run": "8918038677b24f4fa590abe3c197bc0d",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "changed"
+        },
+        "run_scope": "8918038677b24f4fa590abe3c197bc0d",
+        "schema_version": 1,
+        "size": 8,
+        "step_id": "changed.output",
+        "task_id": "changed.output"
+      },
+      "status": "succeeded"
+    },
+    "removed": {
+      "duration_ms": 0,
+      "input_ref": {
+        "digest": "sha256:163f9d424e6c4184b8b1d1006b2b291a186aa3afdd026421d97950a598e4c6cf",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "8918038677b24f4fa590abe3c197bc0d",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "removed"
+        },
+        "run_scope": "8918038677b24f4fa590abe3c197bc0d",
+        "schema_version": 1,
+        "size": 65,
+        "step_id": "removed.input",
+        "task_id": "removed.input"
+      },
+      "output_ref": {
+        "digest": "sha256:ae0629bebb631637fca9ede07dbbe47200c5cc81f8c090684fb3b3908876c70d",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:163f9d424e6c4184b8b1d1006b2b291a186aa3afdd026421d97950a598e4c6cf"
+        ],
+        "producer_run": "8918038677b24f4fa590abe3c197bc0d",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "removed"
+        },
+        "run_scope": "8918038677b24f4fa590abe3c197bc0d",
+        "schema_version": 1,
+        "size": 6,
+        "step_id": "removed.output",
+        "task_id": "removed.output"
+      },
+      "status": "succeeded"
+    },
+    "stable": {
+      "duration_ms": 0,
+      "input_ref": {
+        "digest": "sha256:48bac3b972f65ff1f3850e8ca43af111aafd73165269b87247ea1523198f7560",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "8918038677b24f4fa590abe3c197bc0d",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "stable"
+        },
+        "run_scope": "8918038677b24f4fa590abe3c197bc0d",
+        "schema_version": 1,
+        "size": 65,
+        "step_id": "stable.input",
+        "task_id": "stable.input"
+      },
+      "output_ref": {
+        "digest": "sha256:106c4202d3d02a3ff34000f19889ac489e6a40f2ee68ea9e3984633ab059dd4d",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:48bac3b972f65ff1f3850e8ca43af111aafd73165269b87247ea1523198f7560"
+        ],
+        "producer_run": "8918038677b24f4fa590abe3c197bc0d",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "stable"
+        },
+        "run_scope": "8918038677b24f4fa590abe3c197bc0d",
+        "schema_version": 1,
+        "size": 6,
+        "step_id": "stable.output",
+        "task_id": "stable.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "left",
+    "objective": "Compare localized steps",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "stable",
+        "payload": {
+          "input": "same",
+          "operation": "copy"
+        }
+      },
+      {
+        "id": "changed",
+        "payload": {
+          "input": "before",
+          "operation": "copy"
+        }
+      },
+      {
+        "id": "removed",
+        "payload": {
+          "input": "gone",
+          "operation": "copy"
+        }
+      }
+    ]
+  }
+}

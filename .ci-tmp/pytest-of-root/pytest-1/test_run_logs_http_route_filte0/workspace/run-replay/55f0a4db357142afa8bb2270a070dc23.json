@@ -1,0 +1,124 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "55f0a4db357142afa8bb2270a070dc23"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:46:52+00:00",
+  "duration_ms": 773.582431,
+  "executed_steps": [
+    "draft"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.108457,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "draft",
+      "step_started_at": "2026-12-20T08:46:52.407931+00:00"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "draft",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "draft",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "logs-workflow",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "draft"
+      }
+    ],
+    "schema_version": 1,
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 1,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "55f0a4db357142afa8bb2270a070dc23",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "draft": {
+      "duration_ms": 0.003082,
+      "input_ref": {
+        "digest": "sha256:459440933571251fa3fff5653a2be4d0f27f6f218ff236bd57a52a97330e5259",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "55f0a4db357142afa8bb2270a070dc23",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "draft"
+        },
+        "run_scope": "55f0a4db357142afa8bb2270a070dc23",
+        "schema_version": 1,
+        "size": 86,
+        "step_id": "draft.input",
+        "task_id": "draft.input"
+      },
+      "output_ref": {
+        "digest": "sha256:6d5b9a57a0dee7f85d3341e8cccd993fce2e6970eac283fdcefd69970f37ba0f",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:459440933571251fa3fff5653a2be4d0f27f6f218ff236bd57a52a97330e5259"
+        ],
+        "producer_run": "55f0a4db357142afa8bb2270a070dc23",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "draft"
+        },
+        "run_scope": "55f0a4db357142afa8bb2270a070dc23",
+        "schema_version": 1,
+        "size": 27,
+        "step_id": "draft.output",
+        "task_id": "draft.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "logs-workflow",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "draft",
+        "payload": {
+          "input": "Issue 113 unique log body",
+          "operation": "copy"
+        }
+      }
+    ]
+  }
+}

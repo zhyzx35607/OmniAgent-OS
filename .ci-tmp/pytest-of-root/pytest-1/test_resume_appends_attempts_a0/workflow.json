@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "resume-timeline", "tasks": [{"id": "prepare", "payload": {"operation": "copy", "input": "ready"}}, {"id": "publish", "depends_on": ["prepare"], "payload": {"operation": "write_file", "filename": "report.txt"}}, {"id": "finish", "depends_on": ["publish"], "payload": {"operation": "append", "suffix": " done"}}]}

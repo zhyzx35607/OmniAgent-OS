@@ -1,0 +1,39 @@
+{
+  "description": "",
+  "id": "branch-demo",
+  "input_fields": [],
+  "max_concurrency": 1,
+  "name": "条件分支示例",
+  "schema_version": 1,
+  "source_run_id": "source-run",
+  "tasks": [
+    {
+      "deadline_seconds": null,
+      "depends_on": [],
+      "id": "source",
+      "max_attempts": 1,
+      "payload": {
+        "input": "ok",
+        "operation": "copy"
+      },
+      "required_capabilities": []
+    },
+    {
+      "deadline_seconds": null,
+      "depends_on": [
+        "source"
+      ],
+      "id": "success",
+      "max_attempts": 1,
+      "payload": {
+        "condition": {
+          "state": "succeeded",
+          "task": "source"
+        },
+        "input": "成功分支",
+        "operation": "copy"
+      },
+      "required_capabilities": []
+    }
+  ]
+}

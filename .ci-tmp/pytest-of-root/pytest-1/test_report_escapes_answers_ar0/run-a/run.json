@@ -1,0 +1,1 @@
+{"run_id": "<script>run-a</script>", "final_answer": {"text": "<script>alert('review')</script>", "event_id": "evt_4aa861f50119f8feebc72887992bb21e360237a0f55cd01cbeb49286276cf09a"}, "artifacts": [{"name": "<img onerror=alert(1)>.txt", "path": "artifacts/summary.txt", "event_id": "evt_4aa861f50119f8feebc72887992bb21e360237a0f55cd01cbeb49286276cf09a"}], "measurements": {}}

@@ -1,0 +1,33 @@
+{
+  "artifacts": [
+    {
+      "id": "f970b4397428cd5e",
+      "media_type": "text/plain",
+      "path": "shared/brief.txt",
+      "size": 9,
+      "status": "completed"
+    },
+    {
+      "id": "6aec71faf2c80e89",
+      "media_type": "text/plain",
+      "path": "added.txt",
+      "size": 9,
+      "status": "completed"
+    },
+    {
+      "id": "92f994ec27f978f3",
+      "media_type": "image/svg+xml",
+      "path": "mark.svg",
+      "size": 104,
+      "status": "completed"
+    }
+  ],
+  "documents": [],
+  "execution": "agent",
+  "favorite": false,
+  "file_task": true,
+  "inputs": [],
+  "run_id": "2222222222222222",
+  "schema_version": 1,
+  "status": "completed"
+}

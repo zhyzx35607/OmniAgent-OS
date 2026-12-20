@@ -1,0 +1,3 @@
+{"data":{"limit":3,"tenant_id":"acme","version":1},"kind":"policy.set","sequence":1}
+{"data":{"amount":2,"fence":1,"idempotency_key":"schedule:0:one","policy_version":1,"run_id":"one","tenant_id":"acme"},"kind":"run.reserved","sequence":2}
+{"data":{"actual":2,"fence":1,"idempotency_key":"schedule-commit:0:one","run_id":"one","tenant_id":"acme"},"kind":"run.committed","sequence":3}

@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "summary-workflow", "tasks": [{"id": "draft", "payload": {"operation": "copy", "input": "初稿"}}, {"id": "publish", "depends_on": ["draft"], "payload": {"operation": "prefix", "prefix": "发布结果："}}]}

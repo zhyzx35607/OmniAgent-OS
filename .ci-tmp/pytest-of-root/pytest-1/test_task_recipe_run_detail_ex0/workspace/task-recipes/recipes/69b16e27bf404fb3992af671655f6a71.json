@@ -1,0 +1,16 @@
+{
+  "description": "",
+  "fields": [
+    {
+      "default": "",
+      "kind": "text",
+      "label": "文本",
+      "name": "document",
+      "required": true
+    }
+  ],
+  "id": "69b16e27bf404fb3992af671655f6a71",
+  "instruction_template": "整理以下内容：{{document}}",
+  "name": "生成说明",
+  "version": 1
+}

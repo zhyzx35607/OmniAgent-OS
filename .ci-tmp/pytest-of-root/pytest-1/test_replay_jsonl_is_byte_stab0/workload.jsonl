@@ -1,0 +1,1 @@
+{"run_id": "seeded", "limits": {"wall_time_ms": 100, "model_tokens": 4, "tool_calls": 10, "child_agents": 10}, "requests": [{"id": "a", "ordinal": 0, "reserve": {"model_tokens": 3}, "actual": {"model_tokens": 2}}, {"id": "b", "ordinal": 1, "reserve": {"model_tokens": 3}}]}

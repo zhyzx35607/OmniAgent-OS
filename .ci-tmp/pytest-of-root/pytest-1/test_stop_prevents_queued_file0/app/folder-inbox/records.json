@@ -1,0 +1,56 @@
+[
+  {
+    "_config": {
+      "directory": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_stop_prevents_queued_file0/incoming",
+      "extensions": [
+        ".txt"
+      ],
+      "input_mapping": {
+        "document": "content"
+      },
+      "workflow_id": "0b7d0a349cae4accb40116ab343af5cc"
+    },
+    "_file_signature": [
+      64769,
+      3370871,
+      9,
+      1797756223793000000
+    ],
+    "discovered_at": "2026-12-20T08:43:43Z",
+    "error": null,
+    "file_name": "乙.txt",
+    "id": "41acf4b26e7d483490631aedc97b63a8",
+    "path": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_stop_prevents_queued_file0/incoming/乙.txt",
+    "result_url": "/api/task-recipes/0b7d0a349cae4accb40116ab343af5cc/runs/2e3ff36d05fd40c3a6164d14b509aaa5/artifact",
+    "run_id": "2e3ff36d05fd40c3a6164d14b509aaa5",
+    "run_url": "/folder-tasks?run_id=2e3ff36d05fd40c3a6164d14b509aaa5",
+    "status": "completed"
+  },
+  {
+    "_config": {
+      "directory": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_stop_prevents_queued_file0/incoming",
+      "extensions": [
+        ".txt"
+      ],
+      "input_mapping": {
+        "document": "content"
+      },
+      "workflow_id": "0b7d0a349cae4accb40116ab343af5cc"
+    },
+    "_file_signature": [
+      64769,
+      3370868,
+      9,
+      1797756223793000000
+    ],
+    "discovered_at": "2026-12-20T08:43:43Z",
+    "error": null,
+    "file_name": "甲.txt",
+    "id": "881f5a8049564755b56c3e433c5a86d7",
+    "path": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_stop_prevents_queued_file0/incoming/甲.txt",
+    "result_url": null,
+    "run_id": null,
+    "run_url": null,
+    "status": "waiting"
+  }
+]

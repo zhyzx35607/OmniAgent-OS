@@ -1,0 +1,26 @@
+{
+  "description": "",
+  "execution_settings": {
+    "model": "gpt-test",
+    "provider": "openai-chat",
+    "response_format": {
+      "json_schema": {
+        "name": "summary"
+      },
+      "type": "json_schema"
+    }
+  },
+  "fields": [
+    {
+      "default": "/docs/a.pdf",
+      "label": "Document",
+      "name": "document",
+      "required": true
+    }
+  ],
+  "id": "3303cb706ebf472992a78e8c0743446b",
+  "name": "Summarize",
+  "request_template": "Summarize {{document}}",
+  "source_run_id": "run-1",
+  "version": 1
+}

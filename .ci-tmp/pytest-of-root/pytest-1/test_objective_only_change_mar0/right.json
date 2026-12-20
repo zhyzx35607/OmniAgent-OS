@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "right", "objective": "Summarize the release clearly", "tasks": [{"id": "summary", "payload": {"operation": "copy", "input": "same"}}]}

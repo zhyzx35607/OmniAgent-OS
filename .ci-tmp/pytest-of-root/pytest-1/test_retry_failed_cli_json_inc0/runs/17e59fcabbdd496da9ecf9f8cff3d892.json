@@ -1,0 +1,188 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "17e59fcabbdd496da9ecf9f8cff3d892"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:48:39+00:00",
+  "duration_ms": 467.914146,
+  "executed_steps": [
+    "prepare",
+    "publish"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.091113,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "prepare",
+      "step_started_at": "2026-12-20T08:48:39.510006+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.281025,
+      "start_order": 2,
+      "status": "failed",
+      "step_id": "publish",
+      "step_started_at": "2026-12-20T08:48:39.510136+00:00"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "prepare",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "prepare",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "publish",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "attempts_exhausted",
+        "error": "NotADirectoryError: [Errno 20] Not a directory: '/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_retry_failed_cli_json_inc0/workflow-output/17e59fcabbdd496da9ecf9f8cff3d892'",
+        "state": "failed",
+        "task_id": "publish",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "retry-cli-confirmation",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "prepare"
+      },
+      {
+        "attempts": 1,
+        "error": "NotADirectoryError: [Errno 20] Not a directory: '/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_retry_failed_cli_json_inc0/workflow-output/17e59fcabbdd496da9ecf9f8cff3d892'",
+        "state": "failed",
+        "task_id": "publish"
+      }
+    ],
+    "schema_version": 1,
+    "status": "failed",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 1,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 1,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "17e59fcabbdd496da9ecf9f8cff3d892",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "failed",
+  "steps": {
+    "prepare": {
+      "duration_ms": 0.004253,
+      "input_ref": {
+        "digest": "sha256:2bf72980ce70899b28ccd86ed3466e83acb1f29267da40e2d2e46be7496c3cee",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "17e59fcabbdd496da9ecf9f8cff3d892",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "prepare"
+        },
+        "run_scope": "17e59fcabbdd496da9ecf9f8cff3d892",
+        "schema_version": 1,
+        "size": 99,
+        "step_id": "prepare.input",
+        "task_id": "prepare.input"
+      },
+      "output_ref": {
+        "digest": "sha256:4c77d9994eee9b3587c02f85efc31acf546406ce0cd8a4c46c4dc77cbefd757d",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:2bf72980ce70899b28ccd86ed3466e83acb1f29267da40e2d2e46be7496c3cee"
+        ],
+        "producer_run": "17e59fcabbdd496da9ecf9f8cff3d892",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "prepare"
+        },
+        "run_scope": "17e59fcabbdd496da9ecf9f8cff3d892",
+        "schema_version": 1,
+        "size": 40,
+        "step_id": "prepare.output",
+        "task_id": "prepare.output"
+      },
+      "status": "succeeded"
+    },
+    "publish": {
+      "duration_ms": 0.183839,
+      "input_ref": {
+        "digest": "sha256:f5c0ea76bb3785e069087f095a49c15aafd87f9f2ca8049155044aa2e9939b06",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:4c77d9994eee9b3587c02f85efc31acf546406ce0cd8a4c46c4dc77cbefd757d"
+        ],
+        "producer_run": "17e59fcabbdd496da9ecf9f8cff3d892",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "publish"
+        },
+        "run_scope": "17e59fcabbdd496da9ecf9f8cff3d892",
+        "schema_version": 1,
+        "size": 130,
+        "step_id": "publish.input",
+        "task_id": "publish.input"
+      },
+      "output_ref": null,
+      "status": "failed"
+    }
+  },
+  "workflow": {
+    "id": "retry-cli-confirmation",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "prepare",
+        "payload": {
+          "input": "input preserved in the original record",
+          "operation": "copy"
+        }
+      },
+      {
+        "depends_on": [
+          "prepare"
+        ],
+        "id": "publish",
+        "payload": {
+          "filename": "report.txt",
+          "operation": "write_file"
+        }
+      }
+    ]
+  }
+}

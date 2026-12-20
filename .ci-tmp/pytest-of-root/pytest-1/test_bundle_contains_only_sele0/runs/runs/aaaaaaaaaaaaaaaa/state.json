@@ -1,0 +1,27 @@
+{
+  "artifacts": [
+    {
+      "created_at": 1797756191.503965,
+      "id": "a35f064820361bc3",
+      "media_type": "text/markdown",
+      "path": "\u62a5\u544a/\u603b\u7ed3.md",
+      "size": 18,
+      "source_step": "\u672a\u8bb0\u5f55",
+      "status": "completed"
+    },
+    {
+      "created_at": 1797756191.504272,
+      "id": "3c4ca5ef9dee0c43",
+      "media_type": "image/png",
+      "path": "\u56fe\u7247/\u6d41\u7a0b.png",
+      "size": 9,
+      "source_step": "\u672a\u8bb0\u5f55",
+      "status": "completed"
+    }
+  ],
+  "declared_artifacts": [],
+  "documents": [],
+  "execution": "local",
+  "run_id": "aaaaaaaaaaaaaaaa",
+  "status": "completed"
+}

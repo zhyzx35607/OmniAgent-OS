@@ -1,0 +1,16 @@
+{
+  "description": "",
+  "fields": [
+    {
+      "default": "",
+      "kind": "text",
+      "label": "待汇总资料",
+      "name": "document",
+      "required": true
+    }
+  ],
+  "id": "e2a70a5f01224cf399886bc48cf8bc07",
+  "instruction_template": "请总结以下资料：{{document}}",
+  "name": "定时资料汇总",
+  "version": 1
+}

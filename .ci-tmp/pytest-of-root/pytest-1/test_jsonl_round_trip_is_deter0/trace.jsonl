@@ -1,0 +1,3 @@
+{"attributes":{"agent":"planner"},"end_ns":30,"kind":"agent","links":[],"name":"agent.root","parent_span_id":null,"record_type":"span","run_id":"run-1","schema_version":1,"span_id":"eb80759012d8ab052d251445816820d2","start_ns":10,"status":"OK"}
+{"attributes":{"agent":"planner"},"end_ns":20,"kind":"tool","links":[],"name":"search","parent_span_id":"eb80759012d8ab052d251445816820d2","record_type":"span","run_id":"run-1","schema_version":1,"span_id":"7ae5c31dcc44a2326d93bad32ba04c35","start_ns":15,"status":"OK"}
+{"attributes":{"to":"worker"},"event_id":"event-1","kind":"handoff","record_type":"event","run_id":"run-1","schema_version":1,"span_id":"eb80759012d8ab052d251445816820d2","timestamp_ns":25}

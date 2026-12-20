@@ -1,0 +1,3 @@
+{"run_id": "allowed", "operation": "read", "target": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_replay_is_stable_and_repo0/workspace/a", "policy_version": 1}
+{"run_id": "denied", "operation": "write", "target": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_replay_is_stable_and_repo0/workspace/b", "policy_version": 1}
+{"run_id": "traversal", "operation": "read", "target": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_replay_is_stable_and_repo0/workspace/../out", "policy_version": 1}

@@ -1,0 +1,210 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "efc3647f06d04eef9632806719e8c562"
+  ],
+  "boundary_step": null,
+  "executed_steps": [
+    "input",
+    "summary"
+  ],
+  "input_overrides": {},
+  "kind": "original",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "input",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "input",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "summary",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "summary",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "ca56ebf63f834375987c02eea65472c2",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "input"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "summary"
+      }
+    ],
+    "schema_version": 1,
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 2,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "efc3647f06d04eef9632806719e8c562",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "input": {
+      "duration_ms": 0.004126,
+      "input_ref": {
+        "digest": "sha256:c68437aa6625ba21508e62de6630633531a151a945bf892b715861839971f4ff",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "efc3647f06d04eef9632806719e8c562",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "input"
+        },
+        "run_scope": "efc3647f06d04eef9632806719e8c562",
+        "schema_version": 1,
+        "size": 79,
+        "step_id": "input.input",
+        "task_id": "input.input"
+      },
+      "output_ref": {
+        "digest": "sha256:5a6af810c8155e9c7995ed69f82e2d7f124134806cdf4e25d226f7651fa26f77",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:c68437aa6625ba21508e62de6630633531a151a945bf892b715861839971f4ff"
+        ],
+        "producer_run": "efc3647f06d04eef9632806719e8c562",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "input"
+        },
+        "run_scope": "efc3647f06d04eef9632806719e8c562",
+        "schema_version": 1,
+        "size": 20,
+        "step_id": "input.output",
+        "task_id": "input.output"
+      },
+      "status": "succeeded"
+    },
+    "summary": {
+      "duration_ms": 0.008767,
+      "input_ref": {
+        "digest": "sha256:534458510329262b168cbd78d972ba9ad37ba33aee13b47151d3b9f83dd05c91",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:5a6af810c8155e9c7995ed69f82e2d7f124134806cdf4e25d226f7651fa26f77"
+        ],
+        "producer_run": "efc3647f06d04eef9632806719e8c562",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "summary"
+        },
+        "run_scope": "efc3647f06d04eef9632806719e8c562",
+        "schema_version": 1,
+        "size": 101,
+        "step_id": "summary.input",
+        "task_id": "summary.input"
+      },
+      "output_ref": {
+        "digest": "sha256:076319ed7b8b1f96a5fa309ec2113c10fe5c66d798490b8fec261e2b12633246",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:534458510329262b168cbd78d972ba9ad37ba33aee13b47151d3b9f83dd05c91"
+        ],
+        "producer_run": "efc3647f06d04eef9632806719e8c562",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "summary"
+        },
+        "run_scope": "efc3647f06d04eef9632806719e8c562",
+        "schema_version": 1,
+        "size": 29,
+        "step_id": "summary.output",
+        "task_id": "summary.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "description": "生成发布主题摘要",
+    "id": "ca56ebf63f834375987c02eea65472c2",
+    "input_fields": [
+      {
+        "default": null,
+        "description": "",
+        "kind": "json",
+        "label": "主题",
+        "name": "topic",
+        "options": [],
+        "required": false,
+        "task_id": "input"
+      }
+    ],
+    "max_concurrency": 1,
+    "name": "发布摘要 副本",
+    "schema_version": 1,
+    "source_run_id": "1fb295874fe647809ec959baa899ca1b",
+    "tasks": [
+      {
+        "deadline_seconds": null,
+        "depends_on": [],
+        "id": "input",
+        "max_attempts": 1,
+        "payload": {
+          "input": "模板默认主题",
+          "operation": "copy"
+        },
+        "required_capabilities": []
+      },
+      {
+        "deadline_seconds": null,
+        "depends_on": [
+          "input"
+        ],
+        "id": "summary",
+        "max_attempts": 1,
+        "payload": {
+          "operation": "prefix",
+          "prefix": "摘要："
+        },
+        "required_capabilities": []
+      }
+    ]
+  },
+  "workflow_id": "ca56ebf63f834375987c02eea65472c2"
+}

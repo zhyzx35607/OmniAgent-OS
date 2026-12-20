@@ -1,0 +1,23 @@
+{
+  "description": "",
+  "fields": [
+    {
+      "default": "",
+      "kind": "text",
+      "label": "主题",
+      "name": "topic",
+      "required": true
+    },
+    {
+      "default": "",
+      "kind": "text",
+      "label": "语气",
+      "name": "tone",
+      "required": true
+    }
+  ],
+  "id": "6571c20426f8496badf725683a12f978",
+  "instruction_template": "围绕 {{topic}}，使用 {{tone}} 语气写作。",
+  "name": "另一工作流",
+  "version": 1
+}

@@ -1,0 +1,111 @@
+[
+  {
+    "_config": {
+      "directory": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_real_application_processe0/incoming",
+      "extensions": [
+        ".txt"
+      ],
+      "input_mapping": {
+        "document": "content"
+      },
+      "workflow_id": "11e707f64c854ebaa29d96b909ba5dd4"
+    },
+    "_file_signature": [
+      64769,
+      3370977,
+      63,
+      1797756230113000000
+    ],
+    "discovered_at": "2026-12-20T08:43:50Z",
+    "error": null,
+    "file_name": "开启前已有.txt",
+    "id": "a75a6c39b8ca4fd98814f973bc06e2a1",
+    "path": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_real_application_processe0/incoming/开启前已有.txt",
+    "result_url": "/api/task-recipes/11e707f64c854ebaa29d96b909ba5dd4/runs/adb27c7f721a4961a7f1b12c1d9e9ed4/artifact",
+    "run_id": "adb27c7f721a4961a7f1b12c1d9e9ed4",
+    "run_url": "/folder-tasks?run_id=adb27c7f721a4961a7f1b12c1d9e9ed4",
+    "status": "completed"
+  },
+  {
+    "_config": {
+      "directory": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_real_application_processe0/incoming",
+      "extensions": [
+        ".txt"
+      ],
+      "input_mapping": {
+        "document": "content"
+      },
+      "workflow_id": "11e707f64c854ebaa29d96b909ba5dd4"
+    },
+    "_file_signature": [
+      64769,
+      3370993,
+      60,
+      1797756232489000000
+    ],
+    "discovered_at": "2026-12-20T08:43:52Z",
+    "error": null,
+    "file_name": "访谈摘录.txt",
+    "id": "b090931ee51e48eba5c03e54fca41a2a",
+    "path": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_real_application_processe0/incoming/访谈摘录.txt",
+    "result_url": "/api/task-recipes/11e707f64c854ebaa29d96b909ba5dd4/runs/5f65905889c44612a3f1008557c1d161/artifact",
+    "run_id": "5f65905889c44612a3f1008557c1d161",
+    "run_url": "/folder-tasks?run_id=5f65905889c44612a3f1008557c1d161",
+    "status": "completed"
+  },
+  {
+    "_config": {
+      "directory": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_real_application_processe0/incoming",
+      "extensions": [
+        ".txt"
+      ],
+      "input_mapping": {
+        "document": "content"
+      },
+      "workflow_id": "11e707f64c854ebaa29d96b909ba5dd4"
+    },
+    "_file_signature": [
+      64769,
+      3370976,
+      57,
+      1797756232489000000
+    ],
+    "discovered_at": "2026-12-20T08:43:52Z",
+    "error": null,
+    "file_name": "项目决定.txt",
+    "id": "5b917aaffcbf4707929bde317c5a070e",
+    "path": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_real_application_processe0/incoming/项目决定.txt",
+    "result_url": "/api/task-recipes/11e707f64c854ebaa29d96b909ba5dd4/runs/9078a09039fc4c02a092fd50c3fdb9b2/artifact",
+    "run_id": "9078a09039fc4c02a092fd50c3fdb9b2",
+    "run_url": "/folder-tasks?run_id=9078a09039fc4c02a092fd50c3fdb9b2",
+    "status": "completed"
+  },
+  {
+    "_config": {
+      "directory": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_real_application_processe0/incoming",
+      "extensions": [
+        ".txt"
+      ],
+      "input_mapping": {
+        "document": "content"
+      },
+      "workflow_id": "11e707f64c854ebaa29d96b909ba5dd4"
+    },
+    "_file_signature": [
+      64769,
+      3370976,
+      57,
+      1797756232489000000
+    ],
+    "discovered_at": "2026-12-20T08:43:59Z",
+    "error": null,
+    "file_name": "项目决定.txt",
+    "id": "71b01818cbfc4cd5959ec87a9647c9f8",
+    "path": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_real_application_processe0/incoming/项目决定.txt",
+    "result_url": "/api/task-recipes/11e707f64c854ebaa29d96b909ba5dd4/runs/b1666ba9e2aa43eebcdee015547c273a/artifact",
+    "run_id": "b1666ba9e2aa43eebcdee015547c273a",
+    "run_url": "/folder-tasks?run_id=b1666ba9e2aa43eebcdee015547c273a",
+    "source_record_id": "5b917aaffcbf4707929bde317c5a070e",
+    "status": "completed"
+  }
+]

@@ -1,0 +1,23 @@
+{
+  "description": "Summarize a supplied text file in the selected style.",
+  "fields": [
+    {
+      "default": "plain language",
+      "kind": "text",
+      "label": "Writing style",
+      "name": "style",
+      "required": true
+    },
+    {
+      "default": "",
+      "kind": "attachment",
+      "label": "Text file",
+      "name": "document",
+      "required": true
+    }
+  ],
+  "id": "6f6912ae354a43a3b2e8083bed6b927e",
+  "instruction_template": "Summarize the supplied text in {{style}}.\n\nText file:\n{{document}}",
+  "name": "Summarize a text file",
+  "version": 1
+}

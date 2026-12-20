@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "summary-workflow", "tasks": [{"id": "publish", "payload": {"operation": "copy", "input": "历史成果"}}]}

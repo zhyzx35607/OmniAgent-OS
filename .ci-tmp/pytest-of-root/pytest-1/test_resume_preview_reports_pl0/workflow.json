@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "resume-preview", "tasks": [{"id": "finish", "depends_on": ["write_report"], "payload": {"operation": "append", "suffix": " [complete]"}}, {"id": "write_report", "depends_on": ["prepare"], "payload": {"operation": "write_file", "filename": "report.txt"}}, {"id": "prepare", "payload": {"operation": "copy", "input": "Source text"}}]}

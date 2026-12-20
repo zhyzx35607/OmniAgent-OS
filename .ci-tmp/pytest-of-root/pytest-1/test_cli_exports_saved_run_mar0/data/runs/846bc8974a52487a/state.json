@@ -1,0 +1,31 @@
+{
+  "artifacts": [],
+  "completed_at": 1797756254.0831904,
+  "control_log": [],
+  "control_status": "running",
+  "created_at": 1797756253.894683,
+  "declared_artifacts": [],
+  "documents": [
+    {
+      "attempts": 1,
+      "clarification_ids": [],
+      "document_id": "a22350b288621505",
+      "error": null,
+      "id": "a22350b288621505",
+      "path": "report.md",
+      "result_file": "a22350b288621505.md",
+      "source_step": "\u6587\u6863\u5904\u7406",
+      "status": "succeeded"
+    }
+  ],
+  "execution": "agent",
+  "favorite": false,
+  "inputs": [],
+  "metrics": {
+    "elapsed_seconds": 0.16779160499572754
+  },
+  "run_id": "846bc8974a52487a",
+  "schema_version": 1,
+  "started_at": 1797756253.9153988,
+  "status": "completed"
+}

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>工作流运行比较 · dbbc5ae3e8d94e0d 与 7bbbff57806b45a9</title>
+<style>
+:root { color-scheme: light; font: 15px/1.5 system-ui,sans-serif;
+  color:#18283b; background:#f4f6f9 }
+body { max-width:1200px; margin:0 auto; padding:2rem 1.2rem }
+h1,h2,h3,h4 { line-height:1.25 }
+.grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem }
+.panel { background:white; border:1px solid #dce3ec; border-radius:.6rem;
+  padding:1rem; margin:1rem 0 }
+.side { min-width:0; padding:.6rem; background:#f8f9fb; border-radius:.4rem }
+pre { overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere;
+  font:13px/1.5 ui-monospace,monospace }
+img { display:block; max-width:100%; max-height:600px; margin:auto }
+table { border-collapse:collapse }
+th,td { text-align:left; padding:.4rem .6rem; border-bottom:1px solid #e3e8ed }
+.tag { color:#315fe8; background:#eef3ff; padding:.2rem .5rem;
+  border-radius:1rem; font-size:.8rem }
+.notes { white-space:pre-wrap }
+@media(max-width:700px) { .grid { grid-template-columns:1fr } }
+</style></head><body>
+<h1>工作流运行比较</h1><p>dbbc5ae3e8d94e0d · 7bbbff57806b45a9</p>
+<section class="panel"><h2>优先选择与备注</h2>
+<p>优先采用的运行：7bbbff57806b45a9</p>
+<p class="notes">新版增加一条记录，保留旧版供复核。</p></section>
+<h2>指令、输出与输入</h2><div class="grid"><article class="panel"><h3>dbbc5ae3e8d94e0d</h3><p class="status">已完成</p><p><a href="/folder-tasks?run_id=dbbc5ae3e8d94e0d">打开运行详情</a> <a href="/api/runs/dbbc5ae3e8d94e0d/results.zip">下载运行结果</a></p><h4>工作流指令</h4><pre>合并两份报表，保留来源文件并生成摘要。</pre><h4>运行输出</h4><pre># CSV 合并摘要
+
+合并文件数：2
+
+- `报表一.csv`：1 行
+- `报表二.csv`：1 行
+
+合并总行数：2
+
+列：名称、说明、source_file
+
+数值列合计：
+- 无
+
+
+名称,说明,source_file
+甲,旧内容,报表一.csv
+乙,固定内容,报表二.csv
+</pre><section><h4>报表一.csv</h4><pre>名称,说明
+甲,旧内容
+</pre></section><section><h4>报表二.csv</h4><pre>名称,说明
+乙,固定内容
+</pre></section><table><tbody><tr><th>耗时（秒）</th><td>0.05678701400756836</td></tr></tbody></table></article><article class="panel"><h3>7bbbff57806b45a9</h3><p class="status">已完成</p><p><a href="/folder-tasks?run_id=7bbbff57806b45a9">打开运行详情</a> <a href="/api/runs/7bbbff57806b45a9/results.zip">下载运行结果</a></p><h4>工作流指令</h4><pre>合并两份报表，保留来源文件并生成摘要。</pre><h4>运行输出</h4><pre># CSV 合并摘要
+
+合并文件数：2
+
+- `报表一.csv`：2 行
+- `报表二.csv`：1 行
+
+合并总行数：3
+
+列：名称、说明、source_file
+
+数值列合计：
+- 无
+
+
+名称,说明,source_file
+甲,新内容,报表一.csv
+丙,新增内容,报表一.csv
+乙,固定内容,报表二.csv
+</pre><section><h4>报表一.csv</h4><pre>名称,说明
+甲,新内容
+丙,新增内容
+</pre></section><section><h4>报表二.csv</h4><pre>名称,说明
+乙,固定内容
+</pre></section><table><tbody><tr><th>耗时（秒）</th><td>0.02045917510986328</td></tr></tbody></table></article></div>
+<h2>生成的产物</h2>
+<section class="panel"><h3>combined.csv <span class="tag">内容已变化</span></h3><div class="grid"><div class="side"><h4>运行一</h4><pre>名称,说明,source_file
+甲,旧内容,报表一.csv
+乙,固定内容,报表二.csv
+</pre><a href="/api/runs/dbbc5ae3e8d94e0d/artifacts/82914eb1a7609bd7/download">打开或下载产物</a></div><div class="side"><h4>运行二</h4><pre>名称,说明,source_file
+甲,新内容,报表一.csv
+丙,新增内容,报表一.csv
+乙,固定内容,报表二.csv
+</pre><a href="/api/runs/7bbbff57806b45a9/artifacts/690ed45b286794d1/download">打开或下载产物</a></div></div><details><summary>文本差异</summary><pre>--- left/combined.csv
++++ right/combined.csv
+@@ -1,3 +1,4 @@
+ 名称,说明,source_file
+-甲,旧内容,报表一.csv
++甲,新内容,报表一.csv
++丙,新增内容,报表一.csv
+ 乙,固定内容,报表二.csv
+</pre></details></section><section class="panel"><h3>summary.md <span class="tag">内容已变化</span></h3><div class="grid"><div class="side"><h4>运行一</h4><pre># CSV 合并摘要
+
+合并文件数：2
+
+- `报表一.csv`：1 行
+- `报表二.csv`：1 行
+
+合并总行数：2
+
+列：名称、说明、source_file
+
+数值列合计：
+- 无
+</pre><a href="/api/runs/dbbc5ae3e8d94e0d/artifacts/cd8ebbfc62dbfec9/download">打开或下载产物</a></div><div class="side"><h4>运行二</h4><pre># CSV 合并摘要
+
+合并文件数：2
+
+- `报表一.csv`：2 行
+- `报表二.csv`：1 行
+
+合并总行数：3
+
+列：名称、说明、source_file
+
+数值列合计：
+- 无
+</pre><a href="/api/runs/7bbbff57806b45a9/artifacts/3b65328c6711498c/download">打开或下载产物</a></div></div><details><summary>文本差异</summary><pre>--- left/summary.md
++++ right/summary.md
+@@ -2,10 +2,10 @@
+ 
+ 合并文件数：2
+ 
+-- `报表一.csv`：1 行
++- `报表一.csv`：2 行
+ - `报表二.csv`：1 行
+ 
+-合并总行数：2
++合并总行数：3
+ 
+ 列：名称、说明、source_file
+ 
+</pre></details></section>
+</body></html>

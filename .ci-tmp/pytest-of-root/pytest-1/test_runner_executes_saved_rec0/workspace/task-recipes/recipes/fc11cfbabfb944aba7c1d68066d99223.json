@@ -1,0 +1,16 @@
+{
+  "description": "",
+  "fields": [
+    {
+      "default": "",
+      "kind": "text",
+      "label": "待整理文本",
+      "name": "document",
+      "required": true
+    }
+  ],
+  "id": "fc11cfbabfb944aba7c1d68066d99223",
+  "instruction_template": "请整理资料。待整理文本：\n{{document}}",
+  "name": "每日资料汇总",
+  "version": 1
+}

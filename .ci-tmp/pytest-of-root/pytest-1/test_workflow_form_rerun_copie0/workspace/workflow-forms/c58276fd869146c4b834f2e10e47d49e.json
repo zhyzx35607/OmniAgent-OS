@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "workflow_id": "c58276fd869146c4b834f2e10e47d49e",
+  "fields": [
+    {
+      "variable": "topic",
+      "label": "主题",
+      "description": "",
+      "default": "",
+      "required": true,
+      "kind": "text",
+      "options": []
+    },
+    {
+      "variable": "tone",
+      "label": "语气",
+      "description": "",
+      "default": "",
+      "required": true,
+      "kind": "text",
+      "options": []
+    }
+  ]
+}

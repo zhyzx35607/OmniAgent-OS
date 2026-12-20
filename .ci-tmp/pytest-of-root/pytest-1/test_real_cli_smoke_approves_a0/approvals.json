@@ -1,0 +1,85 @@
+[
+  {
+    "action": "Update the launch brief before publication",
+    "artifacts": [
+      {
+        "artifact_id": "input:draft",
+        "current": "# Launch brief\n\nThe service opens to customers on 18 June.\n",
+        "proposed": "# Launch brief\n\nThe service opens to customers on 25 June.\n"
+      }
+    ],
+    "created_at": 1797756117.4122229,
+    "decided_at": 1797756117.4851248,
+    "decision": "approve",
+    "item_id": "approval-575e17389aa6",
+    "note": "Reviewed the revised launch date.",
+    "reason": "The launch date changed. Review the proposed draft before the review and publication steps continue.",
+    "run_context": {
+      "completed_steps": [
+        "draft"
+      ],
+      "pending_steps": [
+        "review",
+        "publish"
+      ],
+      "resume": {
+        "artifact_id": "input:draft",
+        "downstream_step": "publish",
+        "step_id": "draft"
+      },
+      "selective_workflow": {
+        "baseline_outputs": {
+          "draft": {
+            "step:draft:output": "013218475b3b1d5805a60ac36dfab85801dd6500f3e7fbc554034d1bbb3328e3"
+          },
+          "publish": {
+            "step:publish:output": "a2713ada45c74a39c462ea116ad89390a23b6f4ce5b6fcde2a92f65cc910644d"
+          },
+          "review": {
+            "step:review:output": "1f88e0c06845d30d8a639a60f34d978aaa1251674cef2b6d04a5958485f3acbf"
+          }
+        },
+        "steps": [
+          {
+            "dependencies": [],
+            "determinism": "deterministic",
+            "input_value": "# Launch brief\n\nThe service opens to customers on 18 June.\n",
+            "policy": "policy-v1",
+            "replay_contract": null,
+            "step_id": "draft",
+            "tool_name": "synthetic.transform",
+            "tool_version": "1.0"
+          },
+          {
+            "dependencies": [
+              "draft"
+            ],
+            "determinism": "deterministic",
+            "input_value": 2,
+            "policy": "policy-v1",
+            "replay_contract": null,
+            "step_id": "review",
+            "tool_name": "synthetic.transform",
+            "tool_version": "1.0"
+          },
+          {
+            "dependencies": [
+              "review"
+            ],
+            "determinism": "deterministic",
+            "input_value": 3,
+            "policy": "policy-v1",
+            "replay_contract": null,
+            "step_id": "publish",
+            "tool_name": "synthetic.transform",
+            "tool_version": "1.0"
+          }
+        ]
+      },
+      "workflow_name": "approval-inbox-report-publish"
+    },
+    "run_id": "approval-demo-1c421839819c",
+    "status": "approved",
+    "step_id": "draft"
+  }
+]

@@ -1,0 +1,124 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "70f77749e9174e48a4f8712969e2695c"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:48:58+00:00",
+  "duration_ms": 218.414713,
+  "executed_steps": [
+    "copy"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.126795,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "copy",
+      "step_started_at": "2026-12-20T08:48:58.899609+00:00"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "copy",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "copy",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "http-favorite-test",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "copy"
+      }
+    ],
+    "schema_version": 1,
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 1,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "70f77749e9174e48a4f8712969e2695c",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "copy": {
+      "duration_ms": 0.007354,
+      "input_ref": {
+        "digest": "sha256:6aa871b400d55203512c3fdd8b46336bef184809a206ef0a9db24d082bfc2e9a",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "70f77749e9174e48a4f8712969e2695c",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "copy"
+        },
+        "run_scope": "70f77749e9174e48a4f8712969e2695c",
+        "schema_version": 1,
+        "size": 65,
+        "step_id": "copy.input",
+        "task_id": "copy.input"
+      },
+      "output_ref": {
+        "digest": "sha256:58bf5b5478e5d1fb7441daeff9fd1ed60a4ad5fbfabc64715cd8608f3f59f6da",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:6aa871b400d55203512c3fdd8b46336bef184809a206ef0a9db24d082bfc2e9a"
+        ],
+        "producer_run": "70f77749e9174e48a4f8712969e2695c",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "copy"
+        },
+        "run_scope": "70f77749e9174e48a4f8712969e2695c",
+        "schema_version": 1,
+        "size": 6,
+        "step_id": "copy.output",
+        "task_id": "copy.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "http-favorite-test",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "copy",
+        "payload": {
+          "input": "done",
+          "operation": "copy"
+        }
+      }
+    ]
+  }
+}

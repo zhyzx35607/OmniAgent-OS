@@ -1,0 +1,133 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "2378da95abb042e6bb0d4007d04a97cc"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:47:43+00:00",
+  "duration_ms": 433.703385,
+  "executed_steps": [
+    "publish"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.523691,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "publish",
+      "step_started_at": "2026-12-20T08:47:43.873397+00:00"
+    }
+  ],
+  "input_overrides": {
+    "publish": "Corrected content"
+  },
+  "kind": "replay",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "publish",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "publish",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "rerun-input-override",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "publish"
+      }
+    ],
+    "schema_version": 1,
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 1,
+      "timed_out": 0
+    }
+  },
+  "replay_mode": "full",
+  "reused_steps": [],
+  "run_id": "2378da95abb042e6bb0d4007d04a97cc",
+  "schema_version": 1,
+  "source_run_id": "8e29e0a676ff48d19df5cecf87b19cd7",
+  "status": "succeeded",
+  "steps": {
+    "publish": {
+      "duration_ms": 0.404977,
+      "input_ref": {
+        "digest": "sha256:823604d83f978fdc4e7001a5bcf4ffb14a3d03169cdf8d390f8df271bc794fa6",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "2378da95abb042e6bb0d4007d04a97cc",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": "8e29e0a676ff48d19df5cecf87b19cd7",
+          "step_id": "publish"
+        },
+        "run_scope": "2378da95abb042e6bb0d4007d04a97cc",
+        "schema_version": 1,
+        "size": 108,
+        "step_id": "publish.input",
+        "task_id": "publish.input"
+      },
+      "output_ref": {
+        "digest": "sha256:dd9c321238571543a23d66a47eabbee512c43d03ee92d0dbbd8a3c4ff08b2091",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:823604d83f978fdc4e7001a5bcf4ffb14a3d03169cdf8d390f8df271bc794fa6"
+        ],
+        "producer_run": "2378da95abb042e6bb0d4007d04a97cc",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": "8e29e0a676ff48d19df5cecf87b19cd7",
+          "step_id": "publish"
+        },
+        "run_scope": "2378da95abb042e6bb0d4007d04a97cc",
+        "schema_version": 1,
+        "size": 249,
+        "step_id": "publish.output",
+        "task_id": "publish.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "rerun-input-override",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "deadline_seconds": null,
+        "depends_on": [],
+        "id": "publish",
+        "max_attempts": 1,
+        "payload": {
+          "filename": "result.txt",
+          "input": "Corrected content",
+          "operation": "write_file"
+        },
+        "required_capabilities": []
+      }
+    ]
+  }
+}

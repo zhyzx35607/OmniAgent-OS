@@ -1,0 +1,5 @@
+{"data":{"saga":{"saga_id":"order-1","steps":[{"compensation":{"input":{"item":"reserve"},"tool":"undo-reserve","version":1},"idempotency_key":{"value":"key-reserve","version":1},"input":{"item":"reserve"},"step_id":"reserve","tool":"reserve","version":1},{"compensation":{"input":{"item":"charge"},"tool":"undo-charge","version":1},"idempotency_key":{"value":"key-charge","version":1},"input":{"item":"charge"},"step_id":"charge","tool":"charge","version":1}],"version":1}},"kind":"saga.started","sequence":1,"version":1}
+{"data":{"outcome":null,"step_id":"reserve","to":"executing"},"kind":"step.transition","sequence":2,"version":1}
+{"data":{"outcome":{"ok":true},"step_id":"reserve","to":"succeeded"},"kind":"step.transition","sequence":3,"version":1}
+{"data":{"outcome":null,"step_id":"charge","to":"executing"},"kind":"step.transition","sequence":4,"version":1}
+{"data":{"outcome":{"ok":true},"step_id":"charge","to":"succeeded"},"kind":"step.transition","sequence":5,"version":1}

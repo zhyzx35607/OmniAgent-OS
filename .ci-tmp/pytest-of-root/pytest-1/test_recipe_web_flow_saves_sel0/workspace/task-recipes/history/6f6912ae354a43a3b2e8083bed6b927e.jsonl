@@ -1,0 +1,2 @@
+{"created_at":"2026-12-20T08:50:11.402262+00:00","inputs":{"document":"Replacement text from file B."},"run_id":"c4de9f8fd49f45c295119d1bd0f8b947","status":"completed"}
+{"created_at":"2026-12-20T08:50:11.592148+00:00","inputs":{"document":"A different local file C."},"run_id":"ef07c299064444a78c45b0b614eb7cdf","status":"completed"}

@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "completed-timeline", "tasks": [{"id": "finish", "depends_on": ["decorate"], "payload": {"operation": "append", "suffix": "!"}}, {"id": "decorate", "depends_on": ["source"], "payload": {"operation": "prefix", "prefix": "hello "}}, {"id": "source", "payload": {"operation": "copy", "input": "base"}}]}

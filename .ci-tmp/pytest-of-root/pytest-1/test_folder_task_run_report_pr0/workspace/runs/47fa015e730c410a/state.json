@@ -1,0 +1,82 @@
+{
+  "artifacts": [
+    {
+      "created_at": 1797756523.7007923,
+      "id": "89820ccb7b970d3a",
+      "media_type": "text/markdown",
+      "path": "summary.md",
+      "size": 173,
+      "source_step": "CSV \u672c\u5730\u6c47\u603b",
+      "status": "completed"
+    },
+    {
+      "created_at": 1797756523.700935,
+      "id": "b08807788efad947",
+      "media_type": "text/csv",
+      "path": "combined.csv",
+      "size": 57,
+      "source_step": "CSV \u672c\u5730\u6c47\u603b",
+      "status": "completed"
+    },
+    {
+      "created_at": 1797756523.712154,
+      "id": "ca213169051bb3be",
+      "media_type": "image/svg+xml",
+      "path": "chart.svg",
+      "size": 699,
+      "source_step": "CSV \u672c\u5730\u6c47\u603b",
+      "status": "completed"
+    },
+    {
+      "created_at": 1797756523.7124226,
+      "id": "e8b110f25ea1a65d",
+      "media_type": "image/png",
+      "path": "chart.png",
+      "size": 442,
+      "source_step": "CSV \u672c\u5730\u6c47\u603b",
+      "status": "completed"
+    }
+  ],
+  "completed_at": 1797756523.7129552,
+  "control_log": [],
+  "control_status": "running",
+  "created_at": 1797756523.6920412,
+  "declared_artifacts": [],
+  "documents": [
+    {
+      "attempts": 1,
+      "clarification_ids": [],
+      "document_id": "85f5efe369adaed1",
+      "error": null,
+      "id": "85f5efe369adaed1",
+      "path": "Attached files",
+      "status": "succeeded"
+    }
+  ],
+  "execution": "local",
+  "favorite": false,
+  "file_task": true,
+  "inputs": [
+    {
+      "id": "85265d4d04f7c1a6",
+      "media_type": "text/csv",
+      "path": "june.csv",
+      "preview": "name,value\nJune,18\n",
+      "size": 19
+    },
+    {
+      "id": "9e39ad00bf52f0e3",
+      "media_type": "text/csv",
+      "path": "july.csv",
+      "preview": "name,value\nJuly,19\n",
+      "size": 19
+    }
+  ],
+  "metrics": {
+    "elapsed_seconds": 0.02013230323791504
+  },
+  "run_id": "47fa015e730c410a",
+  "schema_version": 1,
+  "started_at": 1797756523.692823,
+  "status": "completed"
+}

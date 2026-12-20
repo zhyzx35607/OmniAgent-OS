@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "baseline", "objective": "Prepare the May launch", "tasks": [{"id": "source", "payload": {"operation": "copy", "input": "May"}}, {"id": "publish", "depends_on": ["source"], "payload": {"operation": "prefix", "prefix": "baseline: "}}]}

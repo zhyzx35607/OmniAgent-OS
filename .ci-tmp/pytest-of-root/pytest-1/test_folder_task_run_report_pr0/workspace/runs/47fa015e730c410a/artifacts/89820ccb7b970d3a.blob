@@ -1,0 +1,13 @@
+# CSV 合并摘要
+
+合并文件数：2
+
+- `june.csv`：1 行
+- `july.csv`：1 行
+
+合并总行数：2
+
+列：name、value、source_file
+
+数值列合计：
+- `value`：37

@@ -1,0 +1,207 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "8b29ca693ce84b6aa75fc2ebb8a41d44"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:47:01+00:00",
+  "duration_ms": 305.246426,
+  "executed_steps": [
+    "research",
+    "publish",
+    "archive"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.136081,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "research",
+      "step_started_at": "2026-12-20T08:47:01.808891+00:00"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "research",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "research",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "missing_capability",
+        "error": "missing capabilities: unavailable-publisher",
+        "state": "failed",
+        "task_id": "publish",
+        "type": "transition"
+      },
+      {
+        "attempt": 0,
+        "decision": "dependency_failed",
+        "state": "skipped",
+        "task_id": "archive",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "failed",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "research"
+      },
+      {
+        "attempts": 1,
+        "error": "missing capabilities: unavailable-publisher",
+        "state": "failed",
+        "task_id": "publish"
+      },
+      {
+        "attempts": 0,
+        "error": null,
+        "state": "skipped",
+        "task_id": "archive"
+      }
+    ],
+    "schema_version": 1,
+    "status": "failed",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 1,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 1,
+      "succeeded": 1,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "8b29ca693ce84b6aa75fc2ebb8a41d44",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "failed",
+  "steps": {
+    "archive": {
+      "duration_ms": 0.0,
+      "input_ref": null,
+      "output_ref": null,
+      "status": "skipped"
+    },
+    "publish": {
+      "duration_ms": 0.0,
+      "input_ref": {
+        "digest": "sha256:1cf89f8937a44dab730c3c661919cf078f49def8a4cb3682395f3320e5dbe3d8",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:073171f7f5e1438ae632cb252bda87d19e1bfab1a0ba309e91bdd645886f24ea"
+        ],
+        "producer_run": "8b29ca693ce84b6aa75fc2ebb8a41d44",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "publish"
+        },
+        "run_scope": "8b29ca693ce84b6aa75fc2ebb8a41d44",
+        "schema_version": 1,
+        "size": 91,
+        "step_id": "publish.input",
+        "task_id": "publish.input"
+      },
+      "output_ref": null,
+      "status": "failed"
+    },
+    "research": {
+      "duration_ms": 0.004384,
+      "input_ref": {
+        "digest": "sha256:89dcee51d2e7f6d3a8822781024a0269de438e4a25c1f08a04944aef17a67716",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "8b29ca693ce84b6aa75fc2ebb8a41d44",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "research"
+        },
+        "run_scope": "8b29ca693ce84b6aa75fc2ebb8a41d44",
+        "schema_version": 1,
+        "size": 67,
+        "step_id": "research.input",
+        "task_id": "research.input"
+      },
+      "output_ref": {
+        "digest": "sha256:073171f7f5e1438ae632cb252bda87d19e1bfab1a0ba309e91bdd645886f24ea",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:89dcee51d2e7f6d3a8822781024a0269de438e4a25c1f08a04944aef17a67716"
+        ],
+        "producer_run": "8b29ca693ce84b6aa75fc2ebb8a41d44",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "research"
+        },
+        "run_scope": "8b29ca693ce84b6aa75fc2ebb8a41d44",
+        "schema_version": 1,
+        "size": 8,
+        "step_id": "research.output",
+        "task_id": "research.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "failed",
+    "objective": "Publish and archive the release",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "research",
+        "payload": {
+          "input": "source",
+          "operation": "copy"
+        }
+      },
+      {
+        "depends_on": [
+          "research"
+        ],
+        "id": "publish",
+        "payload": {
+          "operation": "append",
+          "suffix": " [ready]"
+        },
+        "required_capabilities": [
+          "unavailable-publisher"
+        ]
+      },
+      {
+        "depends_on": [
+          "publish"
+        ],
+        "id": "archive",
+        "payload": {
+          "operation": "append",
+          "suffix": " [archived]"
+        }
+      }
+    ]
+  }
+}

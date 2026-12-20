@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "after", "objective": "Review the June launch", "tasks": [{"id": "research", "payload": {"operation": "copy", "input": "June"}}, {"id": "draft", "depends_on": ["research"], "payload": {"operation": "prefix", "prefix": "Review: "}}, {"id": "review", "depends_on": ["draft"], "payload": {"operation": "append", "suffix": " [checked]"}}]}

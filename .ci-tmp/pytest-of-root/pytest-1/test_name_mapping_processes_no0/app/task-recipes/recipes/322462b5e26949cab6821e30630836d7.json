@@ -1,0 +1,16 @@
+{
+  "description": "",
+  "fields": [
+    {
+      "default": "",
+      "kind": "text",
+      "label": "文件名",
+      "name": "filename",
+      "required": true
+    }
+  ],
+  "id": "322462b5e26949cab6821e30630836d7",
+  "instruction_template": "请整理这个文件名：{{filename}}",
+  "name": "整理文件名",
+  "version": 1
+}

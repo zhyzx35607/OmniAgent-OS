@@ -1,0 +1,1 @@
+Result for b.md

@@ -1,0 +1,29 @@
+[
+  {
+    "_config": {
+      "directory": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_start_can_explicitly_proc0/incoming",
+      "extensions": [
+        ".txt"
+      ],
+      "input_mapping": {
+        "document": "content"
+      },
+      "workflow_id": "e9fb49d9dfdd460687374e44bee5dd9e"
+    },
+    "_file_signature": [
+      64769,
+      3370876,
+      24,
+      1797756223910000000
+    ],
+    "discovered_at": "2026-12-20T08:43:43Z",
+    "error": null,
+    "file_name": "已有.txt",
+    "id": "0d7a433047ed44b09b3fbf7df0800c6a",
+    "path": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_start_can_explicitly_proc0/incoming/已有.txt",
+    "result_url": "/api/task-recipes/e9fb49d9dfdd460687374e44bee5dd9e/runs/bfeb7b44bc694331ab87dab0e2746419/artifact",
+    "run_id": "bfeb7b44bc694331ab87dab0e2746419",
+    "run_url": "/folder-tasks?run_id=bfeb7b44bc694331ab87dab0e2746419",
+    "status": "completed"
+  }
+]

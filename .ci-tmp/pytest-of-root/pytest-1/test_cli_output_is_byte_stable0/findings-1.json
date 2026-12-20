@@ -1,0 +1,12 @@
+{
+  "diagnostics": [
+    {
+      "code": "LATE_SEGMENT_RECONCILED",
+      "missing_sequences": [
+        1
+      ],
+      "worker_id": "b"
+    }
+  ],
+  "run_id": "run"
+}

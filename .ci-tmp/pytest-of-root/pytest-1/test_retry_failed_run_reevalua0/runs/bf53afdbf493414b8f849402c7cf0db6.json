@@ -1,0 +1,229 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "bf53afdbf493414b8f849402c7cf0db6"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:48:32+00:00",
+  "duration_ms": 334.443349,
+  "executed_steps": [
+    "source",
+    "failure_branch"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.286427,
+      "start_order": 1,
+      "status": "failed",
+      "step_id": "source",
+      "step_started_at": "2026-12-20T08:48:32.782300+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.056019,
+      "start_order": 2,
+      "status": "succeeded",
+      "step_id": "failure_branch",
+      "step_started_at": "2026-12-20T08:48:32.783076+00:00"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "condition_results": [
+      {
+        "actual_state": "failed",
+        "expected_state": "failed",
+        "matched": true,
+        "step_id": "failure_branch",
+        "task_id": "source"
+      },
+      {
+        "actual_state": "failed",
+        "expected_state": "succeeded",
+        "matched": false,
+        "step_id": "success_branch",
+        "task_id": "source"
+      }
+    ],
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "source",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "attempts_exhausted",
+        "error": "NotADirectoryError: [Errno 20] Not a directory: '/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_retry_failed_run_reevalua0/workflow-output/bf53afdbf493414b8f849402c7cf0db6'",
+        "state": "failed",
+        "task_id": "source",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "failure_branch",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "failure_branch",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "retry-conditional-branch",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": "NotADirectoryError: [Errno 20] Not a directory: '/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_retry_failed_run_reevalua0/workflow-output/bf53afdbf493414b8f849402c7cf0db6'",
+        "state": "failed",
+        "task_id": "source"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "failure_branch"
+      },
+      {
+        "attempts": 0,
+        "error": null,
+        "state": "skipped",
+        "task_id": "success_branch"
+      }
+    ],
+    "schema_version": 1,
+    "selected_branch_task_ids": [
+      "failure_branch"
+    ],
+    "status": "failed",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 1,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 1,
+      "succeeded": 1,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "bf53afdbf493414b8f849402c7cf0db6",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "failed",
+  "steps": {
+    "failure_branch": {
+      "duration_ms": 0.002459,
+      "input_ref": {
+        "digest": "sha256:d4b2cae616b29ee6ccf250cf90862c4c426df317526f75955c96076bd9745bd9",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "bf53afdbf493414b8f849402c7cf0db6",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "failure_branch"
+        },
+        "run_scope": "bf53afdbf493414b8f849402c7cf0db6",
+        "schema_version": 1,
+        "size": 121,
+        "step_id": "failure_branch.input",
+        "task_id": "failure_branch.input"
+      },
+      "output_ref": {
+        "digest": "sha256:fc249220ac4339849a5b3b4cef0d09640b70fb9813593348f001b528d30b0dd8",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:d4b2cae616b29ee6ccf250cf90862c4c426df317526f75955c96076bd9745bd9"
+        ],
+        "producer_run": "bf53afdbf493414b8f849402c7cf0db6",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "failure_branch"
+        },
+        "run_scope": "bf53afdbf493414b8f849402c7cf0db6",
+        "schema_version": 1,
+        "size": 15,
+        "step_id": "failure_branch.output",
+        "task_id": "failure_branch.output"
+      },
+      "status": "succeeded"
+    },
+    "source": {
+      "duration_ms": 0.167762,
+      "input_ref": {
+        "digest": "sha256:bf3de85f3b36064bed0db3106de0308f7a90a750111c5adb3cb5662b1af33e9a",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "bf53afdbf493414b8f849402c7cf0db6",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "source"
+        },
+        "run_scope": "bf53afdbf493414b8f849402c7cf0db6",
+        "schema_version": 1,
+        "size": 80,
+        "step_id": "source.input",
+        "task_id": "source.input"
+      },
+      "output_ref": null,
+      "status": "failed"
+    }
+  },
+  "workflow": {
+    "id": "retry-conditional-branch",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "depends_on": [
+          "source"
+        ],
+        "id": "failure_branch",
+        "payload": {
+          "condition": {
+            "state": "failed",
+            "task": "source"
+          },
+          "input": "source failed",
+          "operation": "copy"
+        }
+      },
+      {
+        "depends_on": [
+          "source"
+        ],
+        "id": "success_branch",
+        "payload": {
+          "condition": {
+            "state": "succeeded",
+            "task": "source"
+          },
+          "input": "source succeeded",
+          "operation": "copy"
+        }
+      },
+      {
+        "id": "source",
+        "payload": {
+          "filename": "source.txt",
+          "operation": "write_file"
+        }
+      }
+    ]
+  }
+}

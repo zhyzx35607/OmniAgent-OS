@@ -1,0 +1,8 @@
+/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/cargo-target/debug/build/block-buffer/62914060cda79935/out/block_buffer-62914060cda79935.d: /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/block-buffer-0.10.4/src/lib.rs /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/block-buffer-0.10.4/src/sealed.rs
+
+/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/cargo-target/debug/build/block-buffer/62914060cda79935/out/libblock_buffer-62914060cda79935.rlib: /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/block-buffer-0.10.4/src/lib.rs /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/block-buffer-0.10.4/src/sealed.rs
+
+/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/cargo-target/debug/build/block-buffer/62914060cda79935/out/libblock_buffer-62914060cda79935.rmeta: /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/block-buffer-0.10.4/src/lib.rs /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/block-buffer-0.10.4/src/sealed.rs
+
+/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/block-buffer-0.10.4/src/lib.rs:
+/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/cargo-home/registry/src/index.crates.io-1949cf8c6b5b557f/block-buffer-0.10.4/src/sealed.rs:

@@ -1,0 +1,13 @@
++ ruff check .
+warning: The following rules have been removed and ignoring them has no effect:
+    - `non-pep604-isinstance` (`UP038`)
+
+All checks passed!
++ cd omniagent/selective_reexecution
++ python -m selective_reexecution.verify --seed 41 --graphs 200 --compare-full-reexecution
+{"compare_full_reexecution": true, "graphs": 200, "mean_reexecuted_steps": 13.615, "seed": 41, "status": "ok"}
++ cd omniagent/selective_reexecution
++ python -m selective_reexecution.bench --steps 10000 --change-fraction 0.01 --assert-identical-outputs --report-json
+{"change_fraction": 0.01, "elapsed_seconds": 20.490419, "outputs_identical_to_full_run": true, "reexecuted_steps": 2712, "reused_steps": 7288, "status": "ok", "steps": 10000}
++ cargo test --manifest-path omniagent/tool_sandbox/Cargo.toml
+    Updating crates.io index

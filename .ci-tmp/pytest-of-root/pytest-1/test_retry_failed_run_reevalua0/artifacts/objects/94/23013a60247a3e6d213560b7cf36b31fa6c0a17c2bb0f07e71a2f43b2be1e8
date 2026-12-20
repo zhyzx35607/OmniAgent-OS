@@ -1,0 +1,1 @@
+{"dependencies":{"source":{"content":"","filename":"source.txt","path":"/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_retry_failed_run_reevalua0/workflow-output/b9e92070216f42d5a861349c5cfcb013/source.txt"}},"payload":{"condition":{"state":"succeeded","task":"source"},"input":"source succeeded","operation":"copy"}}

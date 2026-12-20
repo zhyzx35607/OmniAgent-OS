@@ -1,0 +1,212 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "bee50312b30842379400860a76968f24"
+  ],
+  "boundary_step": null,
+  "executed_steps": [
+    "research",
+    "draft"
+  ],
+  "input_overrides": {
+    "research": "夏季上新"
+  },
+  "kind": "original",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "research",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "research",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "draft",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "draft",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "publish-summary",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "research"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "draft"
+      }
+    ],
+    "schema_version": 1,
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 2,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "bee50312b30842379400860a76968f24",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "draft": {
+      "duration_ms": 0.00598,
+      "input_ref": {
+        "digest": "sha256:26b5173997236d42b3fc79506200dd513da4df3f60390afb944d102d07522e83",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:0ba080820ea85b7e7fb30cedd0b7852ebaa949dfa63b966ca637d886fc885613"
+        ],
+        "producer_run": "bee50312b30842379400860a76968f24",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "draft"
+        },
+        "run_scope": "bee50312b30842379400860a76968f24",
+        "schema_version": 1,
+        "size": 104,
+        "step_id": "draft.input",
+        "task_id": "draft.input"
+      },
+      "output_ref": {
+        "digest": "sha256:568a2c850ddf65095c0c28647b5aada395ba8010be8f8144314d3920db0876a2",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:26b5173997236d42b3fc79506200dd513da4df3f60390afb944d102d07522e83"
+        ],
+        "producer_run": "bee50312b30842379400860a76968f24",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "draft"
+        },
+        "run_scope": "bee50312b30842379400860a76968f24",
+        "schema_version": 1,
+        "size": 29,
+        "step_id": "draft.output",
+        "task_id": "draft.output"
+      },
+      "status": "succeeded"
+    },
+    "research": {
+      "duration_ms": 0.003502,
+      "input_ref": {
+        "digest": "sha256:88f52f7f27afef751a72cb507beb319bb89bbf1ac5c533c0f65928c94ce49748",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "bee50312b30842379400860a76968f24",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "research"
+        },
+        "run_scope": "bee50312b30842379400860a76968f24",
+        "schema_version": 1,
+        "size": 73,
+        "step_id": "research.input",
+        "task_id": "research.input"
+      },
+      "output_ref": {
+        "digest": "sha256:0ba080820ea85b7e7fb30cedd0b7852ebaa949dfa63b966ca637d886fc885613",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:88f52f7f27afef751a72cb507beb319bb89bbf1ac5c533c0f65928c94ce49748"
+        ],
+        "producer_run": "bee50312b30842379400860a76968f24",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "research"
+        },
+        "run_scope": "bee50312b30842379400860a76968f24",
+        "schema_version": 1,
+        "size": 14,
+        "step_id": "research.output",
+        "task_id": "research.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "description": "",
+    "id": "publish-summary",
+    "input_fields": [
+      {
+        "default": null,
+        "description": "填写本次发布主题。",
+        "kind": "text",
+        "label": "发布主题",
+        "name": "topic",
+        "options": [],
+        "required": true,
+        "task_id": "research"
+      }
+    ],
+    "max_concurrency": 1,
+    "name": "发布摘要",
+    "schema_version": 1,
+    "source_run_id": "26484f2d999d4abda2c799571602fe68",
+    "tasks": [
+      {
+        "deadline_seconds": null,
+        "depends_on": [],
+        "id": "research",
+        "max_attempts": 1,
+        "payload": {
+          "input": "夏季上新",
+          "operation": "copy"
+        },
+        "required_capabilities": []
+      },
+      {
+        "deadline_seconds": null,
+        "depends_on": [
+          "research"
+        ],
+        "id": "draft",
+        "max_attempts": 1,
+        "payload": {
+          "operation": "prefix",
+          "prefix": "发布摘要："
+        },
+        "required_capabilities": []
+      }
+    ]
+  },
+  "workflow_id": "publish-summary"
+}

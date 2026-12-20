@@ -1,0 +1,20 @@
+{
+  "artifacts": [
+    {
+      "created_at": 1797756191.512783,
+      "id": "bbbc8374df5c950a",
+      "media_type": "text/markdown",
+      "path": "\u7ed3\u679c.md",
+      "size": 12,
+      "source_step": "\u672a\u8bb0\u5f55",
+      "status": "completed"
+    }
+  ],
+  "completed_at": 1700000060,
+  "created_at": 1700000000,
+  "declared_artifacts": [],
+  "documents": [],
+  "execution": "local",
+  "run_id": "eeeeeeeeeeeeeeee",
+  "status": "completed"
+}

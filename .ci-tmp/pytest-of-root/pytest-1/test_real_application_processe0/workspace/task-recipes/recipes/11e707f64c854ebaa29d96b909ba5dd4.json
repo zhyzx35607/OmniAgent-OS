@@ -1,0 +1,16 @@
+{
+  "description": "",
+  "fields": [
+    {
+      "default": "",
+      "kind": "text",
+      "label": "文件内容",
+      "name": "document",
+      "required": true
+    }
+  ],
+  "id": "11e707f64c854ebaa29d96b909ba5dd4",
+  "instruction_template": "请提取文本的主要内容并简洁整理：\n{{document}}",
+  "name": "整理收件文本",
+  "version": 1
+}

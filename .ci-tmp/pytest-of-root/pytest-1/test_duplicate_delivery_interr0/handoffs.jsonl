@@ -1,0 +1,6 @@
+{"data":{"expected_owner":"agent-a","from_agent":"agent-a","manifest":{"artifacts":[],"inline":{"goal":"finish"},"inline_sha256":"76e3f6375d69d0754e7f40878bfa444fb6a95fcd89b6a81fdb75095a29fe5d6c","version":1},"operation_id":"op-1","task_id":"task-1","to_agent":"agent-b"},"kind":"prepare","sequence":1,"sha256":"b1e18ed2a166cf996824c6ce6309b381b2142edc24440c9df9e712c5f7c794db","version":1}
+{"data":{"agent_id":"agent-b","operation_id":"op-1","task_id":"task-1"},"kind":"accept","sequence":2,"sha256":"4c43cffa1200f03879dd4a0f7423349ca48d8dabb06b9281a29bed2945b1f84a","version":1}
+{"data":{"agent_id":"agent-b","operation_id":"op-1","task_id":"task-1"},"kind":"accept","sequence":3,"sha256":"6780c3a36835107f51988b80943058ea6c7c508aa4d43ab92ba2f31c372e774a","version":1}
+{"data":{"operation_id":"op-1","task_id":"task-1"},"kind":"commit","sequence":4,"sha256":"7131863cf372df154db7df08b62a07c58ebf6f132196cf9da09f073461c1f3ba","version":1}
+{"data":{"operation_id":"op-1","task_id":"task-1"},"kind":"commit","sequence":5,"sha256":"1e98c481c3cfc5e7b4db207a6506906071b542ffb252d65800987182d363ec04","version":1}
+{"data":{"agent_id":"agent-b","operation_id":"op-1","task_id":"task-1"},"kind":"accept","sequence":6,"sha256":"8301a99487c392f11da31ea37e61c8dc5dd56358f25e4201959261690813c8a9","version":1}

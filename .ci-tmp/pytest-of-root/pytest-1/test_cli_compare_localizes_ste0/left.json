@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "left", "objective": "Compare localized steps", "tasks": [{"id": "stable", "payload": {"operation": "copy", "input": "same"}}, {"id": "changed", "payload": {"operation": "copy", "input": "before"}}, {"id": "removed", "payload": {"operation": "copy", "input": "gone"}}]}

@@ -1,0 +1,50 @@
+[
+  {
+    "action": "Update release notes",
+    "artifacts": [
+      {
+        "artifact_id": "release.md",
+        "current": "old text",
+        "proposed": "approved text"
+      }
+    ],
+    "created_at": 1797756116.7833917,
+    "decided_at": 1797756116.7847395,
+    "decision": "approve",
+    "item_id": "approval-1",
+    "note": null,
+    "reason": "The latest checks passed.",
+    "run_context": {},
+    "run_id": "run-1",
+    "status": "approved",
+    "step_id": "draft"
+  },
+  {
+    "action": "Action",
+    "artifacts": [],
+    "created_at": 1797756117.0075347,
+    "decided_at": 1797756117.0092378,
+    "decision": "reject",
+    "item_id": "approval-2",
+    "note": null,
+    "reason": "Reason",
+    "run_context": {},
+    "run_id": "run-2",
+    "status": "rejected",
+    "step_id": null
+  },
+  {
+    "action": "Action",
+    "artifacts": [],
+    "created_at": 1797756117.0099082,
+    "decided_at": 1797756117.0115678,
+    "decision": "request_changes",
+    "item_id": "approval-3",
+    "note": "Clarify the source.",
+    "reason": "Reason",
+    "run_context": {},
+    "run_id": "run-3",
+    "status": "changes_requested",
+    "step_id": null
+  }
+]

@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "resume-cancelled-step", "tasks": [{"id": "source", "payload": {"operation": "copy", "input": "ready"}}, {"id": "finish", "depends_on": ["source"], "payload": {"operation": "append", "suffix": " done"}}]}

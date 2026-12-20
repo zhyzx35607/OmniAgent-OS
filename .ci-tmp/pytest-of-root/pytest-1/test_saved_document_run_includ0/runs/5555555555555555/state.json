@@ -1,0 +1,21 @@
+{
+  "artifacts": [],
+  "documents": [
+    {
+      "clarification_ids": [],
+      "id": "6666666666666666",
+      "path": "notes/draft.txt",
+      "result_file": "6666666666666666.md",
+      "status": "succeeded"
+    }
+  ],
+  "execution": "agent",
+  "favorite": false,
+  "inputs": [],
+  "metrics": {
+    "elapsed_seconds": 1.25
+  },
+  "run_id": "5555555555555555",
+  "schema_version": 1,
+  "status": "completed"
+}

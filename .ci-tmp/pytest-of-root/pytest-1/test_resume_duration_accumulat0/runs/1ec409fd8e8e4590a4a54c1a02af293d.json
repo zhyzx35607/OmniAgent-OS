@@ -1,0 +1,150 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "1ec409fd8e8e4590a4a54c1a02af293d"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:48:52+00:00",
+  "duration_ms": 496.30342699999994,
+  "executed_steps": [
+    "publish"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.701548,
+      "start_order": 1,
+      "status": "failed",
+      "step_id": "publish",
+      "step_started_at": "2026-12-20T08:48:52.272675+00:00"
+    },
+    {
+      "attempt": 2,
+      "duration_ms": 5.543818,
+      "start_order": 2,
+      "status": "succeeded",
+      "step_id": "publish",
+      "step_started_at": "2026-12-20T08:48:52.890654+00:00"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "condition_results": [],
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "publish",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "attempts_exhausted",
+        "error": "NotADirectoryError: [Errno 20] Not a directory: '/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_resume_duration_accumulat0/workflow-output/1ec409fd8e8e4590a4a54c1a02af293d'",
+        "state": "failed",
+        "task_id": "publish",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "publish",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "publish",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "summary-workflow",
+    "outcomes": [
+      {
+        "attempts": 2,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "publish"
+      }
+    ],
+    "schema_version": 1,
+    "selected_branch_task_ids": [],
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 1,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "1ec409fd8e8e4590a4a54c1a02af293d",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "publish": {
+      "duration_ms": 5.303552,
+      "input_ref": {
+        "digest": "sha256:43b58dcb81defb9e328cda59cfb2a9156840048186c467b885b29ffd21555188",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "1ec409fd8e8e4590a4a54c1a02af293d",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "publish"
+        },
+        "run_scope": "1ec409fd8e8e4590a4a54c1a02af293d",
+        "schema_version": 1,
+        "size": 104,
+        "step_id": "publish.input",
+        "task_id": "publish.input"
+      },
+      "output_ref": {
+        "digest": "sha256:366104d27b968e6242c466a56e06be67e6ce0728f6f3cf37d45e8523ac773227",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:43b58dcb81defb9e328cda59cfb2a9156840048186c467b885b29ffd21555188"
+        ],
+        "producer_run": "1ec409fd8e8e4590a4a54c1a02af293d",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "publish"
+        },
+        "run_scope": "1ec409fd8e8e4590a4a54c1a02af293d",
+        "schema_version": 1,
+        "size": 245,
+        "step_id": "publish.output",
+        "task_id": "publish.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "summary-workflow",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "publish",
+        "payload": {
+          "filename": "result.txt",
+          "input": "resume result",
+          "operation": "write_file"
+        }
+      }
+    ]
+  }
+}

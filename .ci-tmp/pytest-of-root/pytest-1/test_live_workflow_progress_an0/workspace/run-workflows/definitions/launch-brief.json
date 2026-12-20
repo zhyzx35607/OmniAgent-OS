@@ -1,0 +1,48 @@
+{
+  "description": "",
+  "id": "launch-brief",
+  "input_fields": [],
+  "max_concurrency": 1,
+  "name": "发布进度验证",
+  "schema_version": 1,
+  "source_run_id": "source-run",
+  "tasks": [
+    {
+      "deadline_seconds": null,
+      "depends_on": [],
+      "id": "research",
+      "max_attempts": 1,
+      "payload": {
+        "input": "The launch is scheduled for 18 June.",
+        "operation": "copy"
+      },
+      "required_capabilities": []
+    },
+    {
+      "deadline_seconds": null,
+      "depends_on": [
+        "research"
+      ],
+      "id": "draft",
+      "max_attempts": 1,
+      "payload": {
+        "operation": "prefix",
+        "prefix": "Launch update: "
+      },
+      "required_capabilities": []
+    },
+    {
+      "deadline_seconds": null,
+      "depends_on": [
+        "draft"
+      ],
+      "id": "publish",
+      "max_attempts": 1,
+      "payload": {
+        "operation": "append",
+        "suffix": " [ready]"
+      },
+      "required_capabilities": []
+    }
+  ]
+}

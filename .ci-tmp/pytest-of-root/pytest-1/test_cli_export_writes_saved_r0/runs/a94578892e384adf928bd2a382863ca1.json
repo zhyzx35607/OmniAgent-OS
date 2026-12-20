@@ -1,0 +1,124 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "a94578892e384adf928bd2a382863ca1"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:47:26+00:00",
+  "duration_ms": 1685.410622,
+  "executed_steps": [
+    "publish"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.100319,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "publish",
+      "step_started_at": "2026-12-20T08:47:26.615544+00:00"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "publish",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "publish",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "export-workflow",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "publish"
+      }
+    ],
+    "schema_version": 1,
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 1,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "a94578892e384adf928bd2a382863ca1",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "publish": {
+      "duration_ms": 0.004477,
+      "input_ref": {
+        "digest": "sha256:602815037822dd84cfbbd1c8fd7005c447a6611ada27ca292f35d40747fa934f",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "a94578892e384adf928bd2a382863ca1",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "publish"
+        },
+        "run_scope": "a94578892e384adf928bd2a382863ca1",
+        "schema_version": 1,
+        "size": 85,
+        "step_id": "publish.input",
+        "task_id": "publish.input"
+      },
+      "output_ref": {
+        "digest": "sha256:4191eaec1e65ba0b048c345ae53548c015f960ca3cc22d8397c4869b178cc298",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:602815037822dd84cfbbd1c8fd7005c447a6611ada27ca292f35d40747fa934f"
+        ],
+        "producer_run": "a94578892e384adf928bd2a382863ca1",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "publish"
+        },
+        "run_scope": "a94578892e384adf928bd2a382863ca1",
+        "schema_version": 1,
+        "size": 26,
+        "step_id": "publish.output",
+        "task_id": "publish.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "export-workflow",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "publish",
+        "payload": {
+          "input": "Exported workflow output",
+          "operation": "copy"
+        }
+      }
+    ]
+  }
+}

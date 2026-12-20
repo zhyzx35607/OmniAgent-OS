@@ -1,0 +1,1 @@
+{"dependencies":{},"payload":{"input":{"environment":{"APP_PASSWORD":"environment-password-secret","OPENAI_API_KEY":"environment-api-secret","PUBLIC_MODE":"preview","token_count":17},"request":{"token_count":17}},"operation":"copy"}}

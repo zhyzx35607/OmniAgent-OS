@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "alternate", "objective": "Archive the July launch", "tasks": [{"id": "source", "payload": {"operation": "copy", "input": "July"}}, {"id": "archive", "depends_on": ["source"], "payload": {"operation": "prefix", "prefix": "alternate: "}}]}

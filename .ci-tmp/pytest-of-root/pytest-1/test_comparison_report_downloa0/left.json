@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "left", "objective": "Complete left release", "tasks": [{"id": "draft", "payload": {"operation": "copy", "input": "Draft <script>alert(1)</script>", "api_key": "left-api-secret", "notes": "password=hunter2 and Bearer abc123", "token_count": 42}}]}

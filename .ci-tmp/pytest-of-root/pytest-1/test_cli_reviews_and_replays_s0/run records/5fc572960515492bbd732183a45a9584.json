@@ -1,0 +1,300 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "5fc572960515492bbd732183a45a9584"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:47:37+00:00",
+  "duration_ms": 1436.669792,
+  "executed_steps": [
+    "research",
+    "draft",
+    "publish"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.12982,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "research",
+      "step_started_at": "2026-12-20T08:47:37.972410+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.060223,
+      "start_order": 2,
+      "status": "succeeded",
+      "step_id": "draft",
+      "step_started_at": "2026-12-20T08:47:37.972589+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.050881,
+      "start_order": 3,
+      "status": "succeeded",
+      "step_id": "publish",
+      "step_started_at": "2026-12-20T08:47:37.972695+00:00"
+    }
+  ],
+  "input_overrides": {},
+  "kind": "replay",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "research",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "research",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "draft",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "draft",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "publish",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "publish",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "launch-brief",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "research"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "draft"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "publish"
+      }
+    ],
+    "schema_version": 1,
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 3,
+      "timed_out": 0
+    }
+  },
+  "replay_mode": "full",
+  "reused_steps": [],
+  "run_id": "5fc572960515492bbd732183a45a9584",
+  "schema_version": 1,
+  "source_run_id": "f67aeefc67ef43e3a55425bbe7f93bd5",
+  "status": "succeeded",
+  "steps": {
+    "draft": {
+      "duration_ms": 0.007189,
+      "input_ref": {
+        "digest": "sha256:ff3f34c85462941caeb7bbd9e948e1132130a78134b3490ac2669a5c366f9a9d",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:934facf8213231e95a50baa89d8b8bdaa2d33eec558b5c650c771e9f46e82cc8"
+        ],
+        "producer_run": "5fc572960515492bbd732183a45a9584",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": "f67aeefc67ef43e3a55425bbe7f93bd5",
+          "step_id": "draft"
+        },
+        "run_scope": "5fc572960515492bbd732183a45a9584",
+        "schema_version": 1,
+        "size": 120,
+        "step_id": "draft.input",
+        "task_id": "draft.input"
+      },
+      "output_ref": {
+        "digest": "sha256:3a23962105162e083d828b69f140a331a4dee11ba5a1341795a95974593084e3",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:ff3f34c85462941caeb7bbd9e948e1132130a78134b3490ac2669a5c366f9a9d"
+        ],
+        "producer_run": "5fc572960515492bbd732183a45a9584",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": "f67aeefc67ef43e3a55425bbe7f93bd5",
+          "step_id": "draft"
+        },
+        "run_scope": "5fc572960515492bbd732183a45a9584",
+        "schema_version": 1,
+        "size": 45,
+        "step_id": "draft.output",
+        "task_id": "draft.output"
+      },
+      "status": "succeeded"
+    },
+    "publish": {
+      "duration_ms": 0.00611,
+      "input_ref": {
+        "digest": "sha256:116dbc6b438c6cdf651cd926700ccda36a9c2e51cc13d7c33dd9078e33a9fb8c",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:3a23962105162e083d828b69f140a331a4dee11ba5a1341795a95974593084e3"
+        ],
+        "producer_run": "5fc572960515492bbd732183a45a9584",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": "f67aeefc67ef43e3a55425bbe7f93bd5",
+          "step_id": "publish"
+        },
+        "run_scope": "5fc572960515492bbd732183a45a9584",
+        "schema_version": 1,
+        "size": 125,
+        "step_id": "publish.input",
+        "task_id": "publish.input"
+      },
+      "output_ref": {
+        "digest": "sha256:8198383a4abd838e4d31129e166f228bd636160fcf6a347addc7eb356a80f794",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:116dbc6b438c6cdf651cd926700ccda36a9c2e51cc13d7c33dd9078e33a9fb8c"
+        ],
+        "producer_run": "5fc572960515492bbd732183a45a9584",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": "f67aeefc67ef43e3a55425bbe7f93bd5",
+          "step_id": "publish"
+        },
+        "run_scope": "5fc572960515492bbd732183a45a9584",
+        "schema_version": 1,
+        "size": 53,
+        "step_id": "publish.output",
+        "task_id": "publish.output"
+      },
+      "status": "succeeded"
+    },
+    "research": {
+      "duration_ms": 0.004207,
+      "input_ref": {
+        "digest": "sha256:373c79dee98289f76ba59dd1842830dab219e58fc835af849cf032cdc9cd279c",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "5fc572960515492bbd732183a45a9584",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": "f67aeefc67ef43e3a55425bbe7f93bd5",
+          "step_id": "research"
+        },
+        "run_scope": "5fc572960515492bbd732183a45a9584",
+        "schema_version": 1,
+        "size": 89,
+        "step_id": "research.input",
+        "task_id": "research.input"
+      },
+      "output_ref": {
+        "digest": "sha256:934facf8213231e95a50baa89d8b8bdaa2d33eec558b5c650c771e9f46e82cc8",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:373c79dee98289f76ba59dd1842830dab219e58fc835af849cf032cdc9cd279c"
+        ],
+        "producer_run": "5fc572960515492bbd732183a45a9584",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": "f67aeefc67ef43e3a55425bbe7f93bd5",
+          "step_id": "research"
+        },
+        "run_scope": "5fc572960515492bbd732183a45a9584",
+        "schema_version": 1,
+        "size": 30,
+        "step_id": "research.output",
+        "task_id": "research.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "launch-brief",
+    "max_concurrency": 1,
+    "objective": "整理产品发布信息，生成可发布的简报。",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "deadline_seconds": null,
+        "depends_on": [],
+        "id": "research",
+        "max_attempts": 1,
+        "payload": {
+          "input": "The launch moves to 25 June.",
+          "operation": "copy"
+        },
+        "required_capabilities": []
+      },
+      {
+        "deadline_seconds": null,
+        "depends_on": [
+          "research"
+        ],
+        "id": "draft",
+        "max_attempts": 1,
+        "payload": {
+          "operation": "prefix",
+          "prefix": "Launch update: "
+        },
+        "required_capabilities": []
+      },
+      {
+        "deadline_seconds": null,
+        "depends_on": [
+          "draft"
+        ],
+        "id": "publish",
+        "max_attempts": 1,
+        "payload": {
+          "operation": "append",
+          "suffix": " [ready]"
+        },
+        "required_capabilities": []
+      }
+    ]
+  }
+}

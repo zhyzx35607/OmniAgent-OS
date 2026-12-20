@@ -1,0 +1,3 @@
+region,amount,source_file
+north,10,north.csv
+south,20,south.csv

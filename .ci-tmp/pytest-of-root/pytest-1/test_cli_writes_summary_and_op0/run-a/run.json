@@ -1,0 +1,1 @@
+{"run_id": "run-a", "final_answer": {"text": "first", "event_id": "evt_0b4839e7225728000f7add6c6f3bf65b7cbaa41cf7b1606daaa39684a84fcd7f"}, "artifacts": [{"name": "summary.txt", "path": "artifacts/summary.txt", "event_id": "evt_0b4839e7225728000f7add6c6f3bf65b7cbaa41cf7b1606daaa39684a84fcd7f"}], "measurements": {}}

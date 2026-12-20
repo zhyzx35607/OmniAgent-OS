@@ -1,0 +1,2 @@
+{"account_id":"tool","amounts":{"compute_micros":0,"cost_micros":100,"elapsed_ms":0,"requests":1,"tokens":20},"detail":null,"execution_id":"call-1","kind":"reserve","sequence":1}
+{"account_id":"tool","amounts":{"compute_micros":0,"cost_micros":120,"elapsed_ms":0,"requests":1,"tokens":25},"detail":"estimate_exceeded:tokens,cost_micros","execution_id":"call-1","kind":"settle","sequence":2}

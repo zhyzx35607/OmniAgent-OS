@@ -1,0 +1,1 @@
+{"version": 1, "grants": [{"id": "fixture", "effect": "allow", "subject": "worker", "capability": {"kind": "network", "resource": "api.example", "operation": "connect"}, "expires_at": 20}]}

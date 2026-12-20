@@ -1,0 +1,243 @@
+{
+  "run_id": "36296e6bb09e4b0fad892a15d4008726",
+  "kind": "original",
+  "replay_mode": null,
+  "source_run_id": null,
+  "boundary_step": null,
+  "status": "succeeded",
+  "created_at": null,
+  "duration_ms": null,
+  "executed_steps": [
+    "research",
+    "draft",
+    "publish"
+  ],
+  "reused_steps": [],
+  "condition_results": [],
+  "selected_branch_task_ids": [],
+  "失败步骤": [],
+  "错误摘要": "没有失败或超时步骤",
+  "已生成成果路径": [],
+  "已生成成果": [],
+  "workflow": {
+    "description": "",
+    "id": "launch-brief",
+    "input_fields": [],
+    "max_concurrency": 1,
+    "name": "发布进度验证",
+    "schema_version": 1,
+    "source_run_id": "source-run",
+    "tasks": [
+      {
+        "deadline_seconds": null,
+        "depends_on": [],
+        "id": "research",
+        "max_attempts": 1,
+        "payload": {
+          "input": "The launch is scheduled for 18 June.",
+          "operation": "copy"
+        },
+        "required_capabilities": []
+      },
+      {
+        "deadline_seconds": null,
+        "depends_on": [
+          "research"
+        ],
+        "id": "draft",
+        "max_attempts": 1,
+        "payload": {
+          "operation": "prefix",
+          "prefix": "Launch update: "
+        },
+        "required_capabilities": []
+      },
+      {
+        "deadline_seconds": null,
+        "depends_on": [
+          "draft"
+        ],
+        "id": "publish",
+        "max_attempts": 1,
+        "payload": {
+          "operation": "append",
+          "suffix": " [ready]"
+        },
+        "required_capabilities": []
+      }
+    ]
+  },
+  "linked_runs": {
+    "source_run_id": null,
+    "replay_run_ids": [],
+    "retry_run_ids": []
+  },
+  "replay_action": {
+    "review": "omniagent run-replay plan 36296e6bb09e4b0fad892a15d4008726 --runs /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_live_workflow_progress_an0/workspace/run-replay --artifacts /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_live_workflow_progress_an0/workspace/run-replay-artifacts",
+    "launch": "omniagent run-replay rerun 36296e6bb09e4b0fad892a15d4008726 --runs /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_live_workflow_progress_an0/workspace/run-replay --artifacts /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_live_workflow_progress_an0/workspace/run-replay-artifacts"
+  },
+  "approval": null,
+  "human_input": null,
+  "approvals": [],
+  "human_inputs": [],
+  "steps": [
+    {
+      "step_id": "research",
+      "status": "succeeded",
+      "input": {
+        "dependencies": {},
+        "payload": {
+          "input": "The launch is scheduled for 18 June.",
+          "operation": "copy"
+        }
+      },
+      "output": "The launch is scheduled for 18 June.",
+      "error": null,
+      "duration_ms": 0.013707,
+      "input_artifact": {
+        "digest": "sha256:611fe2c46c3a64190ae8fc56ed01c0d40f80135a0c8d2467187c19448da3c0b4",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "36296e6bb09e4b0fad892a15d4008726",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "research"
+        },
+        "run_scope": "36296e6bb09e4b0fad892a15d4008726",
+        "schema_version": 1,
+        "size": 97,
+        "step_id": "research.input",
+        "task_id": "research.input"
+      },
+      "output_artifact": {
+        "digest": "sha256:8b2400a71ac8c925d0874b52d74585f7873e071ae8ffeca91ad46d9f61f9e5d7",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:611fe2c46c3a64190ae8fc56ed01c0d40f80135a0c8d2467187c19448da3c0b4"
+        ],
+        "producer_run": "36296e6bb09e4b0fad892a15d4008726",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "research"
+        },
+        "run_scope": "36296e6bb09e4b0fad892a15d4008726",
+        "schema_version": 1,
+        "size": 38,
+        "step_id": "research.output",
+        "task_id": "research.output"
+      }
+    },
+    {
+      "step_id": "draft",
+      "status": "succeeded",
+      "input": {
+        "dependencies": {
+          "research": "The launch is scheduled for 18 June."
+        },
+        "payload": {
+          "operation": "prefix",
+          "prefix": "Launch update: "
+        }
+      },
+      "output": "Launch update: The launch is scheduled for 18 June.",
+      "error": null,
+      "duration_ms": 0.03958,
+      "input_artifact": {
+        "digest": "sha256:f018c45e9895f90df36e11d16d8ca585037ff51fe167fe600ec844c5441b64c0",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:8b2400a71ac8c925d0874b52d74585f7873e071ae8ffeca91ad46d9f61f9e5d7"
+        ],
+        "producer_run": "36296e6bb09e4b0fad892a15d4008726",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "draft"
+        },
+        "run_scope": "36296e6bb09e4b0fad892a15d4008726",
+        "schema_version": 1,
+        "size": 128,
+        "step_id": "draft.input",
+        "task_id": "draft.input"
+      },
+      "output_artifact": {
+        "digest": "sha256:014d79993a9201961185379b9b103ba8e6db53ff1c0b0eff8e29055ecbd977a1",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:f018c45e9895f90df36e11d16d8ca585037ff51fe167fe600ec844c5441b64c0"
+        ],
+        "producer_run": "36296e6bb09e4b0fad892a15d4008726",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "draft"
+        },
+        "run_scope": "36296e6bb09e4b0fad892a15d4008726",
+        "schema_version": 1,
+        "size": 53,
+        "step_id": "draft.output",
+        "task_id": "draft.output"
+      }
+    },
+    {
+      "step_id": "publish",
+      "status": "succeeded",
+      "input": {
+        "dependencies": {
+          "draft": "Launch update: The launch is scheduled for 18 June."
+        },
+        "payload": {
+          "operation": "append",
+          "suffix": " [ready]"
+        }
+      },
+      "output": "Launch update: The launch is scheduled for 18 June. [ready]",
+      "error": null,
+      "duration_ms": 0.047399,
+      "input_artifact": {
+        "digest": "sha256:03a24a69beac6f3c45bf40d47a80724055e6b7e520655de1391826467bdc343b",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:014d79993a9201961185379b9b103ba8e6db53ff1c0b0eff8e29055ecbd977a1"
+        ],
+        "producer_run": "36296e6bb09e4b0fad892a15d4008726",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "publish"
+        },
+        "run_scope": "36296e6bb09e4b0fad892a15d4008726",
+        "schema_version": 1,
+        "size": 133,
+        "step_id": "publish.input",
+        "task_id": "publish.input"
+      },
+      "output_artifact": {
+        "digest": "sha256:f5f7288b9e492508e633cdf71c8b491b210700d8bde8292256640f997baa15eb",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:03a24a69beac6f3c45bf40d47a80724055e6b7e520655de1391826467bdc343b"
+        ],
+        "producer_run": "36296e6bb09e4b0fad892a15d4008726",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "publish"
+        },
+        "run_scope": "36296e6bb09e4b0fad892a15d4008726",
+        "schema_version": 1,
+        "size": 61,
+        "step_id": "publish.output",
+        "task_id": "publish.output"
+      }
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "config": {
+    "directory": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_name_mapping_processes_no0/incoming",
+    "extensions": [
+      ".bin"
+    ],
+    "input_mapping": {
+      "filename": "name"
+    },
+    "workflow_id": "322462b5e26949cab6821e30630836d7"
+  },
+  "enabled": true,
+  "version": 1
+}

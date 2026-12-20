@@ -1,0 +1,1 @@
+{"digest":"sha256:16e679997d6bc2e61a50c5347752f5fb391e8c8c7f5b5ccabfe59468b77b45b9","media_type":"text/plain","parent_digests":["sha256:6d67e1bac34da086eb45e8b16641accf4483379c840631272e139cab13118fe0"],"producer_run":"legacy-run","provenance":{},"run_scope":"legacy-run","schema_version":1,"size":12,"step_id":"derive","task_id":"derive"}

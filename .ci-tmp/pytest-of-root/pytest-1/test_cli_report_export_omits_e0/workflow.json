@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "environment-redaction", "tasks": [{"id": "copy-input", "payload": {"operation": "copy", "input": {"request": {"token_count": 17}, "environment": {"OPENAI_API_KEY": "environment-api-secret", "APP_PASSWORD": "environment-password-secret", "PUBLIC_MODE": "preview", "token_count": 17}}}}]}

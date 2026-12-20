@@ -1,0 +1,297 @@
+{
+  "approvals": [
+    {
+      "comment": "Looks correct",
+      "created_at": "2026-12-20T08:50:55+00:00",
+      "decision": "comment",
+      "step_id": "review"
+    },
+    {
+      "comment": "Proceed",
+      "created_at": "2026-12-20T08:50:55+00:00",
+      "decision": "approve",
+      "step_id": "review"
+    }
+  ],
+  "artifact_scopes": [
+    "9c12a8dbda194cd0910f53ce5c83382f"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:50:54+00:00",
+  "duration_ms": 1086.209989,
+  "executed_steps": [
+    "prepare",
+    "review",
+    "continue"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.212052,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "prepare",
+      "step_started_at": "2026-12-20T08:50:54.998776+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.09628,
+      "start_order": 2,
+      "status": "succeeded",
+      "step_id": "review",
+      "step_started_at": "2026-12-20T08:50:54.999068+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.132991,
+      "start_order": 3,
+      "status": "succeeded",
+      "step_id": "continue",
+      "step_started_at": "2026-12-20T08:50:55.987479+00:00"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "prepare",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "prepare",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "review",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "review",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "continue",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "continue",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "approval-test",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "prepare"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "review"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "continue"
+      }
+    ],
+    "schema_version": 1,
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 3,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "9c12a8dbda194cd0910f53ce5c83382f",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "continue": {
+      "duration_ms": 0.017703,
+      "input_ref": {
+        "digest": "sha256:495432e519310e5b3e6ff3ff2da15cc2fdd976d2dda05583be96014e5057c107",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:0596bf4b82b216308757d7e62c22499bfacc8cf5c54d0954d20e5f0aab42a4d6"
+        ],
+        "producer_run": "9c12a8dbda194cd0910f53ce5c83382f",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "continue"
+        },
+        "run_scope": "9c12a8dbda194cd0910f53ce5c83382f",
+        "schema_version": 1,
+        "size": 95,
+        "step_id": "continue.input",
+        "task_id": "continue.input"
+      },
+      "output_ref": {
+        "digest": "sha256:37e2c1a80f0ac0946f3a27903e6e0c52231692c9c80b988d2d644004383c9b19",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:495432e519310e5b3e6ff3ff2da15cc2fdd976d2dda05583be96014e5057c107"
+        ],
+        "producer_run": "9c12a8dbda194cd0910f53ce5c83382f",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "continue"
+        },
+        "run_scope": "9c12a8dbda194cd0910f53ce5c83382f",
+        "schema_version": 1,
+        "size": 22,
+        "step_id": "continue.output",
+        "task_id": "continue.output"
+      },
+      "status": "succeeded"
+    },
+    "prepare": {
+      "duration_ms": 0.004664,
+      "input_ref": {
+        "digest": "sha256:ecaab0a46dc412acbfc83d543f53197bd423dcd67665681e9f453aefaa36e12f",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "9c12a8dbda194cd0910f53ce5c83382f",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "prepare"
+        },
+        "run_scope": "9c12a8dbda194cd0910f53ce5c83382f",
+        "schema_version": 1,
+        "size": 72,
+        "step_id": "prepare.input",
+        "task_id": "prepare.input"
+      },
+      "output_ref": {
+        "digest": "sha256:0596bf4b82b216308757d7e62c22499bfacc8cf5c54d0954d20e5f0aab42a4d6",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:ecaab0a46dc412acbfc83d543f53197bd423dcd67665681e9f453aefaa36e12f"
+        ],
+        "producer_run": "9c12a8dbda194cd0910f53ce5c83382f",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "prepare"
+        },
+        "run_scope": "9c12a8dbda194cd0910f53ce5c83382f",
+        "schema_version": 1,
+        "size": 13,
+        "step_id": "prepare.output",
+        "task_id": "prepare.output"
+      },
+      "status": "succeeded"
+    },
+    "review": {
+      "duration_ms": 0.011399,
+      "input_ref": {
+        "digest": "sha256:55f0d4e934afa53dfeb873863aeaf3a92294ceaa6669ac3c239f7a0e206c7d46",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:0596bf4b82b216308757d7e62c22499bfacc8cf5c54d0954d20e5f0aab42a4d6"
+        ],
+        "producer_run": "9c12a8dbda194cd0910f53ce5c83382f",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "review"
+        },
+        "run_scope": "9c12a8dbda194cd0910f53ce5c83382f",
+        "schema_version": 1,
+        "size": 103,
+        "step_id": "review.input",
+        "task_id": "review.input"
+      },
+      "output_ref": {
+        "digest": "sha256:0596bf4b82b216308757d7e62c22499bfacc8cf5c54d0954d20e5f0aab42a4d6",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "9c12a8dbda194cd0910f53ce5c83382f",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "review"
+        },
+        "run_scope": "9c12a8dbda194cd0910f53ce5c83382f",
+        "schema_version": 1,
+        "size": 13,
+        "step_id": "review.output",
+        "task_id": "review.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "approval-test",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "prepare",
+        "payload": {
+          "input": "Review this",
+          "operation": "copy"
+        }
+      },
+      {
+        "depends_on": [
+          "prepare"
+        ],
+        "id": "review",
+        "payload": {
+          "prompt": "Confirm this result",
+          "type": "approval"
+        }
+      },
+      {
+        "depends_on": [
+          "review"
+        ],
+        "id": "continue",
+        "payload": {
+          "operation": "append",
+          "suffix": " approved"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,286 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "13ee2915acae43719be1df82a2181995"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:48:53+00:00",
+  "duration_ms": 1424.827429,
+  "executed_steps": [
+    "source",
+    "decorate",
+    "finish"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.285441,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "source",
+      "step_started_at": "2026-12-20T08:48:53.191812+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 1.623428,
+      "start_order": 2,
+      "status": "succeeded",
+      "step_id": "decorate",
+      "step_started_at": "2026-12-20T08:48:53.192240+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.441112,
+      "start_order": 3,
+      "status": "succeeded",
+      "step_id": "finish",
+      "step_started_at": "2026-12-20T08:48:53.193953+00:00"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "source",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "source",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "decorate",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "decorate",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "finish",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "finish",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "completed-timeline",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "source"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "decorate"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "finish"
+      }
+    ],
+    "schema_version": 1,
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 3,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "13ee2915acae43719be1df82a2181995",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "decorate": {
+      "duration_ms": 0.03224,
+      "input_ref": {
+        "digest": "sha256:82c8e2b32897fd863327dbf24cb15322e26781c00a9c281fa365d7c7d1ea82c6",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:751bbc009e4ccaff946a3bc62bf453a7b95af64a0e55530e8f1f4d031fa41822"
+        ],
+        "producer_run": "13ee2915acae43719be1df82a2181995",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "decorate"
+        },
+        "run_scope": "13ee2915acae43719be1df82a2181995",
+        "schema_version": 1,
+        "size": 85,
+        "step_id": "decorate.input",
+        "task_id": "decorate.input"
+      },
+      "output_ref": {
+        "digest": "sha256:ed7ac4ddfd062d9fa3091901953751a044a2470beabb3c2e5e827b08a0b32834",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:82c8e2b32897fd863327dbf24cb15322e26781c00a9c281fa365d7c7d1ea82c6"
+        ],
+        "producer_run": "13ee2915acae43719be1df82a2181995",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "decorate"
+        },
+        "run_scope": "13ee2915acae43719be1df82a2181995",
+        "schema_version": 1,
+        "size": 12,
+        "step_id": "decorate.output",
+        "task_id": "decorate.output"
+      },
+      "status": "succeeded"
+    },
+    "finish": {
+      "duration_ms": 0.029904,
+      "input_ref": {
+        "digest": "sha256:3434fd17888e6d2389a7364615ea116abeb20ee447ef8445bcd0ceb254f598e9",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:ed7ac4ddfd062d9fa3091901953751a044a2470beabb3c2e5e827b08a0b32834"
+        ],
+        "producer_run": "13ee2915acae43719be1df82a2181995",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "finish"
+        },
+        "run_scope": "13ee2915acae43719be1df82a2181995",
+        "schema_version": 1,
+        "size": 88,
+        "step_id": "finish.input",
+        "task_id": "finish.input"
+      },
+      "output_ref": {
+        "digest": "sha256:ed6029c825bb75cacc488f6fcb5d5b49c180bbe2691cce552dda2498bd81e197",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:3434fd17888e6d2389a7364615ea116abeb20ee447ef8445bcd0ceb254f598e9"
+        ],
+        "producer_run": "13ee2915acae43719be1df82a2181995",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "finish"
+        },
+        "run_scope": "13ee2915acae43719be1df82a2181995",
+        "schema_version": 1,
+        "size": 13,
+        "step_id": "finish.output",
+        "task_id": "finish.output"
+      },
+      "status": "succeeded"
+    },
+    "source": {
+      "duration_ms": 0.016712,
+      "input_ref": {
+        "digest": "sha256:64b198bf0cb374f16548df5a03cd7a86354e7a7c2526e41f06243b69620172d6",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "13ee2915acae43719be1df82a2181995",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "source"
+        },
+        "run_scope": "13ee2915acae43719be1df82a2181995",
+        "schema_version": 1,
+        "size": 65,
+        "step_id": "source.input",
+        "task_id": "source.input"
+      },
+      "output_ref": {
+        "digest": "sha256:751bbc009e4ccaff946a3bc62bf453a7b95af64a0e55530e8f1f4d031fa41822",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:64b198bf0cb374f16548df5a03cd7a86354e7a7c2526e41f06243b69620172d6"
+        ],
+        "producer_run": "13ee2915acae43719be1df82a2181995",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "source"
+        },
+        "run_scope": "13ee2915acae43719be1df82a2181995",
+        "schema_version": 1,
+        "size": 6,
+        "step_id": "source.output",
+        "task_id": "source.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "completed-timeline",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "depends_on": [
+          "decorate"
+        ],
+        "id": "finish",
+        "payload": {
+          "operation": "append",
+          "suffix": "!"
+        }
+      },
+      {
+        "depends_on": [
+          "source"
+        ],
+        "id": "decorate",
+        "payload": {
+          "operation": "prefix",
+          "prefix": "hello "
+        }
+      },
+      {
+        "id": "source",
+        "payload": {
+          "input": "base",
+          "operation": "copy"
+        }
+      }
+    ]
+  }
+}

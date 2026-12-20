@@ -1,0 +1,2 @@
+{"causal_id":"cause-1","kind":"decision","payload":{"decision":"stop","expected_decision":"continue"},"run_id":"run-1","sequence":0,"step_id":"step-1","version":1}
+{"causal_id":"cause-1","kind":"tool_result","payload":{"call_id":"tool-1","result":{"ok":true}},"run_id":"run-1","sequence":1,"step_id":"step-2","version":1}

@@ -1,0 +1,42 @@
+{
+  "artifacts": [],
+  "completed_at": 1797756260.275345,
+  "control_log": [],
+  "control_status": "running",
+  "created_at": 1797756255.0774324,
+  "declared_artifacts": [],
+  "documents": [
+    {
+      "attempts": 1,
+      "clarification_ids": [],
+      "document_id": "fecccc97532467ad",
+      "error": null,
+      "id": "fecccc97532467ad",
+      "path": "a.md",
+      "result_file": "fecccc97532467ad.md",
+      "source_step": "\u6587\u6863\u5904\u7406",
+      "status": "succeeded"
+    },
+    {
+      "attempts": 2,
+      "clarification_ids": [],
+      "document_id": "11dd481a3da4aeae",
+      "error": null,
+      "id": "11dd481a3da4aeae",
+      "path": "b.md",
+      "result_file": "11dd481a3da4aeae.md",
+      "source_step": "\u6587\u6863\u5904\u7406",
+      "status": "succeeded"
+    }
+  ],
+  "execution": "agent",
+  "favorite": false,
+  "inputs": [],
+  "metrics": {
+    "elapsed_seconds": 5.195562124252319
+  },
+  "run_id": "ca02d19446924b3b",
+  "schema_version": 1,
+  "started_at": 1797756255.079783,
+  "status": "completed"
+}

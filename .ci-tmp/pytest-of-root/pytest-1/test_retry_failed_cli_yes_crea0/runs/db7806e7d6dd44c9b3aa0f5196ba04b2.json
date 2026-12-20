@@ -1,0 +1,187 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "da2fe0002f444df9a8adb81da9e5529a",
+    "db7806e7d6dd44c9b3aa0f5196ba04b2"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:48:39+00:00",
+  "duration_ms": 113.614792,
+  "executed_steps": [
+    "publish"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.610958,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "publish",
+      "step_started_at": "2026-12-20T08:48:39.280040+00:00"
+    }
+  ],
+  "kind": "retry",
+  "outcomes": {
+    "condition_results": [],
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "publish",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "publish",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "retry-cli-confirmation",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "prepare"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "publish"
+      }
+    ],
+    "schema_version": 1,
+    "selected_branch_task_ids": [],
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 2,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [
+    "prepare"
+  ],
+  "run_id": "db7806e7d6dd44c9b3aa0f5196ba04b2",
+  "schema_version": 1,
+  "source_run_id": "da2fe0002f444df9a8adb81da9e5529a",
+  "status": "succeeded",
+  "steps": {
+    "prepare": {
+      "duration_ms": 0.002776,
+      "input_ref": {
+        "digest": "sha256:2bf72980ce70899b28ccd86ed3466e83acb1f29267da40e2d2e46be7496c3cee",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "da2fe0002f444df9a8adb81da9e5529a",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "prepare"
+        },
+        "run_scope": "da2fe0002f444df9a8adb81da9e5529a",
+        "schema_version": 1,
+        "size": 99,
+        "step_id": "prepare.input",
+        "task_id": "prepare.input"
+      },
+      "output_ref": {
+        "digest": "sha256:4c77d9994eee9b3587c02f85efc31acf546406ce0cd8a4c46c4dc77cbefd757d",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:2bf72980ce70899b28ccd86ed3466e83acb1f29267da40e2d2e46be7496c3cee"
+        ],
+        "producer_run": "da2fe0002f444df9a8adb81da9e5529a",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "prepare"
+        },
+        "run_scope": "da2fe0002f444df9a8adb81da9e5529a",
+        "schema_version": 1,
+        "size": 40,
+        "step_id": "prepare.output",
+        "task_id": "prepare.output"
+      },
+      "status": "succeeded"
+    },
+    "publish": {
+      "duration_ms": 0.439841,
+      "input_ref": {
+        "digest": "sha256:f5c0ea76bb3785e069087f095a49c15aafd87f9f2ca8049155044aa2e9939b06",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:4c77d9994eee9b3587c02f85efc31acf546406ce0cd8a4c46c4dc77cbefd757d"
+        ],
+        "producer_run": "db7806e7d6dd44c9b3aa0f5196ba04b2",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": "da2fe0002f444df9a8adb81da9e5529a",
+          "step_id": "publish"
+        },
+        "run_scope": "db7806e7d6dd44c9b3aa0f5196ba04b2",
+        "schema_version": 1,
+        "size": 130,
+        "step_id": "publish.input",
+        "task_id": "publish.input"
+      },
+      "output_ref": {
+        "digest": "sha256:deeff4b410ea761263cccedc7437aae6fa78cae24a45bc98b03c4a6720f88c1f",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:f5c0ea76bb3785e069087f095a49c15aafd87f9f2ca8049155044aa2e9939b06"
+        ],
+        "producer_run": "db7806e7d6dd44c9b3aa0f5196ba04b2",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": "da2fe0002f444df9a8adb81da9e5529a",
+          "step_id": "publish"
+        },
+        "run_scope": "db7806e7d6dd44c9b3aa0f5196ba04b2",
+        "schema_version": 1,
+        "size": 270,
+        "step_id": "publish.output",
+        "task_id": "publish.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "retry-cli-confirmation",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "prepare",
+        "payload": {
+          "input": "input preserved in the original record",
+          "operation": "copy"
+        }
+      },
+      {
+        "depends_on": [
+          "prepare"
+        ],
+        "id": "publish",
+        "payload": {
+          "filename": "report.txt",
+          "operation": "write_file"
+        }
+      }
+    ]
+  }
+}

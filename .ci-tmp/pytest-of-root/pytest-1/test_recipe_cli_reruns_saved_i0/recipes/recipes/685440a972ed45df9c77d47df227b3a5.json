@@ -1,0 +1,23 @@
+{
+  "description": "",
+  "fields": [
+    {
+      "default": "",
+      "kind": "text",
+      "label": "Audience",
+      "name": "audience",
+      "required": true
+    },
+    {
+      "default": "",
+      "kind": "attachment",
+      "label": "Text file",
+      "name": "document",
+      "required": true
+    }
+  ],
+  "id": "685440a972ed45df9c77d47df227b3a5",
+  "instruction_template": "Summarize for {{audience}}:\n{{document}}",
+  "name": "Summarize a file for an audience",
+  "version": 1
+}

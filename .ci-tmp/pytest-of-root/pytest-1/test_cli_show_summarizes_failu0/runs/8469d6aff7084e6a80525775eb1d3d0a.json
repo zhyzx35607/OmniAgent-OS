@@ -1,0 +1,173 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "8469d6aff7084e6a80525775eb1d3d0a"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:47:57+00:00",
+  "duration_ms": 810.082516,
+  "executed_steps": [
+    "publish",
+    "unavailable"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.657012,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "publish",
+      "step_started_at": "2026-12-20T08:47:57.104218+00:00"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "publish",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "missing_capability",
+        "error": "missing capabilities: unavailable-capability",
+        "state": "failed",
+        "task_id": "unavailable",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "publish",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "show-summary",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "publish"
+      },
+      {
+        "attempts": 1,
+        "error": "missing capabilities: unavailable-capability",
+        "state": "failed",
+        "task_id": "unavailable"
+      }
+    ],
+    "schema_version": 1,
+    "status": "failed",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 1,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 1,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "8469d6aff7084e6a80525775eb1d3d0a",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "failed",
+  "steps": {
+    "publish": {
+      "duration_ms": 0.511003,
+      "input_ref": {
+        "digest": "sha256:3c26c7936b574d1a2f90eefe0847dfd34776749520aa870ca9284a313ed2a8ae",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "8469d6aff7084e6a80525775eb1d3d0a",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "publish"
+        },
+        "run_scope": "8469d6aff7084e6a80525775eb1d3d0a",
+        "schema_version": 1,
+        "size": 108,
+        "step_id": "publish.input",
+        "task_id": "publish.input"
+      },
+      "output_ref": {
+        "digest": "sha256:d68d08386a0a7dd0b518f872bea27fccaaba298f09ead0b169df229ff65b0556",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:3c26c7936b574d1a2f90eefe0847dfd34776749520aa870ca9284a313ed2a8ae"
+        ],
+        "producer_run": "8469d6aff7084e6a80525775eb1d3d0a",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "publish"
+        },
+        "run_scope": "8469d6aff7084e6a80525775eb1d3d0a",
+        "schema_version": 1,
+        "size": 249,
+        "step_id": "publish.output",
+        "task_id": "publish.output"
+      },
+      "status": "succeeded"
+    },
+    "unavailable": {
+      "duration_ms": 0.0,
+      "input_ref": {
+        "digest": "sha256:82439b2902d30c92f31b28dfa75cf86836cad0d349deb877a73dc370fc7c2e1d",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "8469d6aff7084e6a80525775eb1d3d0a",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "unavailable"
+        },
+        "run_scope": "8469d6aff7084e6a80525775eb1d3d0a",
+        "schema_version": 1,
+        "size": 67,
+        "step_id": "unavailable.input",
+        "task_id": "unavailable.input"
+      },
+      "output_ref": null,
+      "status": "failed"
+    }
+  },
+  "workflow": {
+    "id": "show-summary",
+    "max_concurrency": 2,
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "unavailable",
+        "payload": {
+          "input": "unused",
+          "operation": "copy"
+        },
+        "required_capabilities": [
+          "unavailable-capability"
+        ]
+      },
+      {
+        "id": "publish",
+        "payload": {
+          "filename": "result.txt",
+          "input": "Generated content",
+          "operation": "write_file"
+        }
+      }
+    ]
+  }
+}

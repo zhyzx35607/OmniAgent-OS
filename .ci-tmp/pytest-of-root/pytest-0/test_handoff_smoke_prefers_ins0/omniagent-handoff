@@ -1,0 +1,3 @@
+#!/usr/local/bin/python
+from omniagent.handoff_journal.cli import main
+raise SystemExit(main())

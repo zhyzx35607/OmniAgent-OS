@@ -1,0 +1,87 @@
+[
+  {
+    "_config": {
+      "directory": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_folder_inbox_runs_files_o0/incoming",
+      "extensions": [
+        ".md",
+        ".txt"
+      ],
+      "input_mapping": {
+        "document": "content"
+      },
+      "workflow_id": "168d3798eb074f3ebcb7f63e1744a2c9"
+    },
+    "_file_signature": [
+      64769,
+      3370832,
+      57,
+      1797756221576000000
+    ],
+    "discovered_at": "2026-12-20T08:43:41Z",
+    "error": null,
+    "file_name": "访谈.md",
+    "id": "d3669c4f147b4b8bb5088f9b776f88d8",
+    "path": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_folder_inbox_runs_files_o0/incoming/访谈.md",
+    "result_url": "/api/task-recipes/168d3798eb074f3ebcb7f63e1744a2c9/runs/1d2591b39cf94b5fabdad4654c9671ab/artifact",
+    "run_id": "1d2591b39cf94b5fabdad4654c9671ab",
+    "run_url": "/folder-tasks?run_id=1d2591b39cf94b5fabdad4654c9671ab",
+    "status": "completed"
+  },
+  {
+    "_config": {
+      "directory": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_folder_inbox_runs_files_o0/incoming",
+      "extensions": [
+        ".md",
+        ".txt"
+      ],
+      "input_mapping": {
+        "document": "content"
+      },
+      "workflow_id": "168d3798eb074f3ebcb7f63e1744a2c9"
+    },
+    "_file_signature": [
+      64769,
+      3370833,
+      66,
+      1797756221578000000
+    ],
+    "discovered_at": "2026-12-20T08:43:41Z",
+    "error": null,
+    "file_name": "同步.txt",
+    "id": "4c1043eec11d4004a97dc48d18988b46",
+    "path": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_folder_inbox_runs_files_o0/incoming/同步.txt",
+    "result_url": "/api/task-recipes/168d3798eb074f3ebcb7f63e1744a2c9/runs/17c6eb65592f40fe8cb4a0682451c2b8/artifact",
+    "run_id": "17c6eb65592f40fe8cb4a0682451c2b8",
+    "run_url": "/folder-tasks?run_id=17c6eb65592f40fe8cb4a0682451c2b8",
+    "status": "completed"
+  },
+  {
+    "_config": {
+      "directory": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_folder_inbox_runs_files_o0/incoming",
+      "extensions": [
+        ".md",
+        ".txt"
+      ],
+      "input_mapping": {
+        "document": "content"
+      },
+      "workflow_id": "168d3798eb074f3ebcb7f63e1744a2c9"
+    },
+    "_file_signature": [
+      64769,
+      3370832,
+      57,
+      1797756221576000000
+    ],
+    "discovered_at": "2026-12-20T08:43:42Z",
+    "error": null,
+    "file_name": "访谈.md",
+    "id": "090499ce4c6a415ba63d265ce396c161",
+    "path": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_folder_inbox_runs_files_o0/incoming/访谈.md",
+    "result_url": "/api/task-recipes/168d3798eb074f3ebcb7f63e1744a2c9/runs/d08eddc2281c4fad9c40b25e5b5c59bc/artifact",
+    "run_id": "d08eddc2281c4fad9c40b25e5b5c59bc",
+    "run_url": "/folder-tasks?run_id=d08eddc2281c4fad9c40b25e5b5c59bc",
+    "source_record_id": "d3669c4f147b4b8bb5088f9b776f88d8",
+    "status": "completed"
+  }
+]

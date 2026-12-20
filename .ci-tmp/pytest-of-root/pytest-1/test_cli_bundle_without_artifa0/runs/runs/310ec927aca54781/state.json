@@ -1,0 +1,41 @@
+{
+  "artifacts": [],
+  "completed_at": 1797756191.3923647,
+  "control_log": [],
+  "control_status": "running",
+  "created_at": 1797756191.3865082,
+  "declared_artifacts": [],
+  "documents": [
+    {
+      "attempts": 1,
+      "clarification_ids": [],
+      "document_id": "00e4dbaa421df705",
+      "error": {
+        "message": "local CSV merge needs at least two attached CSV files",
+        "type": "ValueError"
+      },
+      "id": "00e4dbaa421df705",
+      "path": "Attached files",
+      "status": "failed"
+    }
+  ],
+  "execution": "local",
+  "favorite": false,
+  "file_task": true,
+  "inputs": [
+    {
+      "id": "a62841cf73aa4e77",
+      "media_type": "text/csv",
+      "path": "only.csv",
+      "preview": "region,amount\nnorth,10\n",
+      "size": 23
+    }
+  ],
+  "metrics": {
+    "elapsed_seconds": 0.003982067108154297
+  },
+  "run_id": "310ec927aca54781",
+  "schema_version": 1,
+  "started_at": 1797756191.3883827,
+  "status": "failed"
+}

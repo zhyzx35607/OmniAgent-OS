@@ -1,0 +1,186 @@
+{
+  "run_id": "76b47bfd986e432084f44d90c6bd3ef6",
+  "kind": "original",
+  "replay_mode": null,
+  "source_run_id": null,
+  "boundary_step": null,
+  "status": "succeeded",
+  "created_at": null,
+  "duration_ms": null,
+  "executed_steps": [
+    "prepare",
+    "result"
+  ],
+  "reused_steps": [],
+  "condition_results": [],
+  "selected_branch_task_ids": [],
+  "失败步骤": [],
+  "错误摘要": "没有失败或超时步骤",
+  "已生成成果路径": [],
+  "已生成成果": [],
+  "workflow": {
+    "description": "逐条保留输入内容并生成带有中文标记的结果。",
+    "id": "4e90ddef571047f5a7a4f06a8ecedaf8",
+    "input_fields": [
+      {
+        "default": "海滨图书馆周六开放阅读区。",
+        "description": "将 CSV 中选定列的内容送入工作流。",
+        "kind": "text",
+        "label": "待整理文本",
+        "name": "document",
+        "options": [],
+        "required": true,
+        "task_id": "prepare"
+      }
+    ],
+    "max_concurrency": 1,
+    "name": "本地文本整理验收工作流",
+    "schema_version": 1,
+    "source_run_id": "batch-local-text-example",
+    "tasks": [
+      {
+        "deadline_seconds": null,
+        "depends_on": [],
+        "id": "prepare",
+        "max_attempts": 1,
+        "payload": {
+          "input": "图书馆将在六月开放周末阅读区。",
+          "operation": "copy"
+        },
+        "required_capabilities": []
+      },
+      {
+        "deadline_seconds": null,
+        "depends_on": [
+          "prepare"
+        ],
+        "id": "result",
+        "max_attempts": 1,
+        "payload": {
+          "operation": "prefix",
+          "prefix": "整理结果："
+        },
+        "required_capabilities": []
+      }
+    ]
+  },
+  "linked_runs": {
+    "source_run_id": null,
+    "replay_run_ids": [],
+    "retry_run_ids": []
+  },
+  "replay_action": {
+    "review": "omniagent run-replay plan 76b47bfd986e432084f44d90c6bd3ef6 --runs /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_real_application_runs_csv0/workspace/run-replay --artifacts /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_real_application_runs_csv0/workspace/run-replay-artifacts",
+    "launch": "omniagent run-replay rerun 76b47bfd986e432084f44d90c6bd3ef6 --runs /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_real_application_runs_csv0/workspace/run-replay --artifacts /data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_real_application_runs_csv0/workspace/run-replay-artifacts"
+  },
+  "approval": null,
+  "human_input": null,
+  "approvals": [],
+  "human_inputs": [],
+  "steps": [
+    {
+      "step_id": "prepare",
+      "status": "succeeded",
+      "input": {
+        "dependencies": {},
+        "payload": {
+          "input": "图书馆将在六月开放周末阅读区。",
+          "operation": "copy"
+        }
+      },
+      "output": "图书馆将在六月开放周末阅读区。",
+      "error": null,
+      "duration_ms": 0.020704,
+      "input_artifact": {
+        "digest": "sha256:99be3b1502b17044d364459286ff3e9c83560fa97c41b0da4df8dd524b0e95e8",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "76b47bfd986e432084f44d90c6bd3ef6",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "prepare"
+        },
+        "run_scope": "76b47bfd986e432084f44d90c6bd3ef6",
+        "schema_version": 1,
+        "size": 106,
+        "step_id": "prepare.input",
+        "task_id": "prepare.input"
+      },
+      "output_artifact": {
+        "digest": "sha256:a846d0775f6af982bf26f7a9fea423891316a952a74fb816ed0a165fd71c734e",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:99be3b1502b17044d364459286ff3e9c83560fa97c41b0da4df8dd524b0e95e8"
+        ],
+        "producer_run": "76b47bfd986e432084f44d90c6bd3ef6",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "prepare"
+        },
+        "run_scope": "76b47bfd986e432084f44d90c6bd3ef6",
+        "schema_version": 1,
+        "size": 47,
+        "step_id": "prepare.output",
+        "task_id": "prepare.output"
+      }
+    },
+    {
+      "step_id": "result",
+      "status": "succeeded",
+      "input": {
+        "dependencies": {
+          "prepare": "图书馆将在六月开放周末阅读区。"
+        },
+        "payload": {
+          "operation": "prefix",
+          "prefix": "整理结果："
+        }
+      },
+      "output": "整理结果：图书馆将在六月开放周末阅读区。",
+      "error": null,
+      "duration_ms": 0.061931,
+      "input_artifact": {
+        "digest": "sha256:736c4e08c07f72b40e75e1e9190a9c10548b51e5fb84bcaecc46b724de1495a9",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:a846d0775f6af982bf26f7a9fea423891316a952a74fb816ed0a165fd71c734e"
+        ],
+        "producer_run": "76b47bfd986e432084f44d90c6bd3ef6",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "result"
+        },
+        "run_scope": "76b47bfd986e432084f44d90c6bd3ef6",
+        "schema_version": 1,
+        "size": 136,
+        "step_id": "result.input",
+        "task_id": "result.input"
+      },
+      "output_artifact": {
+        "digest": "sha256:60ed33c6d33f76906fac0236ec01a9740794d72b9f84b2474e45bfc485914c52",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:736c4e08c07f72b40e75e1e9190a9c10548b51e5fb84bcaecc46b724de1495a9"
+        ],
+        "producer_run": "76b47bfd986e432084f44d90c6bd3ef6",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "result"
+        },
+        "run_scope": "76b47bfd986e432084f44d90c6bd3ef6",
+        "schema_version": 1,
+        "size": 62,
+        "step_id": "result.output",
+        "task_id": "result.output"
+      }
+    }
+  ]
+}

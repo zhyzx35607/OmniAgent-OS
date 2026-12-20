@@ -1,0 +1,29 @@
+[
+  {
+    "_config": {
+      "directory": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_name_mapping_processes_no0/incoming",
+      "extensions": [
+        ".bin"
+      ],
+      "input_mapping": {
+        "filename": "name"
+      },
+      "workflow_id": "322462b5e26949cab6821e30630836d7"
+    },
+    "_file_signature": [
+      64769,
+      3370902,
+      3,
+      1797756224386000000
+    ],
+    "discovered_at": "2026-12-20T08:43:44Z",
+    "error": null,
+    "file_name": "说明.bin",
+    "id": "7aa461f6c77549f0a75d4fca2c4f6136",
+    "path": "/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_name_mapping_processes_no0/incoming/说明.bin",
+    "result_url": "/api/task-recipes/322462b5e26949cab6821e30630836d7/runs/b4f196640ba440ac8fac316d1cc5cb97/artifact",
+    "run_id": "b4f196640ba440ac8fac316d1cc5cb97",
+    "run_url": "/folder-tasks?run_id=b4f196640ba440ac8fac316d1cc5cb97",
+    "status": "completed"
+  }
+]

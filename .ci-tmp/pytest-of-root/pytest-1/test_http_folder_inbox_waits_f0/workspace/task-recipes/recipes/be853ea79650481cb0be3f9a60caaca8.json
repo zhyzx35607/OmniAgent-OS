@@ -1,0 +1,16 @@
+{
+  "description": "",
+  "fields": [
+    {
+      "default": "",
+      "kind": "text",
+      "label": "文件内容",
+      "name": "document",
+      "required": true
+    }
+  ],
+  "id": "be853ea79650481cb0be3f9a60caaca8",
+  "instruction_template": "整理文件并保留关键事实：\n{{document}}",
+  "name": "整理收件文件",
+  "version": 1
+}

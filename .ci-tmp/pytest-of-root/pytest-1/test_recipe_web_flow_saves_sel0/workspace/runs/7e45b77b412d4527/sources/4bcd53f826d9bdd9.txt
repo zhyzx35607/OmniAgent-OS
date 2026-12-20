@@ -1,0 +1,1 @@
+Original local text that must not be saved.

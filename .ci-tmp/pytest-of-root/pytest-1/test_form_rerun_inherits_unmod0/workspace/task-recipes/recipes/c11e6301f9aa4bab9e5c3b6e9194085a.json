@@ -1,0 +1,23 @@
+{
+  "description": "",
+  "fields": [
+    {
+      "default": "",
+      "kind": "text",
+      "label": "主题",
+      "name": "topic",
+      "required": true
+    },
+    {
+      "default": "",
+      "kind": "text",
+      "label": "语气",
+      "name": "tone",
+      "required": true
+    }
+  ],
+  "id": "c11e6301f9aa4bab9e5c3b6e9194085a",
+  "instruction_template": "围绕 {{topic}}，使用 {{tone}} 语气写作。",
+  "name": "输入继承验证",
+  "version": 1
+}

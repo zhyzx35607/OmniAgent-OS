@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "artifact-export", "tasks": [{"id": "write_report", "payload": {"operation": "write_file", "filename": "report.txt", "input": "Generated report contents"}}]}

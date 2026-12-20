@@ -1,0 +1,16 @@
+{
+  "description": "",
+  "fields": [
+    {
+      "default": "",
+      "kind": "text",
+      "label": "会议纪要",
+      "name": "document",
+      "required": true
+    }
+  ],
+  "id": "ca2636259eae4e7dbf74108981e7ffeb",
+  "instruction_template": "请总结这份会议纪要并保留日期：\n{{document}}",
+  "name": "整理会议纪要",
+  "version": 1
+}

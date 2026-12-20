@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "workflow_id": "example-workflow",
+  "fields": [
+    {
+      "variable": "document",
+      "label": "待整理内容",
+      "description": "粘贴需要处理的文本。",
+      "default": "",
+      "required": true,
+      "kind": "textarea",
+      "options": []
+    },
+    {
+      "variable": "count",
+      "label": "要点数量",
+      "description": "",
+      "default": "3",
+      "required": true,
+      "kind": "number",
+      "options": []
+    },
+    {
+      "variable": "style",
+      "label": "整理方式",
+      "description": "",
+      "default": "bullets",
+      "required": true,
+      "kind": "select",
+      "options": [
+        {
+          "label": "列出要点",
+          "value": "bullets"
+        },
+        {
+          "label": "写成摘要",
+          "value": "summary"
+        }
+      ]
+    }
+  ]
+}

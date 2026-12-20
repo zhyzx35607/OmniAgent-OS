@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "show-summary", "max_concurrency": 2, "tasks": [{"id": "unavailable", "required_capabilities": ["unavailable-capability"], "payload": {"operation": "copy", "input": "unused"}}, {"id": "publish", "payload": {"operation": "write_file", "filename": "result.txt", "input": "Generated content"}}]}

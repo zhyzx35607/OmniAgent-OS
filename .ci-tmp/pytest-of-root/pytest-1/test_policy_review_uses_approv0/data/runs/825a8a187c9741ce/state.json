@@ -1,0 +1,46 @@
+{
+  "artifacts": [],
+  "completed_at": 1797756264.3811047,
+  "control_log": [],
+  "control_status": "running",
+  "created_at": 1797756261.1055453,
+  "declared_artifacts": [],
+  "documents": [
+    {
+      "approval_id": "folder-a581f69598c84621bc79b0d79702d926",
+      "approval_reason": "Review source sharing first.",
+      "attempts": 1,
+      "clarification_ids": [],
+      "document_id": "e82e523207a1bb27",
+      "error": null,
+      "id": "e82e523207a1bb27",
+      "path": "north.md",
+      "result_file": "e82e523207a1bb27.md",
+      "source_step": "\u6587\u6863\u5904\u7406",
+      "status": "succeeded"
+    },
+    {
+      "approval_id": "folder-8239ccb6efb14cf0b7ff4482dba22bcd",
+      "approval_reason": "Review source sharing first.",
+      "attempts": 1,
+      "clarification_ids": [],
+      "document_id": "88a8873abb109990",
+      "error": null,
+      "id": "88a8873abb109990",
+      "path": "south.md",
+      "result_file": "88a8873abb109990.md",
+      "source_step": "\u6587\u6863\u5904\u7406",
+      "status": "succeeded"
+    }
+  ],
+  "execution": "agent",
+  "favorite": false,
+  "inputs": [],
+  "metrics": {
+    "elapsed_seconds": 1.008601427078247
+  },
+  "run_id": "825a8a187c9741ce",
+  "schema_version": 1,
+  "started_at": 1797756263.3725033,
+  "status": "completed"
+}

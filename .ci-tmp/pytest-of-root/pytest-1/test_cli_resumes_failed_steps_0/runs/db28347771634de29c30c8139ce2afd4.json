@@ -1,0 +1,318 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "db28347771634de29c30c8139ce2afd4"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:48:18+00:00",
+  "duration_ms": 1320.323604,
+  "executed_steps": [
+    "prepare",
+    "write_report",
+    "finish"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.211751,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "prepare",
+      "step_started_at": "2026-12-20T08:48:18.904315+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.372812,
+      "start_order": 2,
+      "status": "failed",
+      "step_id": "write_report",
+      "step_started_at": "2026-12-20T08:48:18.904638+00:00"
+    },
+    {
+      "attempt": 2,
+      "duration_ms": 0.534016,
+      "start_order": 3,
+      "status": "succeeded",
+      "step_id": "write_report",
+      "step_started_at": "2026-12-20T08:48:19.686662+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.092182,
+      "start_order": 4,
+      "status": "succeeded",
+      "step_id": "finish",
+      "step_started_at": "2026-12-20T08:48:19.687297+00:00"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "condition_results": [],
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "prepare",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "prepare",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "write_report",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "attempts_exhausted",
+        "error": "NotADirectoryError: [Errno 20] Not a directory: '/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_cli_resumes_failed_steps_0/workflow-output/db28347771634de29c30c8139ce2afd4'",
+        "state": "failed",
+        "task_id": "write_report",
+        "type": "transition"
+      },
+      {
+        "attempt": 0,
+        "decision": "dependency_failed",
+        "state": "skipped",
+        "task_id": "finish",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "write_report",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "write_report",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "finish",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "finish",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "resume-after-failure",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "prepare"
+      },
+      {
+        "attempts": 2,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "write_report"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "finish"
+      }
+    ],
+    "schema_version": 1,
+    "selected_branch_task_ids": [],
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 3,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "db28347771634de29c30c8139ce2afd4",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "finish": {
+      "duration_ms": 0.027375,
+      "input_ref": {
+        "digest": "sha256:4090cf0d959a93c38187d9b9226df1f6b446e9aa75bfddf81f1707d2551b5bf5",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:a83392e2f6edbfba6b7222c34b5f5cefc10ec5d7f564382b5d70636dca5fdb25"
+        ],
+        "producer_run": "db28347771634de29c30c8139ce2afd4",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "finish"
+        },
+        "run_scope": "db28347771634de29c30c8139ce2afd4",
+        "schema_version": 1,
+        "size": 333,
+        "step_id": "finish.input",
+        "task_id": "finish.input"
+      },
+      "output_ref": {
+        "digest": "sha256:1815647c331639eb54de2876f703479ac2efecf823a95efef847e4cc75aa616f",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:4090cf0d959a93c38187d9b9226df1f6b446e9aa75bfddf81f1707d2551b5bf5"
+        ],
+        "producer_run": "db28347771634de29c30c8139ce2afd4",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "finish"
+        },
+        "run_scope": "db28347771634de29c30c8139ce2afd4",
+        "schema_version": 1,
+        "size": 268,
+        "step_id": "finish.output",
+        "task_id": "finish.output"
+      },
+      "status": "succeeded"
+    },
+    "prepare": {
+      "duration_ms": 0.010577,
+      "input_ref": {
+        "digest": "sha256:3a2e1594582583bb7dca7f241590f55581507f30fa605f47e7f5e1f359ed5e93",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "db28347771634de29c30c8139ce2afd4",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "prepare"
+        },
+        "run_scope": "db28347771634de29c30c8139ce2afd4",
+        "schema_version": 1,
+        "size": 72,
+        "step_id": "prepare.input",
+        "task_id": "prepare.input"
+      },
+      "output_ref": {
+        "digest": "sha256:c32a79ea1b3cd1c7f1ec4d60d1a86529fcf1d59c6cb15e2a7a7d4527a8c139d4",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:3a2e1594582583bb7dca7f241590f55581507f30fa605f47e7f5e1f359ed5e93"
+        ],
+        "producer_run": "db28347771634de29c30c8139ce2afd4",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "prepare"
+        },
+        "run_scope": "db28347771634de29c30c8139ce2afd4",
+        "schema_version": 1,
+        "size": 13,
+        "step_id": "prepare.output",
+        "task_id": "prepare.output"
+      },
+      "status": "succeeded"
+    },
+    "write_report": {
+      "duration_ms": 0.381956,
+      "input_ref": {
+        "digest": "sha256:1635208157ee0933ea1d3944053e2c0322b255f220a75f7b76088ef52e5800ec",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:c32a79ea1b3cd1c7f1ec4d60d1a86529fcf1d59c6cb15e2a7a7d4527a8c139d4"
+        ],
+        "producer_run": "db28347771634de29c30c8139ce2afd4",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "write_report"
+        },
+        "run_scope": "db28347771634de29c30c8139ce2afd4",
+        "schema_version": 1,
+        "size": 103,
+        "step_id": "write_report.input",
+        "task_id": "write_report.input"
+      },
+      "output_ref": {
+        "digest": "sha256:a83392e2f6edbfba6b7222c34b5f5cefc10ec5d7f564382b5d70636dca5fdb25",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:1635208157ee0933ea1d3944053e2c0322b255f220a75f7b76088ef52e5800ec"
+        ],
+        "producer_run": "db28347771634de29c30c8139ce2afd4",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "write_report"
+        },
+        "run_scope": "db28347771634de29c30c8139ce2afd4",
+        "schema_version": 1,
+        "size": 243,
+        "step_id": "write_report.output",
+        "task_id": "write_report.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "resume-after-failure",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "depends_on": [
+          "write_report"
+        ],
+        "id": "finish",
+        "payload": {
+          "operation": "append",
+          "suffix": " [complete]"
+        }
+      },
+      {
+        "depends_on": [
+          "prepare"
+        ],
+        "id": "write_report",
+        "payload": {
+          "filename": "report.txt",
+          "operation": "write_file"
+        }
+      },
+      {
+        "id": "prepare",
+        "payload": {
+          "input": "Source text",
+          "operation": "copy"
+        }
+      }
+    ]
+  }
+}

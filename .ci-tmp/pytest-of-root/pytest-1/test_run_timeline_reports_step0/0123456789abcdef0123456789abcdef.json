@@ -1,0 +1,48 @@
+{
+  "execution_timeline": [
+    {
+      "duration_ms": 1.5,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "fetch",
+      "step_started_at": "2026-12-19T00:00:00+00:00"
+    }
+  ],
+  "outcomes": {
+    "outcomes": []
+  },
+  "run_id": "0123456789abcdef0123456789abcdef",
+  "schema_version": 1,
+  "status": "failed",
+  "steps": {
+    "fetch": {
+      "status": "succeeded"
+    },
+    "publish": {
+      "status": "failed"
+    }
+  },
+  "workflow": {
+    "id": "legacy-timeline",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "fetch",
+        "payload": {
+          "input": "x",
+          "operation": "copy"
+        }
+      },
+      {
+        "depends_on": [
+          "fetch"
+        ],
+        "id": "publish",
+        "payload": {
+          "input": "y",
+          "operation": "copy"
+        }
+      }
+    ]
+  }
+}

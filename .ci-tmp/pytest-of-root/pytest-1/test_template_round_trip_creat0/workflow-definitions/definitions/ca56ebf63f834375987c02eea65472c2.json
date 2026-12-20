@@ -1,0 +1,46 @@
+{
+  "description": "生成发布主题摘要",
+  "id": "ca56ebf63f834375987c02eea65472c2",
+  "input_fields": [
+    {
+      "default": null,
+      "description": "",
+      "kind": "json",
+      "label": "主题",
+      "name": "topic",
+      "options": [],
+      "required": false,
+      "task_id": "input"
+    }
+  ],
+  "max_concurrency": 1,
+  "name": "发布摘要 副本",
+  "schema_version": 1,
+  "source_run_id": "1fb295874fe647809ec959baa899ca1b",
+  "tasks": [
+    {
+      "deadline_seconds": null,
+      "depends_on": [],
+      "id": "input",
+      "max_attempts": 1,
+      "payload": {
+        "input": "模板默认主题",
+        "operation": "copy"
+      },
+      "required_capabilities": []
+    },
+    {
+      "deadline_seconds": null,
+      "depends_on": [
+        "input"
+      ],
+      "id": "summary",
+      "max_attempts": 1,
+      "payload": {
+        "operation": "prefix",
+        "prefix": "摘要："
+      },
+      "required_capabilities": []
+    }
+  ]
+}

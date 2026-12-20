@@ -1,0 +1,16 @@
+{
+  "artifacts": [
+    {
+      "created_at": 1797756191.5947785,
+      "id": "e5b122822115fc83",
+      "media_type": "text/plain",
+      "path": "\u62a5\u544a/\u6362\n\u884c.md",
+      "size": 7,
+      "source_step": "\u672a\u8bb0\u5f55",
+      "status": "completed"
+    }
+  ],
+  "declared_artifacts": [],
+  "documents": [],
+  "run_id": "cccccccccccccccc"
+}

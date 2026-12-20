@@ -1,0 +1,6 @@
+{"data":{"task":{"attempt":1,"payload":{"input":3},"required_capabilities":[],"run_id":"run","task_id":"task","version":1},"task_id":"task"},"kind":"task.submitted","sequence":1}
+{"data":{"attempt":1,"expires_at":14.0,"heartbeat_at":10.0,"task_id":"task","worker_id":"worker-a"},"kind":"lease.assigned","sequence":2}
+{"data":{"attempt":1,"expires_at":14.0,"heartbeat_at":10.0,"task_id":"task","worker_id":"worker-a"},"kind":"lease.heartbeat","sequence":3}
+{"data":{"at":15,"task_id":"task"},"kind":"lease.expired","sequence":4}
+{"data":{"attempt":2,"expires_at":19,"heartbeat_at":15,"task_id":"task","worker_id":"worker-b"},"kind":"lease.assigned","sequence":5}
+{"data":{"result":{"attempt":2,"result":6,"run_id":"run","task_id":"task","version":1,"worker_id":"worker-b"},"task_id":"task"},"kind":"result.accepted","sequence":6}

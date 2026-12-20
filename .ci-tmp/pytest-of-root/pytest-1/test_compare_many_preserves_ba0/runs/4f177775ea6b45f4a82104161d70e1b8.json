@@ -1,0 +1,206 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "4f177775ea6b45f4a82104161d70e1b8"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:45:49+00:00",
+  "duration_ms": 330.397393,
+  "executed_steps": [
+    "source",
+    "archive"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.173261,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "source",
+      "step_started_at": "2026-12-20T08:45:49.275823+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.087021,
+      "start_order": 2,
+      "status": "succeeded",
+      "step_id": "archive",
+      "step_started_at": "2026-12-20T08:45:49.276057+00:00"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "source",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "source",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "archive",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "archive",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "alternate",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "source"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "archive"
+      }
+    ],
+    "schema_version": 1,
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 2,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "4f177775ea6b45f4a82104161d70e1b8",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "archive": {
+      "duration_ms": 0.009019,
+      "input_ref": {
+        "digest": "sha256:18a88c0b9da2f22935726ee127b5c24b2240e1895ef8c4822d20e931406c5fee",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:85cbdf72f70f7302c95b9a33cd2b06b19e1a9da767633b8b0cf9a007cc28ec46"
+        ],
+        "producer_run": "4f177775ea6b45f4a82104161d70e1b8",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "archive"
+        },
+        "run_scope": "4f177775ea6b45f4a82104161d70e1b8",
+        "schema_version": 1,
+        "size": 90,
+        "step_id": "archive.input",
+        "task_id": "archive.input"
+      },
+      "output_ref": {
+        "digest": "sha256:68209187079409e5449e2a6d11eae08530440ba554388b07881dbedf262d8c23",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:18a88c0b9da2f22935726ee127b5c24b2240e1895ef8c4822d20e931406c5fee"
+        ],
+        "producer_run": "4f177775ea6b45f4a82104161d70e1b8",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "archive"
+        },
+        "run_scope": "4f177775ea6b45f4a82104161d70e1b8",
+        "schema_version": 1,
+        "size": 17,
+        "step_id": "archive.output",
+        "task_id": "archive.output"
+      },
+      "status": "succeeded"
+    },
+    "source": {
+      "duration_ms": 0.005237,
+      "input_ref": {
+        "digest": "sha256:34e2bf07243594c3c982a15490533cbfcd0f5c672bda683d5ce67be6fe17ffcd",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "4f177775ea6b45f4a82104161d70e1b8",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "source"
+        },
+        "run_scope": "4f177775ea6b45f4a82104161d70e1b8",
+        "schema_version": 1,
+        "size": 65,
+        "step_id": "source.input",
+        "task_id": "source.input"
+      },
+      "output_ref": {
+        "digest": "sha256:85cbdf72f70f7302c95b9a33cd2b06b19e1a9da767633b8b0cf9a007cc28ec46",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:34e2bf07243594c3c982a15490533cbfcd0f5c672bda683d5ce67be6fe17ffcd"
+        ],
+        "producer_run": "4f177775ea6b45f4a82104161d70e1b8",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "source"
+        },
+        "run_scope": "4f177775ea6b45f4a82104161d70e1b8",
+        "schema_version": 1,
+        "size": 6,
+        "step_id": "source.output",
+        "task_id": "source.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "alternate",
+    "objective": "Archive the July launch",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "source",
+        "payload": {
+          "input": "July",
+          "operation": "copy"
+        }
+      },
+      {
+        "depends_on": [
+          "source"
+        ],
+        "id": "archive",
+        "payload": {
+          "operation": "prefix",
+          "prefix": "alternate: "
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,250 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "b9e92070216f42d5a861349c5cfcb013",
+    "bf53afdbf493414b8f849402c7cf0db6"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:48:33+00:00",
+  "duration_ms": 304.073295,
+  "executed_steps": [
+    "source",
+    "failure_branch",
+    "success_branch"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 5.267808,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "source",
+      "step_started_at": "2026-12-20T08:48:33.180502+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.109359,
+      "start_order": 2,
+      "status": "succeeded",
+      "step_id": "success_branch",
+      "step_started_at": "2026-12-20T08:48:33.187729+00:00"
+    }
+  ],
+  "kind": "retry",
+  "outcomes": {
+    "condition_results": [
+      {
+        "actual_state": "succeeded",
+        "expected_state": "failed",
+        "matched": false,
+        "step_id": "failure_branch",
+        "task_id": "source"
+      },
+      {
+        "actual_state": "succeeded",
+        "expected_state": "succeeded",
+        "matched": true,
+        "step_id": "success_branch",
+        "task_id": "source"
+      }
+    ],
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "source",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "source",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "success_branch",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "success_branch",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "retry-conditional-branch",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "source"
+      },
+      {
+        "attempts": 0,
+        "error": null,
+        "state": "skipped",
+        "task_id": "failure_branch"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "success_branch"
+      }
+    ],
+    "schema_version": 1,
+    "selected_branch_task_ids": [
+      "success_branch"
+    ],
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 1,
+      "succeeded": 2,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "b9e92070216f42d5a861349c5cfcb013",
+  "schema_version": 1,
+  "source_run_id": "bf53afdbf493414b8f849402c7cf0db6",
+  "status": "succeeded",
+  "steps": {
+    "source": {
+      "duration_ms": 4.967049,
+      "input_ref": {
+        "digest": "sha256:bf3de85f3b36064bed0db3106de0308f7a90a750111c5adb3cb5662b1af33e9a",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "b9e92070216f42d5a861349c5cfcb013",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": "bf53afdbf493414b8f849402c7cf0db6",
+          "step_id": "source"
+        },
+        "run_scope": "b9e92070216f42d5a861349c5cfcb013",
+        "schema_version": 1,
+        "size": 80,
+        "step_id": "source.input",
+        "task_id": "source.input"
+      },
+      "output_ref": {
+        "digest": "sha256:b987d4ef041dd8c19a51366c30501d9691371c24fc9a91a86e91fbeef9cce82e",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:bf3de85f3b36064bed0db3106de0308f7a90a750111c5adb3cb5662b1af33e9a"
+        ],
+        "producer_run": "b9e92070216f42d5a861349c5cfcb013",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": "bf53afdbf493414b8f849402c7cf0db6",
+          "step_id": "source"
+        },
+        "run_scope": "b9e92070216f42d5a861349c5cfcb013",
+        "schema_version": 1,
+        "size": 232,
+        "step_id": "source.output",
+        "task_id": "source.output"
+      },
+      "status": "succeeded"
+    },
+    "success_branch": {
+      "duration_ms": 0.008437,
+      "input_ref": {
+        "digest": "sha256:9423013a60247a3e6d213560b7cf36b31fa6c0a17c2bb0f07e71a2f43b2be1e8",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:b987d4ef041dd8c19a51366c30501d9691371c24fc9a91a86e91fbeef9cce82e"
+        ],
+        "producer_run": "b9e92070216f42d5a861349c5cfcb013",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": "bf53afdbf493414b8f849402c7cf0db6",
+          "step_id": "success_branch"
+        },
+        "run_scope": "b9e92070216f42d5a861349c5cfcb013",
+        "schema_version": 1,
+        "size": 368,
+        "step_id": "success_branch.input",
+        "task_id": "success_branch.input"
+      },
+      "output_ref": {
+        "digest": "sha256:bc57ab18c6566a75fd00351c74d0109c4389eee6b47fdb8c4aa1eea76f21455a",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:9423013a60247a3e6d213560b7cf36b31fa6c0a17c2bb0f07e71a2f43b2be1e8"
+        ],
+        "producer_run": "b9e92070216f42d5a861349c5cfcb013",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": "bf53afdbf493414b8f849402c7cf0db6",
+          "step_id": "success_branch"
+        },
+        "run_scope": "b9e92070216f42d5a861349c5cfcb013",
+        "schema_version": 1,
+        "size": 18,
+        "step_id": "success_branch.output",
+        "task_id": "success_branch.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "retry-conditional-branch",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "depends_on": [
+          "source"
+        ],
+        "id": "failure_branch",
+        "payload": {
+          "condition": {
+            "state": "failed",
+            "task": "source"
+          },
+          "input": "source failed",
+          "operation": "copy"
+        }
+      },
+      {
+        "depends_on": [
+          "source"
+        ],
+        "id": "success_branch",
+        "payload": {
+          "condition": {
+            "state": "succeeded",
+            "task": "source"
+          },
+          "input": "source succeeded",
+          "operation": "copy"
+        }
+      },
+      {
+        "id": "source",
+        "payload": {
+          "filename": "source.txt",
+          "operation": "write_file"
+        }
+      }
+    ]
+  }
+}

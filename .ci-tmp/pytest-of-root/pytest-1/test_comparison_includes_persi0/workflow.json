@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "failure-case", "tasks": [{"id": "draft", "payload": {"operation": "copy", "input": "original"}}]}

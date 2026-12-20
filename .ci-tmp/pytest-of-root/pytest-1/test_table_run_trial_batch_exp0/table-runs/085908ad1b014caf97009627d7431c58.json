@@ -1,0 +1,100 @@
+{
+  "columns": [
+    "编号",
+    "内容"
+  ],
+  "created_at": "2026-12-20T08:49:57.904012+00:00",
+  "dispatch_stopped": false,
+  "finished_at": "2026-12-20T08:49:59.190924+00:00",
+  "id": "085908ad1b014caf97009627d7431c58",
+  "id_column": "编号",
+  "mapping": {
+    "document": "内容"
+  },
+  "output_fields": [
+    "输出"
+  ],
+  "provider": "local-text",
+  "rows": [
+    {
+      "attempts": [
+        {
+          "error": null,
+          "output": "# 文本整理结果\n\n## 摘要\n\n图书馆将在六月开放周末阅读区。",
+          "outputs": {
+            "输出": "# 文本整理结果\n\n## 摘要\n\n图书馆将在六月开放周末阅读区。"
+          },
+          "result_url": "/api/task-recipes/0e61917c24bc4fea85ba0b72e892ac7a/runs/e05a34d552644023bac7f9373bc30e0d/artifact",
+          "row_id": "记录-01",
+          "run_id": "e05a34d552644023bac7f9373bc30e0d",
+          "status": "completed",
+          "task_url": "/api/runs/e05a34d552644023bac7f9373bc30e0d"
+        }
+      ],
+      "error": null,
+      "original": {
+        "内容": "图书馆将在六月开放周末阅读区。",
+        "编号": "记录-01"
+      },
+      "output": "# 文本整理结果\n\n## 摘要\n\n图书馆将在六月开放周末阅读区。",
+      "outputs": {
+        "输出": "# 文本整理结果\n\n## 摘要\n\n图书馆将在六月开放周末阅读区。"
+      },
+      "result_url": "/api/task-recipes/0e61917c24bc4fea85ba0b72e892ac7a/runs/e05a34d552644023bac7f9373bc30e0d/artifact",
+      "row_id": "记录-01",
+      "row_number": 2,
+      "run_id": "e05a34d552644023bac7f9373bc30e0d",
+      "status": "completed",
+      "task_url": "/api/runs/e05a34d552644023bac7f9373bc30e0d"
+    },
+    {
+      "attempts": [
+        {
+          "error": {
+            "message": "all providers failed: local-text: 示例工作流拒绝处理含有 [[业务失败]] 标记的文本; local-text: 示例工作流拒绝处理含有 [[业务失败]] 标记的文本; local-text: 示例工作流拒绝处理含有 [[业务失败]] 标记的文本",
+            "type": "RuntimeError"
+          },
+          "output": null,
+          "outputs": {},
+          "result_url": null,
+          "row_id": "记录-02",
+          "run_id": "10d0d57a87ad4787bd623cd5cbd0b4f3",
+          "status": "failed",
+          "task_url": "/api/runs/10d0d57a87ad4787bd623cd5cbd0b4f3"
+        },
+        {
+          "error": null,
+          "output": "# 文本整理结果\n\n## 摘要\n\n修正后的文本将在九月整理完成。",
+          "outputs": {
+            "输出": "# 文本整理结果\n\n## 摘要\n\n修正后的文本将在九月整理完成。"
+          },
+          "result_url": "/api/task-recipes/0e61917c24bc4fea85ba0b72e892ac7a/runs/84bfc79124c54b5caf7bda7bc3269ff1/artifact",
+          "row_id": "记录-02",
+          "run_id": "84bfc79124c54b5caf7bda7bc3269ff1",
+          "status": "completed",
+          "task_url": "/api/runs/84bfc79124c54b5caf7bda7bc3269ff1"
+        }
+      ],
+      "error": null,
+      "original": {
+        "内容": "修正后的文本将在九月整理完成。",
+        "编号": "记录-02"
+      },
+      "output": "# 文本整理结果\n\n## 摘要\n\n修正后的文本将在九月整理完成。",
+      "outputs": {
+        "输出": "# 文本整理结果\n\n## 摘要\n\n修正后的文本将在九月整理完成。"
+      },
+      "result_url": "/api/task-recipes/0e61917c24bc4fea85ba0b72e892ac7a/runs/84bfc79124c54b5caf7bda7bc3269ff1/artifact",
+      "row_id": "记录-02",
+      "row_number": 3,
+      "run_id": "84bfc79124c54b5caf7bda7bc3269ff1",
+      "status": "completed",
+      "task_url": "/api/runs/84bfc79124c54b5caf7bda7bc3269ff1"
+    }
+  ],
+  "source_name": "五行示例.csv",
+  "started_at": "2026-12-20T08:49:58.889969+00:00",
+  "status": "completed",
+  "workflow_id": "0e61917c24bc4fea85ba0b72e892ac7a",
+  "workflow_name": "本地文本整理"
+}

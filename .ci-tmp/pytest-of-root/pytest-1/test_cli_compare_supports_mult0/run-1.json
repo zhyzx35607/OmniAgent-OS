@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "candidate-one", "objective": "Candidate one objective", "tasks": [{"id": "stable", "payload": {"operation": "copy", "input": "same"}}, {"id": "changed", "payload": {"operation": "copy", "input": "after"}}, {"id": "added", "payload": {"operation": "copy", "input": "new"}}]}

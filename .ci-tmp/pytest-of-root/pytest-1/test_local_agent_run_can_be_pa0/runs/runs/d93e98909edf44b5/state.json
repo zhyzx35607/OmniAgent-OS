@@ -1,0 +1,69 @@
+{
+  "artifacts": [],
+  "completed_at": 1797756431.0913904,
+  "control_log": [
+    {
+      "action": "pause",
+      "status": "paused",
+      "timestamp": 1797756425.213056
+    },
+    {
+      "action": "resume",
+      "status": "running",
+      "timestamp": 1797756426.811518
+    },
+    {
+      "action": "cancel",
+      "status": "cancelling",
+      "timestamp": 1797756430.2157834
+    }
+  ],
+  "control_status": "cancelled",
+  "created_at": 1797756422.892097,
+  "declared_artifacts": [],
+  "documents": [
+    {
+      "attempts": 1,
+      "clarification_ids": [],
+      "document_id": "f082fcae0627cae8",
+      "error": null,
+      "id": "f082fcae0627cae8",
+      "path": "fast.md",
+      "result_file": "f082fcae0627cae8.md",
+      "source_step": "\u6587\u6863\u5904\u7406",
+      "status": "succeeded"
+    },
+    {
+      "attempts": 1,
+      "clarification_ids": [],
+      "document_id": "27bab74bf4c61b50",
+      "error": null,
+      "id": "27bab74bf4c61b50",
+      "path": "pause.md",
+      "result_file": "27bab74bf4c61b50.md",
+      "source_step": "\u6587\u6863\u5904\u7406",
+      "status": "succeeded"
+    },
+    {
+      "attempts": 1,
+      "clarification_ids": [],
+      "document_id": "48f96c75ea97d552",
+      "error": {
+        "type": "cancelled"
+      },
+      "id": "48f96c75ea97d552",
+      "path": "cancel.md",
+      "status": "cancelled"
+    }
+  ],
+  "execution": "agent",
+  "favorite": false,
+  "inputs": [],
+  "metrics": {
+    "elapsed_seconds": 8.197789430618286
+  },
+  "run_id": "d93e98909edf44b5",
+  "schema_version": 1,
+  "started_at": 1797756422.893601,
+  "status": "cancelled"
+}

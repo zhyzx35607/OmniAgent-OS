@@ -1,0 +1,19 @@
+{
+  "artifacts": [
+    {
+      "id": "d762ef90feccc5b7",
+      "media_type": "application/octet-stream",
+      "path": "archive.bin",
+      "size": 9,
+      "status": "completed"
+    }
+  ],
+  "documents": [],
+  "execution": "agent",
+  "favorite": false,
+  "file_task": true,
+  "inputs": [],
+  "run_id": "4444444444444444",
+  "schema_version": 1,
+  "status": "completed"
+}

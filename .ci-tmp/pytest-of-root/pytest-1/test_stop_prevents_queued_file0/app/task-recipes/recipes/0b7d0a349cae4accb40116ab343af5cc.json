@@ -1,0 +1,16 @@
+{
+  "description": "",
+  "fields": [
+    {
+      "default": "",
+      "kind": "text",
+      "label": "文件内容",
+      "name": "document",
+      "required": true
+    }
+  ],
+  "id": "0b7d0a349cae4accb40116ab343af5cc",
+  "instruction_template": "整理文件：{{document}}",
+  "name": "整理文件",
+  "version": 1
+}

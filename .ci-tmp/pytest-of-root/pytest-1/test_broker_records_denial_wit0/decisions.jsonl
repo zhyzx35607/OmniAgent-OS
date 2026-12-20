@@ -1,0 +1,1 @@
+{"allowed":false,"capability":{"kind":"tool","operation":"invoke","resource":"search"},"decided_at":1,"invocation_id":"i-1","matched_grants":[],"reason":"no_matching_grant","subject":"worker"}

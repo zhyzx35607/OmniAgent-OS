@@ -43,9 +43,13 @@ class Manifest:
         encoded = _canonical(self.inline)
         if len(encoded) > MAX_INLINE_BYTES:
             raise ValueError("inline context exceeds byte limit; persist it as an artifact")
+        if not isinstance(self.artifacts, (list, tuple)):
+            raise ValueError("artifact references must be an array")
         if len(self.artifacts) > MAX_ARTIFACTS:
             raise ValueError("artifact reference count exceeds limit")
         for artifact in self.artifacts:
+            if not isinstance(artifact, dict):
+                raise ValueError("artifact reference must be an object")
             if set(artifact) != {"uri", "sha256", "byte_length"}:
                 raise ValueError("artifact reference requires uri, sha256, and byte_length")
             if not isinstance(artifact["uri"], str) or not artifact["uri"]:
@@ -77,6 +81,8 @@ class Manifest:
             "artifacts",
         }:
             raise ValueError("invalid context manifest fields")
+        if not isinstance(value["artifacts"], (list, tuple)):
+            raise ValueError("artifact references must be an array")
         manifest = cls(value["inline"], tuple(value["artifacts"]), value["version"])
         if value["inline_sha256"] != hashlib.sha256(_canonical(manifest.inline)).hexdigest():
             raise ValueError("inline context hash mismatch")
@@ -181,6 +187,16 @@ def _apply(state: Projection, event: dict[str, Any]) -> None:
             if prior and prior["kind"] == kind and prior["data"] == data:
                 state.sequence += 1
                 return
+            if kind == "accept" and operation_id in state.accepted:
+                prepared = state.operations[operation_id]["data"]
+                expected_acceptance = {
+                    "operation_id": operation_id,
+                    "task_id": prepared["task_id"],
+                    "agent_id": prepared["to_agent"],
+                }
+                if data == expected_acceptance:
+                    state.sequence += 1
+                    return
             if kind in {"commit", "abort"}:
                 terminal = state.terminal.get(operation_id)
                 if terminal and terminal["kind"] == kind and terminal["data"] == data:

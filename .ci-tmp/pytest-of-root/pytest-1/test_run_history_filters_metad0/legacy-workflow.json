@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "legacy-workflow", "name": "Legacy Workflow", "tasks": [{"id": "review", "name": "Northstar Archive", "payload": {"operation": "copy", "input": "ready"}}]}

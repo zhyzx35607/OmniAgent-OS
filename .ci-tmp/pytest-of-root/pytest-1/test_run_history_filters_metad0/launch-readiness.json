@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "launch-readiness", "name": "Launch Readiness", "tasks": [{"id": "review", "name": "Unavailable Review", "payload": {"operation": "copy", "input": "ready"}, "required_capabilities": ["unavailable-capability"]}]}

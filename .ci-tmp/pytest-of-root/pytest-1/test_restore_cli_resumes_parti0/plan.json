@@ -1,0 +1,1 @@
+{"version": 1, "run_id": "run", "tasks": [{"task_id": "a", "agent": "agent", "input": {"x": 1}, "depends_on": []}, {"task_id": "b", "agent": "agent", "input": {"x": 2}, "depends_on": ["a"]}, {"task_id": "c", "agent": "agent", "input": {"x": 3}, "depends_on": ["b"]}]}

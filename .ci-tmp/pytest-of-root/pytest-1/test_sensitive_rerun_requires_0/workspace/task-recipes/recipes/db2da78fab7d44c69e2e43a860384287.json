@@ -1,0 +1,23 @@
+{
+  "description": "",
+  "fields": [
+    {
+      "default": "",
+      "kind": "text",
+      "label": "主题",
+      "name": "topic",
+      "required": true
+    },
+    {
+      "default": "",
+      "kind": "text",
+      "label": "访问凭据",
+      "name": "api_key",
+      "required": true
+    }
+  ],
+  "id": "db2da78fab7d44c69e2e43a860384287",
+  "instruction_template": "主题 {{topic}}，凭据 {{api_key}}。",
+  "name": "敏感输入复用验证",
+  "version": 1
+}

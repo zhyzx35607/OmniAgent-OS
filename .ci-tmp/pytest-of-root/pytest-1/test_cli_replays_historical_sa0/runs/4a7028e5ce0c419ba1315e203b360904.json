@@ -1,0 +1,217 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "4a7028e5ce0c419ba1315e203b360904"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:47:45+00:00",
+  "duration_ms": 712.933441,
+  "executed_steps": [
+    "research",
+    "publish"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.108989,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "research",
+      "step_started_at": "2026-12-20T08:47:45.098016+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.049309,
+      "start_order": 2,
+      "status": "succeeded",
+      "step_id": "publish",
+      "step_started_at": "2026-12-20T08:47:45.098164+00:00"
+    }
+  ],
+  "input_overrides": {
+    "research": "The launch moves to 25 June."
+  },
+  "kind": "replay",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "research",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "research",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "publish",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "publish",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "historical-launch",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "research"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "publish"
+      }
+    ],
+    "schema_version": 1,
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 2,
+      "timed_out": 0
+    }
+  },
+  "replay_mode": "full",
+  "reused_steps": [],
+  "run_id": "4a7028e5ce0c419ba1315e203b360904",
+  "schema_version": 1,
+  "source_run_id": "98ac1a159fe54224bbad77e385a66f7c",
+  "status": "succeeded",
+  "steps": {
+    "publish": {
+      "duration_ms": 0.00771,
+      "input_ref": {
+        "digest": "sha256:ff3f34c85462941caeb7bbd9e948e1132130a78134b3490ac2669a5c366f9a9d",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:934facf8213231e95a50baa89d8b8bdaa2d33eec558b5c650c771e9f46e82cc8"
+        ],
+        "producer_run": "4a7028e5ce0c419ba1315e203b360904",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": "98ac1a159fe54224bbad77e385a66f7c",
+          "step_id": "publish"
+        },
+        "run_scope": "4a7028e5ce0c419ba1315e203b360904",
+        "schema_version": 1,
+        "size": 120,
+        "step_id": "publish.input",
+        "task_id": "publish.input"
+      },
+      "output_ref": {
+        "digest": "sha256:3a23962105162e083d828b69f140a331a4dee11ba5a1341795a95974593084e3",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:ff3f34c85462941caeb7bbd9e948e1132130a78134b3490ac2669a5c366f9a9d"
+        ],
+        "producer_run": "4a7028e5ce0c419ba1315e203b360904",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": "98ac1a159fe54224bbad77e385a66f7c",
+          "step_id": "publish"
+        },
+        "run_scope": "4a7028e5ce0c419ba1315e203b360904",
+        "schema_version": 1,
+        "size": 45,
+        "step_id": "publish.output",
+        "task_id": "publish.output"
+      },
+      "status": "succeeded"
+    },
+    "research": {
+      "duration_ms": 0.003851,
+      "input_ref": {
+        "digest": "sha256:373c79dee98289f76ba59dd1842830dab219e58fc835af849cf032cdc9cd279c",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "4a7028e5ce0c419ba1315e203b360904",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": "98ac1a159fe54224bbad77e385a66f7c",
+          "step_id": "research"
+        },
+        "run_scope": "4a7028e5ce0c419ba1315e203b360904",
+        "schema_version": 1,
+        "size": 89,
+        "step_id": "research.input",
+        "task_id": "research.input"
+      },
+      "output_ref": {
+        "digest": "sha256:934facf8213231e95a50baa89d8b8bdaa2d33eec558b5c650c771e9f46e82cc8",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:373c79dee98289f76ba59dd1842830dab219e58fc835af849cf032cdc9cd279c"
+        ],
+        "producer_run": "4a7028e5ce0c419ba1315e203b360904",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": "98ac1a159fe54224bbad77e385a66f7c",
+          "step_id": "research"
+        },
+        "run_scope": "4a7028e5ce0c419ba1315e203b360904",
+        "schema_version": 1,
+        "size": 30,
+        "step_id": "research.output",
+        "task_id": "research.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "historical-launch",
+    "objective": "Prepare the launch update",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "deadline_seconds": null,
+        "depends_on": [],
+        "id": "research",
+        "max_attempts": 1,
+        "payload": {
+          "input": "The launch moves to 25 June.",
+          "operation": "copy"
+        },
+        "required_capabilities": []
+      },
+      {
+        "deadline_seconds": null,
+        "depends_on": [
+          "research"
+        ],
+        "id": "publish",
+        "max_attempts": 1,
+        "payload": {
+          "operation": "prefix",
+          "prefix": "Launch update: "
+        },
+        "required_capabilities": []
+      }
+    ]
+  }
+}

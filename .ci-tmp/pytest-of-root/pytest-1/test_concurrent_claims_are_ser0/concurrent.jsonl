@@ -1,0 +1,10 @@
+{"data":{"payload":{},"run_id":"default","submitted_at":1797756650.7021413,"task_id":"task"},"kind":"task.submitted","sequence":1}
+{"data":{"last_seen":1797756650.715012,"worker_id":"worker-134745808209008"},"kind":"worker.seen","sequence":2}
+{"data":{"expires_at":1797756680.715012,"fence":1,"run_id":"default","task_id":"task","worker_id":"worker-134745808209008"},"kind":"lease.assigned","sequence":3}
+{"data":{"last_seen":1797756650.767454,"worker_id":"worker-134745808208240"},"kind":"worker.seen","sequence":4}
+{"data":{"last_seen":1797756650.7771907,"worker_id":"worker-134745808208912"},"kind":"worker.seen","sequence":5}
+{"data":{"last_seen":1797756650.7871134,"worker_id":"worker-134745818758128"},"kind":"worker.seen","sequence":6}
+{"data":{"last_seen":1797756650.7803898,"worker_id":"worker-134745818756880"},"kind":"worker.seen","sequence":7}
+{"data":{"last_seen":1797756650.7831268,"worker_id":"worker-134745818745792"},"kind":"worker.seen","sequence":8}
+{"data":{"last_seen":1797756650.783906,"worker_id":"worker-134745818757840"},"kind":"worker.seen","sequence":9}
+{"data":{"last_seen":1797756650.7842798,"worker_id":"worker-134745818748912"},"kind":"worker.seen","sequence":10}

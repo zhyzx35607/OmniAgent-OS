@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "retry-cli-confirmation", "tasks": [{"id": "prepare", "payload": {"operation": "copy", "input": "input preserved in the original record"}}, {"id": "publish", "depends_on": ["prepare"], "payload": {"operation": "write_file", "filename": "report.txt"}}]}

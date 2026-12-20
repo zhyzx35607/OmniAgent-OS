@@ -1,0 +1,134 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "0ea8525647bf4b9d9840665218c79d39"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:48:03+00:00",
+  "duration_ms": 180.109093,
+  "executed_steps": [
+    "copy-input"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.11413,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "copy-input",
+      "step_started_at": "2026-12-20T08:48:03.794102+00:00"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "copy-input",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "copy-input",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "environment-redaction",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "copy-input"
+      }
+    ],
+    "schema_version": 1,
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 0,
+      "succeeded": 1,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "0ea8525647bf4b9d9840665218c79d39",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "copy-input": {
+      "duration_ms": 0.003771,
+      "input_ref": {
+        "digest": "sha256:2fe2f022b1e1a4258fe21124d8f4cca0563d54dada65597063256265c2d7c2da",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "0ea8525647bf4b9d9840665218c79d39",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "copy-input"
+        },
+        "run_scope": "0ea8525647bf4b9d9840665218c79d39",
+        "schema_version": 1,
+        "size": 233,
+        "step_id": "copy-input.input",
+        "task_id": "copy-input.input"
+      },
+      "output_ref": {
+        "digest": "sha256:675fe58da0de204b7be9f812dc8dc798402ef05b0948245a130f70c3625ac595",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:2fe2f022b1e1a4258fe21124d8f4cca0563d54dada65597063256265c2d7c2da"
+        ],
+        "producer_run": "0ea8525647bf4b9d9840665218c79d39",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "copy-input"
+        },
+        "run_scope": "0ea8525647bf4b9d9840665218c79d39",
+        "schema_version": 1,
+        "size": 174,
+        "step_id": "copy-input.output",
+        "task_id": "copy-input.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "environment-redaction",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "copy-input",
+        "payload": {
+          "input": {
+            "environment": {
+              "APP_PASSWORD": "environment-password-secret",
+              "OPENAI_API_KEY": "environment-api-secret",
+              "PUBLIC_MODE": "preview",
+              "token_count": 17
+            },
+            "request": {
+              "token_count": 17
+            }
+          },
+          "operation": "copy"
+        }
+      }
+    ]
+  }
+}

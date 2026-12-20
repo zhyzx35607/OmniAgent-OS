@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "right", "objective": "Complete right release", "tasks": [{"id": "draft", "payload": {"operation": "copy", "input": "Draft B", "api_key": "right-api-secret", "notes": "password=hunter2 and Bearer abc123", "token_count": 42}}]}

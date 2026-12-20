@@ -1,0 +1,16 @@
+{
+  "id": "7aad2991381c4ed6800e5a72634ebdaa",
+  "run_id": "c8e800d3d2db46f8",
+  "document_id": "904dca34f0e01319",
+  "document_path": "greeting.md",
+  "question": "Which output language should I use?",
+  "explanation": "The requested language is missing.",
+  "choices": [
+    "English",
+    "Spanish"
+  ],
+  "status": "answered",
+  "answer": "Spanish",
+  "created_at": "2026-12-20T08:43:08.878469+00:00",
+  "answered_at": "2026-12-20T08:43:08.884804+00:00"
+}

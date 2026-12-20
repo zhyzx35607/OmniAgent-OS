@@ -1,0 +1,64 @@
+{
+  "artifacts": [
+    {
+      "created_at": 1797756614.293177,
+      "id": "3b65328c6711498c",
+      "media_type": "text/markdown",
+      "path": "summary.md",
+      "size": 177,
+      "source_step": "CSV \u672c\u5730\u6c47\u603b",
+      "status": "completed"
+    },
+    {
+      "created_at": 1797756614.2933476,
+      "id": "690ed45b286794d1",
+      "media_type": "text/csv",
+      "path": "combined.csv",
+      "size": 116,
+      "source_step": "CSV \u672c\u5730\u6c47\u603b",
+      "status": "completed"
+    }
+  ],
+  "completed_at": 1797756614.2937057,
+  "control_log": [],
+  "control_status": "running",
+  "created_at": 1797756614.271487,
+  "declared_artifacts": [],
+  "documents": [
+    {
+      "attempts": 1,
+      "clarification_ids": [],
+      "document_id": "e8da4499436e12f8",
+      "error": null,
+      "id": "e8da4499436e12f8",
+      "path": "Attached files",
+      "status": "succeeded"
+    }
+  ],
+  "execution": "local",
+  "favorite": false,
+  "file_task": true,
+  "inputs": [
+    {
+      "id": "f672a7d753dc5226",
+      "media_type": "text/csv",
+      "path": "\u62a5\u8868\u4e00.csv",
+      "preview": "\u540d\u79f0,\u8bf4\u660e\n\u7532,\u65b0\u5185\u5bb9\n\u4e19,\u65b0\u589e\u5185\u5bb9\n",
+      "size": 45
+    },
+    {
+      "id": "9335bd0f9dae1f83",
+      "media_type": "text/csv",
+      "path": "\u62a5\u8868\u4e8c.csv",
+      "preview": "\u540d\u79f0,\u8bf4\u660e\n\u4e59,\u56fa\u5b9a\u5185\u5bb9\n",
+      "size": 31
+    }
+  ],
+  "metrics": {
+    "elapsed_seconds": 0.02045917510986328
+  },
+  "run_id": "7bbbff57806b45a9",
+  "schema_version": 1,
+  "started_at": 1797756614.2732465,
+  "status": "completed"
+}

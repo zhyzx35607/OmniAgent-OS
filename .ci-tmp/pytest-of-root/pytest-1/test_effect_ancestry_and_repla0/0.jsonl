@@ -1,0 +1,4 @@
+{"parents":[],"payload":{"basis":"weather"},"payload_ref":null,"record_id":"666ab46525003f3c079602e747f7ccbe","record_type":"decision","run_id":"run-1","schema_version":1,"timestamp_ns":1}
+{"parents":["666ab46525003f3c079602e747f7ccbe"],"payload":{"tool":"forecast"},"payload_ref":null,"record_id":"ae6006535db2b95e16d29abc4e858132","record_type":"invocation","run_id":"run-1","schema_version":1,"timestamp_ns":2}
+{"parents":["ae6006535db2b95e16d29abc4e858132"],"payload":{"rain":true},"payload_ref":null,"record_id":"63b81cc31d68e35dee9bf200d90c0a4f","record_type":"observation","run_id":"run-1","schema_version":1,"timestamp_ns":3}
+{"parents":["666ab46525003f3c079602e747f7ccbe","63b81cc31d68e35dee9bf200d90c0a4f"],"payload":{"action":"cancel"},"payload_ref":null,"record_id":"0d86dac67d1959de2b2f054ef143e5f6","record_type":"effect","run_id":"run-1","schema_version":1,"timestamp_ns":4}

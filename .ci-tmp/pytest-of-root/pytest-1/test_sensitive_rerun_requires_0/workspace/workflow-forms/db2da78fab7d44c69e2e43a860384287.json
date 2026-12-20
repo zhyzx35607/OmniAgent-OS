@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "workflow_id": "db2da78fab7d44c69e2e43a860384287",
+  "fields": [
+    {
+      "variable": "topic",
+      "label": "主题",
+      "description": "",
+      "default": "",
+      "required": true,
+      "kind": "text",
+      "options": []
+    },
+    {
+      "variable": "api_key",
+      "label": "访问凭据",
+      "description": "",
+      "default": "synthetic-default-only",
+      "required": true,
+      "kind": "text",
+      "options": []
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+{"dependencies":{},"payload":{"api_key":"left-api-secret","input":"Draft <script>alert(1)</script>","notes":"password=hunter2 and Bearer abc123","operation":"copy","token_count":42}}

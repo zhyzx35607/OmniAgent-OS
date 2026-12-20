@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "legacy", "tasks": [{"id": "result", "payload": {"operation": "copy", "input": "done"}}]}

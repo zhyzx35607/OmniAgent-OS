@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "launch-brief", "max_concurrency": 2, "tasks": [{"id": "research", "payload": {"operation": "copy", "input": "June launch"}}, {"id": "draft", "depends_on": ["research"], "payload": {"operation": "prefix", "prefix": "Launch update: "}}]}

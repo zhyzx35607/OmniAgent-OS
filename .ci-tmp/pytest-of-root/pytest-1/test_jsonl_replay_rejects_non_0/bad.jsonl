@@ -1,0 +1,1 @@
+{"version": 1, "kind": "lease.claimed", "task_id": "t", "worker_id": "a", "timestamp": 1, "payload": {"attempt": 1, "fence": 0, "expires_at": 2}}

@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "history-summary", "name": "History Summary Workflow", "tasks": [{"id": "summary", "name": "History Summary Task", "payload": {"operation": "copy", "input": "ready"}}]}

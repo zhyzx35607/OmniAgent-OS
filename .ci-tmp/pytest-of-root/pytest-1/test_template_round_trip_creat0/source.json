@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "source", "tasks": [{"id": "input", "payload": {"operation": "copy", "input": "原始输入"}}, {"id": "summary", "depends_on": ["input"], "payload": {"operation": "prefix", "prefix": "摘要："}}]}

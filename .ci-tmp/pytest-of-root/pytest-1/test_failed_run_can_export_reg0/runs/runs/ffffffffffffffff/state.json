@@ -1,0 +1,29 @@
+{
+  "artifacts": [
+    {
+      "created_at": 1797756191.577313,
+      "id": "b8cd25ef3e14b2f7",
+      "media_type": "text/plain",
+      "path": "partial.txt",
+      "size": 27,
+      "source_step": "\u672a\u8bb0\u5f55",
+      "status": "completed"
+    }
+  ],
+  "declared_artifacts": [],
+  "documents": [
+    {
+      "clarification_ids": [],
+      "error": {
+        "message": "failed",
+        "type": "processing_error"
+      },
+      "id": "failed-document",
+      "path": "input.txt",
+      "status": "failed"
+    }
+  ],
+  "execution": "agent",
+  "run_id": "ffffffffffffffff",
+  "status": "failed"
+}

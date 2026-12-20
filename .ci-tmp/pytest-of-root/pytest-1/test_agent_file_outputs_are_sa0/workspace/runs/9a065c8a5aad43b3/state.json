@@ -1,0 +1,66 @@
+{
+  "artifacts": [
+    {
+      "created_at": 1797756215.0956805,
+      "id": "b39b332d775a2081",
+      "media_type": "text/markdown",
+      "path": "result.md",
+      "size": 200,
+      "source_step": "\u6a21\u578b\u4ee3\u7406\u8f93\u51fa",
+      "status": "completed"
+    },
+    {
+      "created_at": 1797756215.0958178,
+      "id": "61eb1e335d37f8eb",
+      "media_type": "text/markdown",
+      "path": "brief.md",
+      "size": 13,
+      "source_step": "\u6a21\u578b\u4ee3\u7406\u8f93\u51fa",
+      "status": "completed"
+    },
+    {
+      "created_at": 1797756215.0959132,
+      "id": "f2915ac34540f41a",
+      "media_type": "image/svg+xml",
+      "path": "preview.svg",
+      "size": 62,
+      "source_step": "\u6a21\u578b\u4ee3\u7406\u8f93\u51fa",
+      "status": "completed"
+    }
+  ],
+  "completed_at": 1797756215.0964544,
+  "control_log": [],
+  "control_status": "running",
+  "created_at": 1797756214.8079507,
+  "declared_artifacts": [],
+  "documents": [
+    {
+      "attempts": 1,
+      "clarification_ids": [],
+      "document_id": "337c5a27413c68ff",
+      "error": null,
+      "id": "337c5a27413c68ff",
+      "path": "Attached files",
+      "status": "succeeded"
+    }
+  ],
+  "execution": "agent",
+  "favorite": false,
+  "file_task": true,
+  "inputs": [
+    {
+      "id": "c44cb6de29ec6020",
+      "media_type": "text/plain",
+      "path": "source.txt",
+      "preview": "Demo source",
+      "size": 11
+    }
+  ],
+  "metrics": {
+    "elapsed_seconds": 0.2878110408782959
+  },
+  "run_id": "9a065c8a5aad43b3",
+  "schema_version": 1,
+  "started_at": 1797756214.8086433,
+  "status": "completed"
+}

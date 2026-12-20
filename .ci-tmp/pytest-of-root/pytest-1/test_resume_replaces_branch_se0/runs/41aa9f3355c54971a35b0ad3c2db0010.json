@@ -1,0 +1,294 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "41aa9f3355c54971a35b0ad3c2db0010"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:48:20+00:00",
+  "duration_ms": 6970.077971999999,
+  "executed_steps": [
+    "source",
+    "failure_branch",
+    "success_branch"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.300204,
+      "start_order": 1,
+      "status": "failed",
+      "step_id": "source",
+      "step_started_at": "2026-12-20T08:48:20.990032+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.069549,
+      "start_order": 2,
+      "status": "succeeded",
+      "step_id": "failure_branch",
+      "step_started_at": "2026-12-20T08:48:20.990826+00:00"
+    },
+    {
+      "attempt": 2,
+      "duration_ms": 0.766941,
+      "start_order": 3,
+      "status": "succeeded",
+      "step_id": "source",
+      "step_started_at": "2026-12-20T08:48:26.593617+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.089129,
+      "start_order": 4,
+      "status": "succeeded",
+      "step_id": "success_branch",
+      "step_started_at": "2026-12-20T08:48:26.594958+00:00"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "condition_results": [
+      {
+        "actual_state": "succeeded",
+        "expected_state": "failed",
+        "matched": false,
+        "step_id": "failure_branch",
+        "task_id": "source"
+      },
+      {
+        "actual_state": "succeeded",
+        "expected_state": "succeeded",
+        "matched": true,
+        "step_id": "success_branch",
+        "task_id": "source"
+      }
+    ],
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "source",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "attempts_exhausted",
+        "error": "NotADirectoryError: [Errno 20] Not a directory: '/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_resume_replaces_branch_se0/workflow-output/41aa9f3355c54971a35b0ad3c2db0010'",
+        "state": "failed",
+        "task_id": "source",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "failure_branch",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "failure_branch",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "source",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "source",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "success_branch",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "success_branch",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "resume-conditional-branch",
+    "outcomes": [
+      {
+        "attempts": 2,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "source"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "skipped",
+        "task_id": "failure_branch"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "success_branch"
+      }
+    ],
+    "schema_version": 1,
+    "selected_branch_task_ids": [
+      "success_branch"
+    ],
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 1,
+      "succeeded": 2,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "41aa9f3355c54971a35b0ad3c2db0010",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "source": {
+      "duration_ms": 0.616594,
+      "input_ref": {
+        "digest": "sha256:bf3de85f3b36064bed0db3106de0308f7a90a750111c5adb3cb5662b1af33e9a",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "41aa9f3355c54971a35b0ad3c2db0010",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "source"
+        },
+        "run_scope": "41aa9f3355c54971a35b0ad3c2db0010",
+        "schema_version": 1,
+        "size": 80,
+        "step_id": "source.input",
+        "task_id": "source.input"
+      },
+      "output_ref": {
+        "digest": "sha256:0a99b7a559f2f9b5fdefc80884caa81ab64a77de304330dfdb1640ed288647b1",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:bf3de85f3b36064bed0db3106de0308f7a90a750111c5adb3cb5662b1af33e9a"
+        ],
+        "producer_run": "41aa9f3355c54971a35b0ad3c2db0010",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "source"
+        },
+        "run_scope": "41aa9f3355c54971a35b0ad3c2db0010",
+        "schema_version": 1,
+        "size": 232,
+        "step_id": "source.output",
+        "task_id": "source.output"
+      },
+      "status": "succeeded"
+    },
+    "success_branch": {
+      "duration_ms": 0.005282,
+      "input_ref": {
+        "digest": "sha256:8bd5a901c4793c0c1c305764740bed304734b1c8fd71d07fcd633af53c0b9ca0",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:0a99b7a559f2f9b5fdefc80884caa81ab64a77de304330dfdb1640ed288647b1"
+        ],
+        "producer_run": "41aa9f3355c54971a35b0ad3c2db0010",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "success_branch"
+        },
+        "run_scope": "41aa9f3355c54971a35b0ad3c2db0010",
+        "schema_version": 1,
+        "size": 368,
+        "step_id": "success_branch.input",
+        "task_id": "success_branch.input"
+      },
+      "output_ref": {
+        "digest": "sha256:bc57ab18c6566a75fd00351c74d0109c4389eee6b47fdb8c4aa1eea76f21455a",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:8bd5a901c4793c0c1c305764740bed304734b1c8fd71d07fcd633af53c0b9ca0"
+        ],
+        "producer_run": "41aa9f3355c54971a35b0ad3c2db0010",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "success_branch"
+        },
+        "run_scope": "41aa9f3355c54971a35b0ad3c2db0010",
+        "schema_version": 1,
+        "size": 18,
+        "step_id": "success_branch.output",
+        "task_id": "success_branch.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "resume-conditional-branch",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "depends_on": [
+          "source"
+        ],
+        "id": "failure_branch",
+        "payload": {
+          "condition": {
+            "state": "failed",
+            "task": "source"
+          },
+          "input": "source failed",
+          "operation": "copy"
+        }
+      },
+      {
+        "depends_on": [
+          "source"
+        ],
+        "id": "success_branch",
+        "payload": {
+          "condition": {
+            "state": "succeeded",
+            "task": "source"
+          },
+          "input": "source succeeded",
+          "operation": "copy"
+        }
+      },
+      {
+        "id": "source",
+        "payload": {
+          "filename": "source.txt",
+          "operation": "write_file"
+        }
+      }
+    ]
+  }
+}

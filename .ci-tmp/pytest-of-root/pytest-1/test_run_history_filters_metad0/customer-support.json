@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "customer-support", "name": "Customer Support", "tasks": [{"id": "review", "name": "Northstar Escalation", "payload": {"operation": "copy", "input": "ready"}}]}

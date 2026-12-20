@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "favorite-test", "tasks": [{"id": "copy", "payload": {"operation": "copy", "input": "done"}}]}

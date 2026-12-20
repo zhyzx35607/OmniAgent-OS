@@ -1,0 +1,248 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "567f85ddc912418593c7156d7d1a86fe"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:46:46+00:00",
+  "duration_ms": 493.849668,
+  "executed_steps": [
+    "source",
+    "success_branch"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.148141,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "source",
+      "step_started_at": "2026-12-20T08:46:46.904637+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 0.296457,
+      "start_order": 2,
+      "status": "succeeded",
+      "step_id": "success_branch",
+      "step_started_at": "2026-12-20T08:46:46.905520+00:00"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "condition_results": [
+      {
+        "actual_state": "succeeded",
+        "expected_state": "failed",
+        "matched": false,
+        "step_id": "failure_branch",
+        "task_id": "source"
+      },
+      {
+        "actual_state": "succeeded",
+        "expected_state": "succeeded",
+        "matched": true,
+        "step_id": "success_branch",
+        "task_id": "source"
+      }
+    ],
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "source",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "source",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "success_branch",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "success_branch",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "conditional",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "source"
+      },
+      {
+        "attempts": 0,
+        "error": null,
+        "state": "skipped",
+        "task_id": "failure_branch"
+      },
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "success_branch"
+      }
+    ],
+    "schema_version": 1,
+    "selected_branch_task_ids": [
+      "success_branch"
+    ],
+    "status": "succeeded",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 0,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 1,
+      "succeeded": 2,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "567f85ddc912418593c7156d7d1a86fe",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "succeeded",
+  "steps": {
+    "source": {
+      "duration_ms": 0.010651,
+      "input_ref": {
+        "digest": "sha256:04670895ece24ca39394d07d71d3985e1e1606c63c6ef600a3c8dd6483fbaa77",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "567f85ddc912418593c7156d7d1a86fe",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "source"
+        },
+        "run_scope": "567f85ddc912418593c7156d7d1a86fe",
+        "schema_version": 1,
+        "size": 66,
+        "step_id": "source.input",
+        "task_id": "source.input"
+      },
+      "output_ref": {
+        "digest": "sha256:a0b7821a11db531982044ca5ca2e788e2d749d6b696cd3aa4172342f584f2ee1",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:04670895ece24ca39394d07d71d3985e1e1606c63c6ef600a3c8dd6483fbaa77"
+        ],
+        "producer_run": "567f85ddc912418593c7156d7d1a86fe",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "source"
+        },
+        "run_scope": "567f85ddc912418593c7156d7d1a86fe",
+        "schema_version": 1,
+        "size": 7,
+        "step_id": "source.output",
+        "task_id": "source.output"
+      },
+      "status": "succeeded"
+    },
+    "success_branch": {
+      "duration_ms": 0.022189,
+      "input_ref": {
+        "digest": "sha256:190c35ac1acc14f6cf1d45643c14679898eb1ea179e4387a56d9f627b323c92f",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:a0b7821a11db531982044ca5ca2e788e2d749d6b696cd3aa4172342f584f2ee1"
+        ],
+        "producer_run": "567f85ddc912418593c7156d7d1a86fe",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "success_branch"
+        },
+        "run_scope": "567f85ddc912418593c7156d7d1a86fe",
+        "schema_version": 1,
+        "size": 134,
+        "step_id": "success_branch.input",
+        "task_id": "success_branch.input"
+      },
+      "output_ref": {
+        "digest": "sha256:68e7a69974a641064a6a5ae8b1a00997939a325ec585a49e9fe82b386a21726a",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:190c35ac1acc14f6cf1d45643c14679898eb1ea179e4387a56d9f627b323c92f"
+        ],
+        "producer_run": "567f85ddc912418593c7156d7d1a86fe",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "success_branch"
+        },
+        "run_scope": "567f85ddc912418593c7156d7d1a86fe",
+        "schema_version": 1,
+        "size": 9,
+        "step_id": "success_branch.output",
+        "task_id": "success_branch.output"
+      },
+      "status": "succeeded"
+    }
+  },
+  "workflow": {
+    "id": "conditional",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "id": "source",
+        "payload": {
+          "input": "value",
+          "operation": "copy"
+        }
+      },
+      {
+        "depends_on": [
+          "source"
+        ],
+        "id": "success_branch",
+        "payload": {
+          "condition": {
+            "state": "succeeded",
+            "task": "source"
+          },
+          "input": "success",
+          "operation": "copy"
+        }
+      },
+      {
+        "depends_on": [
+          "source"
+        ],
+        "id": "failure_branch",
+        "payload": {
+          "condition": {
+            "state": "failed",
+            "task": "source"
+          },
+          "input": "failure",
+          "operation": "copy"
+        }
+      }
+    ]
+  }
+}

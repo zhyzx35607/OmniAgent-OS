@@ -1,0 +1,218 @@
+{
+  "approvals": [],
+  "artifact_scopes": [
+    "401ebbd1e0a64d25b82d4c3bf4eb1200"
+  ],
+  "boundary_step": null,
+  "created_at": "2026-12-20T08:48:33+00:00",
+  "duration_ms": 608.233648,
+  "executed_steps": [
+    "prepare",
+    "write_report",
+    "finish"
+  ],
+  "execution_timeline": [
+    {
+      "attempt": 1,
+      "duration_ms": 0.074437,
+      "start_order": 1,
+      "status": "succeeded",
+      "step_id": "prepare",
+      "step_started_at": "2026-12-20T08:48:33.504505+00:00"
+    },
+    {
+      "attempt": 1,
+      "duration_ms": 4.123317,
+      "start_order": 2,
+      "status": "failed",
+      "step_id": "write_report",
+      "step_started_at": "2026-12-20T08:48:33.504613+00:00"
+    }
+  ],
+  "kind": "original",
+  "outcomes": {
+    "events": [
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "prepare",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "completed",
+        "state": "succeeded",
+        "task_id": "prepare",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "dependencies_succeeded",
+        "state": "running",
+        "task_id": "write_report",
+        "type": "transition"
+      },
+      {
+        "attempt": 1,
+        "decision": "attempts_exhausted",
+        "error": "NotADirectoryError: [Errno 20] Not a directory: '/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_resume_preview_reports_pl0/workflow-output/401ebbd1e0a64d25b82d4c3bf4eb1200'",
+        "state": "failed",
+        "task_id": "write_report",
+        "type": "transition"
+      },
+      {
+        "attempt": 0,
+        "decision": "dependency_failed",
+        "state": "skipped",
+        "task_id": "finish",
+        "type": "transition"
+      }
+    ],
+    "graph_id": "resume-preview",
+    "outcomes": [
+      {
+        "attempts": 1,
+        "error": null,
+        "state": "succeeded",
+        "task_id": "prepare"
+      },
+      {
+        "attempts": 1,
+        "error": "NotADirectoryError: [Errno 20] Not a directory: '/data/factory-workspaces/auto-20261220-omni-ruff-ci-recovery/.ci-tmp/pytest-of-root/pytest-1/test_resume_preview_reports_pl0/workflow-output/401ebbd1e0a64d25b82d4c3bf4eb1200'",
+        "state": "failed",
+        "task_id": "write_report"
+      },
+      {
+        "attempts": 0,
+        "error": null,
+        "state": "skipped",
+        "task_id": "finish"
+      }
+    ],
+    "schema_version": 1,
+    "status": "failed",
+    "summary": {
+      "awaiting_approval": 0,
+      "awaiting_input": 0,
+      "cancelled": 0,
+      "failed": 1,
+      "pending": 0,
+      "ready": 0,
+      "running": 0,
+      "skipped": 1,
+      "succeeded": 1,
+      "timed_out": 0
+    }
+  },
+  "reused_steps": [],
+  "run_id": "401ebbd1e0a64d25b82d4c3bf4eb1200",
+  "schema_version": 1,
+  "source_run_id": null,
+  "status": "failed",
+  "steps": {
+    "finish": {
+      "duration_ms": 0.0,
+      "input_ref": null,
+      "output_ref": null,
+      "status": "skipped"
+    },
+    "prepare": {
+      "duration_ms": 0.003445,
+      "input_ref": {
+        "digest": "sha256:3a2e1594582583bb7dca7f241590f55581507f30fa605f47e7f5e1f359ed5e93",
+        "media_type": "application/json",
+        "parent_digests": [],
+        "producer_run": "401ebbd1e0a64d25b82d4c3bf4eb1200",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "prepare"
+        },
+        "run_scope": "401ebbd1e0a64d25b82d4c3bf4eb1200",
+        "schema_version": 1,
+        "size": 72,
+        "step_id": "prepare.input",
+        "task_id": "prepare.input"
+      },
+      "output_ref": {
+        "digest": "sha256:c32a79ea1b3cd1c7f1ec4d60d1a86529fcf1d59c6cb15e2a7a7d4527a8c139d4",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:3a2e1594582583bb7dca7f241590f55581507f30fa605f47e7f5e1f359ed5e93"
+        ],
+        "producer_run": "401ebbd1e0a64d25b82d4c3bf4eb1200",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-output",
+          "source_run_id": null,
+          "step_id": "prepare"
+        },
+        "run_scope": "401ebbd1e0a64d25b82d4c3bf4eb1200",
+        "schema_version": 1,
+        "size": 13,
+        "step_id": "prepare.output",
+        "task_id": "prepare.output"
+      },
+      "status": "succeeded"
+    },
+    "write_report": {
+      "duration_ms": 3.951293,
+      "input_ref": {
+        "digest": "sha256:1635208157ee0933ea1d3944053e2c0322b255f220a75f7b76088ef52e5800ec",
+        "media_type": "application/json",
+        "parent_digests": [
+          "sha256:c32a79ea1b3cd1c7f1ec4d60d1a86529fcf1d59c6cb15e2a7a7d4527a8c139d4"
+        ],
+        "producer_run": "401ebbd1e0a64d25b82d4c3bf4eb1200",
+        "provenance": {
+          "boundary_step": null,
+          "kind": "run-replay-input",
+          "source_run_id": null,
+          "step_id": "write_report"
+        },
+        "run_scope": "401ebbd1e0a64d25b82d4c3bf4eb1200",
+        "schema_version": 1,
+        "size": 103,
+        "step_id": "write_report.input",
+        "task_id": "write_report.input"
+      },
+      "output_ref": null,
+      "status": "failed"
+    }
+  },
+  "workflow": {
+    "id": "resume-preview",
+    "schema_version": 1,
+    "tasks": [
+      {
+        "depends_on": [
+          "write_report"
+        ],
+        "id": "finish",
+        "payload": {
+          "operation": "append",
+          "suffix": " [complete]"
+        }
+      },
+      {
+        "depends_on": [
+          "prepare"
+        ],
+        "id": "write_report",
+        "payload": {
+          "filename": "report.txt",
+          "operation": "write_file"
+        }
+      },
+      {
+        "id": "prepare",
+        "payload": {
+          "input": "Source text",
+          "operation": "copy"
+        }
+      }
+    ]
+  }
+}

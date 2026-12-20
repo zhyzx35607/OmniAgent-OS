@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "approval-rejection-test", "tasks": [{"id": "review", "payload": {"type": "approval", "prompt": "Confirm?"}}, {"id": "continue", "depends_on": ["review"], "payload": {"operation": "copy", "input": "must not run"}}]}

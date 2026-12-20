@@ -1,0 +1,17 @@
+{
+  "artifacts": [
+    {
+      "created_at": 1797756445.877029,
+      "id": "bb59ec8c8c4666b9",
+      "media_type": "text/markdown",
+      "path": "README_\u6210\u679c\u8bf4\u660e.md",
+      "size": 12,
+      "source_step": "\u751f\u6210\u8bf4\u660e",
+      "status": "completed"
+    }
+  ],
+  "declared_artifacts": [],
+  "documents": [],
+  "run_id": "dddddddddddddddd",
+  "status": "completed"
+}

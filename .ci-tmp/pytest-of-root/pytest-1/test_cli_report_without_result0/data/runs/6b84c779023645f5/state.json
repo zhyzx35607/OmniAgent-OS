@@ -1,0 +1,32 @@
+{
+  "artifacts": [],
+  "completed_at": 1797756254.7952974,
+  "control_log": [],
+  "control_status": "running",
+  "created_at": 1797756254.4802973,
+  "declared_artifacts": [],
+  "documents": [
+    {
+      "attempts": 1,
+      "clarification_ids": [],
+      "document_id": "a22350b288621505",
+      "error": {
+        "message": "expected failure",
+        "type": "test_failure"
+      },
+      "id": "a22350b288621505",
+      "path": "report.md",
+      "status": "failed"
+    }
+  ],
+  "execution": "agent",
+  "favorite": false,
+  "inputs": [],
+  "metrics": {
+    "elapsed_seconds": 0.3141672611236572
+  },
+  "run_id": "6b84c779023645f5",
+  "schema_version": 1,
+  "started_at": 1797756254.4811301,
+  "status": "failed"
+}

@@ -1,0 +1,1 @@
+{"schema_version": 1, "id": "log-file-location", "tasks": [{"id": "publish", "payload": {"operation": "write_file", "filename": "final.txt", "input": "Final content"}}]}

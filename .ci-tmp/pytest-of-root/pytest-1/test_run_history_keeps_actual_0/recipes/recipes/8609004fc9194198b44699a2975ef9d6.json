@@ -1,0 +1,16 @@
+{
+  "description": "",
+  "fields": [
+    {
+      "default": "",
+      "kind": "text",
+      "label": "文件内容",
+      "name": "document",
+      "required": true
+    }
+  ],
+  "id": "8609004fc9194198b44699a2975ef9d6",
+  "instruction_template": "摘要：{{document}}",
+  "name": "本地摘要",
+  "version": 1
+}

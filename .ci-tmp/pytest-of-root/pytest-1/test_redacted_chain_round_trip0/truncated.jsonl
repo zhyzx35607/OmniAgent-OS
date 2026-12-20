@@ -1,0 +1,1 @@
+{"inputs":{"query":{"$redacted":true},"region":"west"},"output":{"count":2},"parent_run_id":"parent-1","policy":{"decision":"allow"},"previous_hash":null,"record_hash":"08d6d041052a87818bceaafcf843b302909664166cdba8add1bb21a9eac7297f","redacted_fields":["inputs.query"],"run_id":"run-1","schema_version":1,"sequence":1,"tool_name":"search"}

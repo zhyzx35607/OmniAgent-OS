@@ -1,0 +1,16 @@
+{
+  "description": "local task",
+  "fields": [
+    {
+      "default": "",
+      "kind": "attachment",
+      "label": "Text file",
+      "name": "document",
+      "required": true
+    }
+  ],
+  "id": "7659fbdf869b406b9d5c4cca4e9f6c6b",
+  "instruction_template": "Summarize {{document}}. Authorization: [redacted]",
+  "name": "Summarize",
+  "version": 1
+}
