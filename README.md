@@ -255,6 +255,39 @@ PYTHONPATH=src python3 -m omniagent.cli task-app history "$APP_ID" --store "$STO
 
 `preview` 只显示填入字段后的提示词，不会提交任务。`run` 会使用当前环境中的模型凭据创建新的运行编号、运行记录和产物，并将摘要追加到该任务表单的历史中；不会覆盖源运行。表单仅保存非敏感的提供方和模型设置，不会保存凭据。
 
+## 记录多代理任务所有权交接
+
+`omniagent-handoff` 通过追加式 JSONL 日志记录任务所有权交接：发送方先 `prepare`，接收方以 `accept` 确认后，才可 `commit` 将所有权切换给接收方；`abort` 可取消尚未完成的交接。所有命令都需要指向同一个 `--journal` 文件，成功时输出 JSON 状态；协议冲突或无效数据会输出 JSON 错误并以非零状态退出。
+
+这是可持久化、可恢复的交接记录协议，不会自动迁移正在运行的智能体进程，也不会替调用方复制上下文或产物。`--manifest` 接受最多 16 KiB 的内联 JSON；较大的上下文应先由调用方持久化，再通过可重复的 `--artifact` 传入引用 JSON，字段为 `uri`、`sha256` 和 `byte_length`。`inspect` 可在进程重启后重放日志并查看当前所有者、待处理交接及终态记录：
+
+```sh
+JOURNAL=.folder_tasks/handoffs.jsonl
+uv run omniagent-handoff --journal "$JOURNAL" prepare \
+  --operation-id transfer-7 --task-id report-job \
+  --from-agent agent-a --to-agent agent-b --expected-owner agent-a \
+  --manifest '{"goal":"完成报告并校验结果"}'
+uv run omniagent-handoff --journal "$JOURNAL" accept \
+  --operation-id transfer-7 --task-id report-job --agent-id agent-b
+uv run omniagent-handoff --journal "$JOURNAL" commit \
+  --operation-id transfer-7 --task-id report-job
+uv run omniagent-handoff --journal "$JOURNAL" inspect
+```
+
+下面的冒烟脚本在临时目录通过正式 CLI 子进程走完准备、接收、提交和重启后检查，并逐步断言所有权与待处理状态：
+
+```sh
+python scripts/smoke_run_handoff.py
+```
+
+定向测试保留对进程重启恢复、重复投递幂等性、所有权冲突和日志损坏的断言；CI 还会执行完整 Ruff 检查与交接冒烟：
+
+```sh
+ruff check .
+python scripts/smoke_run_handoff.py
+pytest -q tests/test_handoff_journal.py
+```
+
 ## 重放已保存的任务运行
 
 CLI 可直接读取已保存运行中的工作流和输入，无需重新提供工作流文件。用 `history` 列出运行并取得编号，再用 `show` 查看记录；`replay` 可一条命令重新执行整个工作流。省略 `--input` 会沿用原输入，也可用 `TASK=JSON` 覆盖一个或多个步骤的输入。重放会创建独立的新运行，不会改写原记录。
