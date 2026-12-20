@@ -7,7 +7,10 @@ import sys
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
+
+import pytest
 
 from omniagent.folder_tasks.manager import FolderTaskManager
 from omniagent.folder_tasks.webapp import FolderTaskHandler
@@ -201,6 +204,60 @@ def test_workspace_compares_workflow_inputs_outcomes_and_links(tmp_path, monkeyp
         server.shutdown()
         server.server_close()
         thread.join()
+
+
+def test_binary_comparison_downloads_exact_bytes_only_from_the_registered_run(tmp_path):
+    root = tmp_path / "workspace"
+    fixtures = (("1" * 16, "a" * 16, b"\x00old\xff"), ("2" * 16, "b" * 16, b"\x00new\xfe"))
+    for run_id, artifact_id, content in fixtures:
+        run_dir = root / "runs" / run_id
+        (run_dir / "artifacts").mkdir(parents=True)
+        (run_dir / "artifacts" / f"{artifact_id}.blob").write_bytes(content)
+        (run_dir / "instruction.txt").write_text("Synthetic binary boundary fixture.")
+        (run_dir / "state.json").write_text(json.dumps({
+            "schema_version": 1, "run_id": run_id, "status": "completed",
+            "favorite": False, "file_task": True, "inputs": [], "documents": [],
+            "artifacts": [{
+                "id": artifact_id, "path": "payload.bin", "status": "completed",
+                "size": len(content), "media_type": "application/octet-stream",
+            }],
+        }), encoding="utf-8")
+    before = _snapshot_runs(root)
+    manager = FolderTaskManager(root)
+    handler = type("ComparisonHandler", (FolderTaskHandler,), {"manager": manager})
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    thread = Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    try:
+        _, body = _request(base, "/api/result-comparisons", "POST", {
+            "left_run_id": fixtures[0][0], "right_run_id": fixtures[1][0],
+        })
+        artifact, = json.loads(body)["artifacts"]
+        assert (artifact["path"], artifact["kind"], artifact["status"]) == (
+            "payload.bin", "binary", "changed",
+        )
+        assert artifact["diff"] is None
+        for side, (run_id, artifact_id, content) in zip(("left", "right"), fixtures, strict=True):
+            assert "text" not in artifact[side] and "data_url" not in artifact[side]
+            expected_url = f"/api/runs/{run_id}/artifacts/{artifact_id}/download"
+            assert artifact[side]["download_url"] == expected_url
+            headers, downloaded = _request(base, expected_url)
+            assert downloaded == content
+            assert headers.get_content_type() == "application/octet-stream"
+            assert headers["Content-Length"] == str(len(content))
+            assert headers["Content-Disposition"] == "attachment; filename*=UTF-8''payload.bin"
+        for run_id, foreign_id in ((fixtures[0][0], fixtures[1][1]),
+                                   (fixtures[1][0], fixtures[0][1])):
+            for action in ("download", "preview"):
+                with pytest.raises(HTTPError) as denied:
+                    _request(base, f"/api/runs/{run_id}/artifacts/{foreign_id}/{action}")
+                assert denied.value.code == 404
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join()
+    assert _snapshot_runs(root) == before
 
 
 def test_omniagent_compare_cli_writes_portable_html_for_saved_runs(tmp_path, monkeypatch):

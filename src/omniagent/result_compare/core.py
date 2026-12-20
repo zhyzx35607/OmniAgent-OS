@@ -544,14 +544,7 @@ class ComparisonStore:
             if kind == "text" and status in {"added", "removed", "changed"}:
                 left_text = left_side.get("text", "") if left_side else ""
                 right_text = right_side.get("text", "") if right_side else ""
-                diff = "".join(
-                    difflib.unified_diff(
-                        left_text.splitlines(keepends=True),
-                        right_text.splitlines(keepends=True),
-                        fromfile=f"left/{path}",
-                        tofile=f"right/{path}",
-                    )
-                )
+                diff = _text_diff(left_text, right_text, f"left/{path}", f"right/{path}")
             artifacts.append(
                 {"path": path, "status": status, "kind": kind, "left": left_side,
                  "right": right_side, "diff": diff}
@@ -802,7 +795,8 @@ def _side_content(side: dict[str, Any]) -> str | None:
 
 def _text_diff(left: str, right: str, fromfile: str, tofile: str) -> str:
     return "".join(
-        difflib.unified_diff(
+        line if line.endswith("\n") else f"{line}\n\\ No newline at end of file\n"
+        for line in difflib.unified_diff(
             left.splitlines(keepends=True),
             right.splitlines(keepends=True),
             fromfile=fromfile,

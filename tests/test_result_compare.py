@@ -135,6 +135,73 @@ def test_binary_artifacts_are_downloadable_without_inline_text(tmp_path):
     assert "data_url" not in artifact["left"]
 
 
+@pytest.mark.parametrize(
+    ("left_text", "right_text", "hunk"),
+    [
+        ("old", "new", "@@ -1 +1 @@\n-old\n\\ No newline at end of file\n"
+         "+new\n\\ No newline at end of file\n"),
+        ("same", "same\n", "@@ -1 +1 @@\n-same\n\\ No newline at end of file\n+same\n"),
+        ("same\n", "same", "@@ -1 +1 @@\n-same\n+same\n\\ No newline at end of file\n"),
+        ("", "added", "@@ -0,0 +1 @@\n+added\n\\ No newline at end of file\n"),
+        ("removed", "", "@@ -1 +0,0 @@\n-removed\n\\ No newline at end of file\n"),
+        ("same", "same", None),
+    ],
+)
+def test_output_and_artifact_diffs_preserve_missing_final_newlines(
+    tmp_path, left_text, right_text, hunk
+):
+    run_ids = ("5" * 16, "6" * 16)
+    for run_id, text in zip(run_ids, (left_text, right_text), strict=True):
+        save_run(tmp_path, run_id, {"result.txt": (text.encode(), "text/plain")})
+    before = _snapshot_runs(tmp_path)
+
+    comparison = ComparisonStore(tmp_path).create(*run_ids)
+    artifact = comparison["artifacts"][0]
+    for path, actual in (("output", comparison["summary_diff"]), ("result.txt", artifact["diff"])):
+        expected = f"--- left/{path}\n+++ right/{path}\n{hunk}" if hunk else None
+        assert actual == expected
+    assert comparison["summary_status"] == artifact["status"] == (
+        "changed" if hunk else "unchanged"
+    )
+    assert _snapshot_runs(tmp_path) == before
+
+
+@pytest.mark.parametrize("escape", ["parent", "absolute", "symlink"])
+def test_comparison_does_not_read_inputs_or_artifacts_outside_saved_directories(tmp_path, escape):
+    left_id, right_id = "5" * 16, "6" * 16
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside workspace content must not be exposed", encoding="utf-8")
+    save_run(tmp_path, left_id, {"result.txt": (b"original", "text/plain")})
+    save_run(tmp_path, right_id, {})
+    run_dir = tmp_path / "runs" / left_id
+    inputs = run_dir / "inputs"
+    inputs.mkdir()
+    state_path = run_dir / "state.json"
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    input_path = {"parent": "../../../outside.txt", "absolute": str(outside),
+                  "symlink": "request.txt"}[escape]
+    if escape == "symlink":
+        (inputs / input_path).symlink_to(outside)
+    state["inputs"] = [{"path": input_path, "media_type": "text/plain"}]
+    blob = run_dir / "artifacts" / f"{state['artifacts'][0]['id']}.blob"
+    blob.unlink()
+    blob.symlink_to(outside)
+    state_path.write_text(json.dumps(state), encoding="utf-8")
+    before = _snapshot_runs(tmp_path)
+    outside_before = (outside.read_bytes(), outside.stat().st_mtime_ns)
+
+    store = ComparisonStore(tmp_path)
+    comparison = store.create(left_id, right_id)
+    assert comparison["left"]["inputs"][0]["missing"] is True
+    assert comparison["artifacts"][0]["status"] == "missing"
+    assert "text" not in comparison["artifacts"][0]["left"]
+    assert outside.read_text(encoding="utf-8") not in json.dumps(
+        [comparison, store.list_runs(), store.get(comparison["id"])], ensure_ascii=False
+    )
+    assert _snapshot_runs(tmp_path) == before
+    assert (outside.read_bytes(), outside.stat().st_mtime_ns) == outside_before
+
+
 def test_comparison_includes_input_and_output_text_diffs(tmp_path):
     run_ids = ("8" * 16, "9" * 16)
     for run_id, input_text, output_text in zip(

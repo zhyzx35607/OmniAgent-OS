@@ -775,14 +775,14 @@ JSON 中的 `input_diffs` 和 `artifacts` 分别列出输入文件和产物的�
 python scripts/smoke_run_output_compare.py
 ```
 
-浏览器端可运行以下冒烟脚本。它创建两次真实的本地 CSV 任务运行，从运行详情进入比较，核对正文、完成时间、输入摘要、同路径文本产物的逐行差异，以及交换左右前后 SVG/PNG 产物的新增、删除和真实预览；同时检查浏览器错误与 HTTP 5xx，并按字节确认原始运行文件未被修改。无需模型服务或密钥，但需要已有 Chromium；脚本不会自动下载浏览器，可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指定现有浏览器可执行文件。
+浏览器端可运行以下冒烟脚本。它通过既有本地执行入口创建三次真实 CSV 任务运行（基准、修订及基准的重复执行），从运行详情进入比较，核对正文、完成时间、输入摘要、同路径文本产物的逐行差异、交换左右前后 SVG/PNG 产物的新增、删除和真实预览，以及重复执行的无差异场景。另外使用明确标记为非真实执行的二进制保存记录夹具，检查不可预览提示、浏览器下载字节和跨运行产物请求的 404。脚本同时检查浏览器错误与 HTTP 5xx，并确认原始运行文件的字节和修改时间均未改变。无需模型服务或密钥，但需要已有 Chromium；脚本不会自动下载浏览器，可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 指定现有浏览器可执行文件。
 
 ```sh
 python3 -m pip install -e '.[browser]'
 python scripts/smoke_run_result_comparison.py
 ```
 
-脚本在 `$TMPDIR`（未设置时使用系统临时目录）下创建 `run-result-comparison-*` 证据目录，并在日志中打印完整路径。退出后保留截图、日志及成功时生成的 `summary.json`，便于检查；不再需要时可自行删除该目录。
+脚本在 `$TMPDIR`（未设置时使用系统临时目录）下创建 `run-result-comparison-*` 证据目录，并在日志中打印完整路径。退出后保留五张截图、日志、`run-records.json`、四份比较 API 响应及成功时生成的 `summary.json`（含文件校验值和修改时间），便于检查；不再需要时可自行删除该目录。完整历史差异、权限边界及实跑证据索引见 [运行结果对比审查记录](docs/run-result-comparison-review.md)。
 
 ### 本地工作流阶段比较示例
 

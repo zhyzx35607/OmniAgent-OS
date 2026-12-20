@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import logging
 import os
@@ -13,6 +14,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from urllib.parse import urljoin
 from urllib.request import urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -120,12 +122,29 @@ def verify_diff_view(locator, expect, left: dict, right: dict, path: str) -> Non
         expect(locator).to_contain_text(re.compile(rf"^{re.escape(line)}$", re.MULTILINE))
 
 
-def snapshot_runs(data_dir: Path) -> dict[str, bytes]:
+def snapshot_runs(data_dir: Path) -> dict[str, tuple[bytes, int]]:
     return {
-        path.relative_to(data_dir).as_posix(): path.read_bytes()
+        path.relative_to(data_dir).as_posix(): (path.read_bytes(), path.stat().st_mtime_ns)
         for path in (data_dir / "runs").rglob("*")
         if path.is_file()
     }
+
+
+def saved_binary_fixture(data_dir: Path, run_id: str, content: bytes) -> dict:
+    artifact_id = hashlib.sha256(b"payload.bin\0" + content).hexdigest()[:16]
+    run_dir = data_dir / "runs" / run_id
+    (run_dir / "artifacts").mkdir(parents=True)
+    (run_dir / "artifacts" / f"{artifact_id}.blob").write_bytes(content)
+    (run_dir / "instruction.txt").write_text("二进制边界夹具（非真实执行）。", encoding="utf-8")
+    (run_dir / "state.json").write_text(json.dumps({
+        "schema_version": 1, "run_id": run_id, "status": "completed", "favorite": False,
+        "created_at": time.time(), "completed_at": time.time(), "file_task": True,
+        "inputs": [], "documents": [], "artifacts": [{
+            "id": artifact_id, "path": "payload.bin", "status": "completed",
+            "size": len(content), "media_type": "application/octet-stream",
+        }],
+    }), encoding="utf-8")
+    return {"run_id": run_id, "artifact_id": artifact_id, "content": content}
 
 
 def stop_server(process: subprocess.Popen) -> None:
@@ -183,6 +202,23 @@ def verify_payload(comparison: dict, left: dict, right: dict) -> None:
             raise RuntimeError(f"Comparison did not preserve the {side} CSV inputs")
         if actual["summary"] != expected_output(expected):
             raise RuntimeError(f"API 的 {side} 输出正文不符合预设 CSV 汇总与完整内容")
+    if left["fixture"] == right["fixture"]:
+        if comparison["summary_status"] != "unchanged" or comparison["summary_diff"] is not None:
+            raise RuntimeError("Identical real runs must not report an output difference")
+        if any(item["status"] != "unchanged" for item in comparison["input_diffs"]):
+            raise RuntimeError("Identical real runs must not report an input difference")
+        artifacts = {item["path"]: item for item in comparison["artifacts"]}
+        if set(artifacts) != set(left["artifacts"]) or set(artifacts) != set(right["artifacts"]):
+            raise RuntimeError("Identical real runs must preserve all artifact paths")
+        for name, artifact in artifacts.items():
+            if artifact["status"] != "unchanged" or artifact["diff"] is not None:
+                raise RuntimeError(f"Identical real runs reported a difference for {name}")
+            for side, expected in (("left", left), ("right", right)):
+                digest = hashlib.sha256(expected["artifacts"][name]).hexdigest()
+                if artifact[side]["content_hash"] != digest:
+                    raise RuntimeError(f"Identical comparison changed {side} {name} bytes")
+        LOGGER.info("API reports unchanged inputs, output, and all four real artifacts")
+        return
     if comparison["summary_status"] != "changed" or not comparison["summary_diff"]:
         raise RuntimeError("Real runs did not produce a visible output change")
     for line in expected_diff_lines(left, right, "output"):
@@ -211,6 +247,7 @@ def verify_payload(comparison: dict, left: dict, right: dict) -> None:
 
 
 def verify_view(page, expect, comparison: dict, left: dict, right: dict) -> None:
+    unchanged = left["fixture"] == right["fixture"]
     view = page.locator("#comparison-view")
     expect(view).to_be_visible()
     expect(view.locator(".comparison-view-heading h2")).to_have_text(
@@ -251,9 +288,15 @@ def verify_view(page, expect, comparison: dict, left: dict, right: dict) -> None
     )
     expect(output_differences).to_have_count(1)
     output_diff = output_differences.locator(":scope > .comparison-diff")
-    expect(output_diff).to_have_count(1)
-    verify_diff_view(output_diff, expect, left, right, "output")
-    LOGGER.info("UI 输出差异已核对 Alpha/Beta 的确定 +/- 内容及数值汇总变化")
+    if unchanged:
+        expect(view).to_contain_text("两次运行的输入内容相同。")
+        expect(output_differences).to_contain_text("两次运行的文本输出相同。")
+        expect(output_diff).to_have_count(0)
+        LOGGER.info("UI explicitly reports identical inputs and text output without a line diff")
+    else:
+        expect(output_diff).to_have_count(1)
+        verify_diff_view(output_diff, expect, left, right, "output")
+        LOGGER.info("UI 输出差异已核对 Alpha/Beta 的确定 +/- 内容及数值汇总变化")
 
     for name in ("summary.md", "combined.csv"):
         artifact = view.locator(".comparison-artifact-card").filter(
@@ -261,7 +304,7 @@ def verify_view(page, expect, comparison: dict, left: dict, right: dict) -> None
         )
         expect(artifact).to_have_count(1)
         expect(artifact.locator(".comparison-artifact-heading .comparison-status")).to_have_text(
-            "内容已变化"
+            "内容相同" if unchanged else "内容已变化"
         )
         sides = artifact.locator(".comparison-artifact-side")
         expect(sides).to_have_count(2)
@@ -272,6 +315,9 @@ def verify_view(page, expect, comparison: dict, left: dict, right: dict) -> None
         details = artifact.locator("details").filter(
             has=page.locator("summary", has_text="展开逐行差异")
         )
+        if unchanged:
+            expect(details).to_have_count(0)
+            continue
         expect(details).to_have_count(1)
         if details.get_attribute("open") is not None:
             raise RuntimeError(f"{name} line diff should initially be collapsed")
@@ -286,23 +332,61 @@ def verify_view(page, expect, comparison: dict, left: dict, right: dict) -> None
             has=page.get_by_role("heading", name=name, exact=True)
         )
         expect(artifact).to_have_count(1)
-        removed = artifacts[name]["status"] == "removed"
+        status = artifacts[name]["status"]
         expect(artifact.locator(".comparison-artifact-heading .comparison-status")).to_have_text(
-            "已移除" if removed else "新增"
+            {"removed": "已移除", "added": "新增", "unchanged": "内容相同"}[status]
         )
         sides = artifact.locator(".comparison-artifact-side")
-        present, absent = (0, 1) if removed else (1, 0)
-        expect(sides.nth(absent)).to_contain_text("此运行没有该产物。")
-        expect(sides.nth(absent).locator("img")).to_have_count(0)
-        image = sides.nth(present).get_by_role("img", name=name, exact=True)
-        expect(image).to_be_visible()
-        expect(image).to_have_js_property("complete", True)
-        if image.evaluate("element => element.naturalWidth") <= 0:
-            raise RuntimeError(f"Browser did not render the real {name} preview")
+        for position, expected in enumerate((left, right)):
+            if name not in expected["artifacts"]:
+                expect(sides.nth(position)).to_contain_text("此运行没有该产物。")
+                expect(sides.nth(position).locator("img")).to_have_count(0)
+                continue
+            image = sides.nth(position).get_by_role("img", name=name, exact=True)
+            expect(image).to_be_visible()
+            expect(image).to_have_js_property("complete", True)
+            if image.evaluate("element => element.naturalWidth") <= 0:
+                raise RuntimeError(f"Browser did not render the real {name} preview")
         LOGGER.info("UI reports %s %s with a working preview", artifacts[name]["status"], name)
 
 
-def verify_browser(base: str, left: dict, right: dict, evidence: Path) -> list[str]:
+def verify_binary_view(page, expect, comparison: dict, fixtures: tuple[dict, dict]) -> None:
+    artifact, = comparison["artifacts"]
+    if artifact["kind"] != "binary" or artifact["status"] != "changed" or artifact["diff"]:
+        raise RuntimeError("Binary fixture must show a changed artifact without a text diff")
+    card = page.locator("#comparison-view .comparison-artifact-card")
+    expect(card).to_have_count(1)
+    expect(card).to_contain_text("内容已变化")
+    expect(card.locator("pre, img, details")).to_have_count(0)
+    for position, (side, fixture) in enumerate(zip(("left", "right"), fixtures, strict=True)):
+        payload = artifact[side]
+        if "text" in payload or "data_url" in payload:
+            raise RuntimeError("Binary fixture must not expose an inline text or image preview")
+        section = card.locator(".comparison-artifact-side").nth(position)
+        expect(section).to_contain_text("此文件格式无法在线预览。")
+        download_link = section.get_by_role("link", name="打开或下载产物", exact=True)
+        expect(download_link).to_have_attribute("href", payload["download_url"])
+        with page.expect_download() as downloading:
+            download_link.click()
+        download = downloading.value
+        if download.suggested_filename != "payload.bin":
+            raise RuntimeError(f"Binary download filename changed: {download.suggested_filename}")
+        if download.failure() or Path(download.path()).read_bytes() != fixture["content"]:
+            raise RuntimeError(f"Browser downloaded incorrect bytes for {side} binary fixture")
+    for own, foreign in (fixtures, fixtures[::-1]):
+        for action in ("download", "preview"):
+            url = f"/api/runs/{own['run_id']}/artifacts/{foreign['artifact_id']}/{action}"
+            denied = page.request.get(urljoin(page.url, url))
+            if denied.status != 404:
+                raise RuntimeError(f"Cross-run binary artifact request was not denied: {url}")
+    LOGGER.info("Binary saved-state fixtures (NOT executions): UI fallback and exact downloads;")
+    LOGGER.info("and both cross-run download/preview denials (404) verified")
+
+
+def verify_browser(
+    base: str, left: dict, right: dict, repeated: dict,
+    binary_fixtures: tuple[dict, dict], evidence: Path,
+) -> list[str]:
     try:
         from playwright.sync_api import Error, expect, sync_playwright
     except ImportError as error:
@@ -346,7 +430,12 @@ def verify_browser(base: str, left: dict, right: dict, evidence: Path) -> list[s
             entry.click()
             expect(page.locator("#compare-left")).to_have_value(left["run"]["run_id"])
             LOGGER.info("Opened the real run detail and clicked 与其他运行对比")
-            for label, first, second in (("forward", left, right), ("reverse", right, left)):
+            scenarios = (
+                ("forward", left, right), ("reverse", right, left),
+                ("unchanged", left, repeated),
+                ("binary-fixture", {"run": binary_fixtures[0]}, {"run": binary_fixtures[1]}),
+            )
+            for label, first, second in scenarios:
                 page.locator("#compare-left").select_option(first["run"]["run_id"])
                 page.locator("#compare-right").select_option(second["run"]["run_id"])
                 with page.expect_response(
@@ -360,8 +449,14 @@ def verify_browser(base: str, left: dict, right: dict, evidence: Path) -> list[s
                         f"Comparison API failed: {response.status} {response.text()}"
                     )
                 comparison = response.json()
-                verify_payload(comparison, first, second)
-                verify_view(page, expect, comparison, first, second)
+                (evidence / f"{label}-comparison.json").write_text(
+                    json.dumps(comparison, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+                )
+                if label == "binary-fixture":
+                    verify_binary_view(page, expect, comparison, binary_fixtures)
+                else:
+                    verify_payload(comparison, first, second)
+                    verify_view(page, expect, comparison, first, second)
                 page.wait_for_load_state("networkidle")
                 page.locator("#comparison-view").screenshot(
                     path=str(evidence / f"{label}-comparison.png")
@@ -407,19 +502,35 @@ def exercise(evidence: Path) -> None:
         },
         "revision",
     )
+    repeated = local_run(
+        manager, evidence / "repeated-csv", left["instruction"], left["inputs"], "baseline",
+    )
     if set(left["artifacts"]) != {"summary.md", "combined.csv", "chart.svg", "chart.png"}:
         raise RuntimeError("Numeric CSV run did not produce both real chart formats")
     if set(right["artifacts"]) != {"summary.md", "combined.csv"}:
         raise RuntimeError("Text CSV run unexpectedly produced charts")
+    binary_fixtures = (
+        saved_binary_fixture(data_dir, "d" * 16, b"\x00baseline\xff"),
+        saved_binary_fixture(data_dir, "e" * 16, b"\x00revision\xfe"),
+    )
+    LOGGER.info("Created two explicitly synthetic binary saved-state fixtures, NOT real executions")
     before = snapshot_runs(data_dir)
+    (evidence / "run-records.json").write_text(json.dumps({
+        "real_execution_run_ids": [run["run"]["run_id"] for run in (left, right, repeated)],
+        "synthetic_binary_fixture_run_ids": [fixture["run_id"] for fixture in binary_fixtures],
+        "saved_states": {
+            path.split("/")[1]: json.loads(content)
+            for path, (content, _) in sorted(before.items()) if path.endswith("/state.json")
+        },
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     LOGGER.info(
-        "Saved byte-for-byte baseline: %d files, %d bytes",
-        len(before), sum(map(len, before.values())),
+        "Saved byte-for-byte and mtime baseline: %d files, %d bytes",
+        len(before), sum(len(content) for content, _ in before.values()),
     )
     with (evidence / "server.log").open("w", encoding="utf-8") as server_log:
         process, base = start_server(data_dir, environment, server_log)
         try:
-            browser_errors = verify_browser(base, left, right, evidence)
+            browser_errors = verify_browser(base, left, right, repeated, binary_fixtures, evidence)
         finally:
             stop_server(process)
             LOGGER.info("临时服务已停止：PID=%s，退出码=%s", process.pid, process.returncode)
@@ -431,7 +542,7 @@ def exercise(evidence: Path) -> None:
                 )
                 raise RuntimeError(f"Comparison modified persisted run files: {changed}")
             LOGGER.info(
-                "Read-only check passed: every byte of all %d persisted run files is unchanged",
+                "Read-only check passed: bytes AND mtime_ns unchanged for all %d persisted files",
                 len(before),
             )
     summary = {
@@ -439,7 +550,16 @@ def exercise(evidence: Path) -> None:
         "right_run_id": right["run"]["run_id"],
         "left_completed_at": left["run"]["completed_at"],
         "right_completed_at": right["run"]["completed_at"],
-        "unchanged_run_files": {path: len(content) for path, content in sorted(before.items())},
+        "repeated_run_id": repeated["run"]["run_id"],
+        "repeated_completed_at": repeated["run"]["completed_at"],
+        "execution_entry": "FolderTaskManager.start_run(..., execution='local') + wait",
+        "synthetic_binary_fixture_run_ids": [fixture["run_id"] for fixture in binary_fixtures],
+        "unchanged_run_files": {
+            path: {"size": len(content), "sha256": hashlib.sha256(content).hexdigest(),
+                   "mtime_ns": mtime}
+            for path, (content, mtime) in sorted(before.items())
+        },
+        "run_file_bytes_and_mtimes_unchanged": before == after,
         "browser_errors": browser_errors,
         "server_pid": process.pid,
         "server_returncode": process.returncode,
@@ -450,7 +570,10 @@ def exercise(evidence: Path) -> None:
                    "completion times", "input summaries", "same-path text artifact changes",
                    "exact preset CSV and summary contents", "exact output +/- line differences",
                    "expandable line diffs", "SVG/PNG removal", "SVG/PNG addition after swapping",
-                   "byte-for-byte read-only run history"],
+                   "identical inputs/output/artifacts from repeated real execution",
+                   "binary saved-state fixtures: no inline preview, exact browser downloads",
+                   "cross-run binary artifact download/preview returns 404",
+                   "byte-for-byte and mtime read-only run history"],
     }
     (evidence / "summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
