@@ -276,6 +276,9 @@ def main() -> int:
                         f"**/workflow-forms/file-summary?source_run_id={original_id}"
                     )
                     expect(page.locator("#source-run-link")).to_be_visible()
+                    expect(page.locator("#source-run-link")).to_have_attribute(
+                        "href", f"/folder-tasks?run_id={original_id}"
+                    )
                     for name, value in original_inputs.items():
                         expect(page.locator(f'[name="{name}"]')).to_have_value(value)
 
@@ -290,6 +293,9 @@ def main() -> int:
                     )
                     assert rerun_id != original_id, "Rerun reused the original run ID"
                     expect(page.locator("#source-run-result-link")).to_be_visible()
+                    expect(page.locator("#source-run-result-link")).to_have_attribute(
+                        "href", f"/folder-tasks?run_id={original_id}"
+                    )
                     page.goto(f"{base}/folder-tasks?run_id={rerun_id}")
                     expect(page.locator(".run-replay-info")).to_be_visible()
                     expect(

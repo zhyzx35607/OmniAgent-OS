@@ -9,9 +9,14 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
 
-from smoke_run_rerun import request_json, start_server, stop_server
+from smoke_task_rerun import (
+    _request_json,
+    _request_text,
+    _run_id_from_link,
+    _start_server,
+    _stop_server,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / "examples" / "workflow_forms" / "file-summary.json"
@@ -48,13 +53,6 @@ def _form_fields() -> list[dict[str, object]]:
             "required": True,
         },
     ]
-
-
-def _run_id_from_link(href: str | None) -> str:
-    assert href, "运行详情链接缺失"
-    run_ids = parse_qs(urlsplit(href).query).get("run_id", [])
-    assert run_ids, href
-    return run_ids[0]
 
 
 def _redacted_inputs(inputs: dict[str, str]) -> dict[str, str]:
@@ -119,11 +117,11 @@ def main() -> int:
 
     server = None
     try:
-        server, base = start_server(data_dir, environment)
-        request_json(
+        server, base = _start_server(data_dir, environment)
+        _request_json(
             base + "/api/workflow-forms/file-summary",
-            {"fields": _form_fields()},
             method="PUT",
+            payload={"fields": _form_fields()},
         )
 
         original_inputs = {
@@ -169,16 +167,16 @@ def main() -> int:
             page.locator("#run-link").wait_for(state="visible")
             original_id = _run_id_from_link(page.locator("#run-link").get_attribute("href"))
 
-            original = request_json(base + f"/api/runs/{original_id}")
+            original = _request_json(base + f"/api/runs/{original_id}")
             assert original["status"] == "failed", original
             assert original["inputs"] == original_inputs, original["inputs"]
             page.goto(f"{base}/folder-tasks?run_id={original_id}")
             expect(page.locator("#run-state span:last-child")).to_have_text("运行失败")
             expect(page.get_by_role("link", name="使用原参数重跑")).to_be_visible()
 
-            stop_server(server)
+            _stop_server(server)
             server = None
-            server, base = start_server(data_dir, environment)
+            server, base = _start_server(data_dir, environment)
 
             page.goto(f"{base}/folder-tasks?run_id={original_id}")
             page.reload()
@@ -191,6 +189,9 @@ def main() -> int:
             rerun_link.click()
             page.wait_for_url(f"**/workflow-forms/file-summary?source_run_id={original_id}")
             expect(page.locator("#source-run-link")).to_be_visible()
+            expect(page.locator("#source-run-link")).to_have_attribute(
+                "href", f"/folder-tasks?run_id={original_id}"
+            )
             expect(page.locator("#form-message")).to_contain_text(
                 "已载入原运行的输入"
             )
@@ -205,9 +206,12 @@ def main() -> int:
             rerun_id = _run_id_from_link(page.locator("#run-link").get_attribute("href"))
             assert rerun_id != original_id, "重跑覆盖了原运行编号"
             expect(page.locator("#source-run-result-link")).to_be_visible()
+            expect(page.locator("#source-run-result-link")).to_have_attribute(
+                "href", f"/folder-tasks?run_id={original_id}"
+            )
 
-            original = request_json(base + f"/api/runs/{original_id}")
-            rerun = request_json(base + f"/api/runs/{rerun_id}")
+            original = _request_json(base + f"/api/runs/{original_id}")
+            rerun = _request_json(base + f"/api/runs/{rerun_id}")
             assert original["status"] == "failed", original
             assert original["inputs"] == original_inputs, original["inputs"]
             assert original["replay_run_ids"] == [rerun_id], original
@@ -215,15 +219,18 @@ def main() -> int:
             assert rerun["workflow_id"] == original["workflow_id"] == "file-summary"
             assert rerun["inputs"] == corrected_inputs, rerun["inputs"]
             assert rerun["source_run_id"] == original_id, rerun
+            rerun_output = _request_text(base + rerun["result_url"])
+            assert "项目周报" in rerun_output, rerun_output
+            assert "[[业务失败]]" not in rerun_output, rerun_output
 
-            listed = request_json(base + "/api/runs")["runs"]
+            listed = _request_json(base + "/api/runs")["runs"]
             listed_by_id = {run["run_id"]: run for run in listed}
             assert listed_by_id[original_id]["status"] == "failed"
             assert listed_by_id[original_id]["inputs"] == original_inputs
             assert listed_by_id[rerun_id]["status"] == "completed"
             assert listed_by_id[rerun_id]["inputs"] == corrected_inputs
 
-            workflow = request_json(base + "/api/task-recipes/file-summary")
+            workflow = _request_json(base + "/api/task-recipes/file-summary")
             history_by_id = {
                 item["run_id"]: item for item in workflow["history"]
             }
@@ -259,6 +266,8 @@ def main() -> int:
                     "status": rerun["status"],
                     "source_run_id": rerun["source_run_id"],
                     "inputs": _redacted_inputs(corrected_inputs),
+                    "output_has_corrected_content": "项目周报" in rerun_output,
+                    "output_excludes_failure_marker": "[[业务失败]]" not in rerun_output,
                 },
                 "service_restart": {
                     "stopped_after_failed_run": True,
@@ -292,7 +301,7 @@ def main() -> int:
             browser.close()
     finally:
         if server is not None:
-            stop_server(server)
+            _stop_server(server)
     return 0
 
 
