@@ -1,0 +1,51 @@
+{
+  "status": "passed",
+  "output_dir": "/tmp/oh/handoff-r3-final",
+  "checks": [
+    "正式 CLI ZIP 包含顶层离线索引、真实登记成果和任务说明",
+    "中文嵌套成果字节一致，缺失声明及未登记诱饵均未入包",
+    "合成凭据未泄漏，清单路径和文件大小与归档内容一致",
+    "真实 Chromium 从搬移后的 file:// 目录打开索引和全部成果链接",
+    "离线浏览没有外部网络请求、控制台错误或页面脚本异常"
+  ],
+  "cli": {
+    "command": [
+      "/tmp/omni-ci-venv/bin/python",
+      "-m",
+      "omniagent.cli",
+      "folder-tasks",
+      "results",
+      "bundle",
+      "051a696c599b4709",
+      "/tmp/oh/handoff-r3-final/handoff.zip",
+      "--data-dir",
+      "/tmp/oh/handoff-r3-final/data"
+    ],
+    "return_code": 0,
+    "stdout": "任务成果归档已导出：/tmp/oh/handoff-r3-final/handoff.zip\n",
+    "stderr": "",
+    "stdout_file": "/tmp/oh/handoff-r3-final/cli.stdout.txt",
+    "stderr_file": "/tmp/oh/handoff-r3-final/cli.stderr.txt"
+  },
+  "network_requests": [],
+  "console_errors": [],
+  "page_errors": [],
+  "run_id": "051a696c599b4709",
+  "run_status": "failed",
+  "data_dir": "/tmp/oh/handoff-r3-final/data",
+  "unregistered_decoy": "/tmp/oh/handoff-r3-final/data/runs/051a696c599b4709/workspace/未登记/凭据诱饵.txt",
+  "relocated_bundle": "/tmp/oh/handoff-r3-final/relocated/交接包",
+  "archive_entries": [
+    "index.html",
+    "任务结果.md",
+    "文件清单.md",
+    "manifest.json",
+    "summary.md",
+    "combined.csv",
+    "chart.svg",
+    "chart.png",
+    "交付资料/项目总结.md"
+  ],
+  "chromium_executable": "/root/.cache/ms-playwright/chromium-1255/chrome-linux64/chrome",
+  "screenshot": "/tmp/oh/handoff-r3-final/relocated/handoff-index.png"
+}
