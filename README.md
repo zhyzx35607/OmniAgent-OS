@@ -846,27 +846,26 @@ python3 -m pytest tests/test_table_runs_acceptance.py -q
 
 ## 创建本地任务产物归档
 
-`folder-tasks results bundle` 可将本地文件任务的一次已有运行保存为 ZIP 归档，不会重新执行任务。归档自动收集本次运行中已登记且当前可读取的成果，保留其相对路径，无需逐个指定成果编号；同时包含 `任务结果.md`（任务指令、状态、结果摘要和文档执行结果）、`文件清单.md`（成果路径、类型和大小）以及可供脚本读取的 `manifest.json`。`RUN_ID` 应替换为该次运行编号，`--data-dir` 必须指向创建该运行时使用的数据目录，而不是 `run-replay` 的 `--runs` 目录。
+`folder-tasks results bundle` 可将本地文件任务的一次已有运行保存为可离线阅读的 ZIP 交接包，不会重新执行任务。归档包含顶层 `index.html`，汇总任务说明、实际运行状态、已有步骤结果、已登记且当前可读取的成果链接，以及缺失或不可读取成果的列表；同时保留 `任务结果.md`（任务指令、状态、结果摘要和文档执行结果）、`文件清单.md`（成果路径、类型和大小）以及可供脚本读取的 `manifest.json`。可读取成果按相对路径保存，无需逐个指定成果编号。`RUN_ID` 应替换为该次运行编号，`--data-dir` 必须指向创建该运行时使用的数据目录，而不是 `run-replay` 的 `--runs` 目录。
 
 先查看可用成果，再创建归档并检查包内文件与中文清单：
 
 ```sh
-RUN_ID=替换为运行编号
-DATA_DIR=.folder_tasks
-ARCHIVE="任务成果归档.zip"
-omniagent folder-tasks artifacts list "$RUN_ID" --data-dir "$DATA_DIR"
-omniagent folder-tasks results bundle "$RUN_ID" "$ARCHIVE" --data-dir "$DATA_DIR"
-python3 -m zipfile -l "$ARCHIVE"
-python3 - "$ARCHIVE" <<'PY'
-import sys
-import zipfile
-
-with zipfile.ZipFile(sys.argv[1]) as archive:
-    print(archive.read("文件清单.md").decode("utf-8"))
-PY
+omniagent folder-tasks artifacts list RUN_ID --data-dir .folder_tasks
+omniagent folder-tasks results bundle RUN_ID 任务交接包.zip --data-dir .folder_tasks
+python3 -m zipfile -l 任务交接包.zip
+python3 -m zipfile -e 任务交接包.zip 任务交接包
 ```
 
-文件清单用于核对实际归档的成果；未登记、已丢失或不可读取的文件不会作为成果打包。即使运行失败，也可归档其中仍可读取的成果。若本次运行没有可读取成果，命令仍以退出码 `0` 保存仅含上述三个说明和清单文件的归档；`任务结果.md` 和 `文件清单.md` 会明确说明无产物。这表示任务记录已保存，不表示已生成成果。若只需交付部分文件并填写交付说明，请使用下方的成果交付包命令。
+解压后，直接用浏览器打开顶层 `任务交接包/index.html`（`file://` 本地文件地址），无需启动工作区、HTTP 服务或模型服务。移动时保留整个解压目录及其内部结构，仍可离线阅读交接页并访问包内成果。
+
+交接页和文件清单用于核对实际归档内容；未登记的文件不会打包，已登记但丢失或不可读取的成果会列为缺失。即使运行失败或尚未完成，也可归档当时已有的步骤结果及可读取成果；导出成功不代表任务已完成或执行成功。若没有可读取成果，命令仍以退出码 `0` 保存 `index.html` 和上述三个说明、清单文件，并明确说明无产物。这只表示任务记录已保存，不表示已生成成果。归档不会扫描工作区，也不会额外收集原始会话、环境变量或凭据；已登记成果文件按原样复制，分享前仍须检查成果自身是否含有敏感内容。若只需交付部分文件并填写交付说明，请使用下方的成果交付包命令。
+
+在仓库根目录运行以下无模型 smoke 验证，并将证据保存到指定目录：
+
+```sh
+python3 scripts/smoke_task_handoff_bundle.py --output-dir /tmp/omni-task-handoff-evidence
+```
 
 ## 导出成果交付包
 

@@ -284,7 +284,7 @@ def _run_folder_with_manager(documents, instruction, instruction_path, output, p
 
 def main(argv: list[str] | None = None) -> int:
     parser = ChineseArgumentParser(
-        prog="python -m omniagent.folder_tasks",
+        prog="omniagent folder-tasks",
         description="运行文件任务、查看产物或导出运行成果包。",
         add_help=False,
     )
@@ -339,10 +339,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     result_bundle = result_actions.add_parser(
         "bundle",
-        help="归档任务说明、运行结果和实际成果文件",
+        help="归档任务离线交接页、运行结果和实际成果文件",
         description=(
-            "将任务说明、运行摘要、文档处理结果、实际存在的成果和文件清单保存为 ZIP 归档。"
-            "没有可读取成果时仍保存任务记录，并明确说明成果缺失。"
+            "将任务说明、运行状态、结果摘要、文档处理结果、实际成果和文件清单保存为 ZIP 归档。"
+            "解压后用浏览器打开顶层 index.html，即可离线查看交接页及成果链接，无需启动服务。"
+            "缺失或不可读取的成果会明确列出；运行失败或尚未完成时也可归档当前结果，"
+            "导出成功不代表任务已完成或执行成功。没有可读取成果时仍保存任务记录，并明确说明无产物。"
         ),
     )
     result_bundle.add_argument("run_id", metavar="运行编号", help="要归档的运行编号")
