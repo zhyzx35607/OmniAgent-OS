@@ -111,7 +111,13 @@ def run_export_cli(data_dir: Path, archive_path: Path, directory: Path, report: 
         raise RuntimeError("正式归档 CLI 未明确报告成功或未创建 ZIP。")
 
 
-def verify_archive(archive_path: Path, moved_root: Path, run: dict, report: dict) -> dict:
+def verify_archive(
+    archive_path: Path,
+    moved_root: Path,
+    run: dict,
+    instruction: str,
+    report: dict,
+) -> dict:
     artifacts = {item["path"]: item for item in run["artifacts"]}
     expected_names = {"任务结果.md", "文件清单.md", "manifest.json", INDEX_NAME, *artifacts}
     with zipfile.ZipFile(archive_path) as archive:
@@ -123,17 +129,36 @@ def verify_archive(archive_path: Path, moved_root: Path, run: dict, report: dict
         manifest = json.loads(archive.read("manifest.json"))
         if manifest.get("run_id") != run["run_id"] or manifest.get("execution") != "local":
             raise RuntimeError("交接包清单没有保留真实任务身份和本地执行方式。")
-        if manifest.get("instruction") != run["instruction"]:
+        if manifest.get("instruction") != instruction:
             raise RuntimeError("交接包清单没有保留原始任务指令。")
+        if manifest.get("status") != "failed":
+            raise RuntimeError("交接包没有保留合成的未完成任务状态。")
         manifest_artifacts = {item["path"]: item for item in manifest.get("artifacts", [])}
         if set(manifest_artifacts) != set(artifacts):
             raise RuntimeError("JSON 清单未准确列出已登记且可读取的成果。")
+        missing_artifacts = {
+            item["path"]: item for item in manifest.get("missing_artifacts", [])
+        }
+        missing = missing_artifacts.get(MISSING_ARTIFACT)
+        if missing is None or missing.get("status") != "missing":
+            raise RuntimeError("交接包清单没有明确记录声明但缺失的成果。")
+        if not missing.get("missing_reason"):
+            raise RuntimeError("缺失成果没有提供明确的缺失原因。")
         if MISSING_ARTIFACT in names or MISSING_ARTIFACT in manifest_artifacts:
             raise RuntimeError("已声明但缺失的成果被错误打入交接包。")
         if "未登记/凭据诱饵.txt" in names:
             raise RuntimeError("未登记的诱饵文件被错误打入交接包。")
 
         contents = {name: archive.read(name) for name in names}
+        for name in ("任务结果.md", "文件清单.md", INDEX_NAME):
+            text = contents[name].decode("utf-8")
+            if MISSING_ARTIFACT not in text or "缺失" not in text:
+                raise RuntimeError(f"{name} 没有明确显示缺失成果路径和提示。")
+            if missing["missing_reason"] not in text:
+                raise RuntimeError(f"{name} 没有显示缺失成果原因。")
+        for name in ("任务结果.md", INDEX_NAME):
+            if "任务尚未成功完成" not in contents[name].decode("utf-8"):
+                raise RuntimeError(f"{name} 没有明确显示任务尚未成功完成。")
         canary = b"synthetic-handoff-credential-7f93c1"
         if any(canary in content for content in contents.values()):
             raise RuntimeError("合成凭据泄漏到了交接包。")
@@ -171,6 +196,7 @@ def file_target_from_href(href: str, root: Path) -> Path | None:
 
 
 def verify_browser(moved_root: Path, run: dict, report: dict) -> None:
+    from playwright.sync_api import Error as PlaywrightError
     from playwright.sync_api import sync_playwright
 
     index = moved_root / INDEX_NAME
@@ -201,6 +227,12 @@ def verify_browser(moved_root: Path, run: dict, report: dict) -> None:
             body_text = page.locator("body").inner_text()
             if run["run_id"] not in body_text or NESTED_ARTIFACT not in body_text:
                 raise RuntimeError("离线索引未显示真实运行编号和中文嵌套成果。")
+            if (
+                "任务尚未成功完成" not in body_text
+                or MISSING_ARTIFACT not in body_text
+                or "缺失" not in body_text
+            ):
+                raise RuntimeError("离线索引未明确显示任务未完成状态和缺失成果。")
 
             anchors = page.locator("a[href]").evaluate_all(
                 "nodes => nodes.map(node => ({href: node.href, text: node.innerText.trim()}))"
@@ -211,8 +243,10 @@ def verify_browser(moved_root: Path, run: dict, report: dict) -> None:
                 if target is not None and target.is_file():
                     local_targets[target] = anchor
             expected_targets = {
-                moved_root.joinpath(*PurePosixPath(path).parts).resolve(): path
-                for path in run["artifacts"]
+                moved_root.joinpath(*PurePosixPath(artifact["path"]).parts).resolve(): artifact[
+                    "path"
+                ]
+                for artifact in run["artifacts"]
             }
             missing_links = [path for target, path in expected_targets.items()
                              if target not in local_targets]
@@ -223,8 +257,28 @@ def verify_browser(moved_root: Path, run: dict, report: dict) -> None:
                 linked_page = context.new_page()
                 linked_page.on("request", lambda request: network_requests.append(request.url)
                                if not request.url.startswith("file:") else None)
-                linked_page.goto(target.as_uri(), wait_until="domcontentloaded", timeout=15000)
-                if not linked_page.url.startswith("file:") or not target.is_file():
+                if target.suffix == ".csv":
+                    with linked_page.expect_download(timeout=15000) as pending_download:
+                        try:
+                            linked_page.goto(target.as_uri(), timeout=15000)
+                        except PlaywrightError as error:
+                            if "Download is starting" not in str(error):
+                                raise
+                    download = pending_download.value
+                    download_path = download.path()
+                    if (
+                        download.failure()
+                        or download_path is None
+                        or Path(download_path).read_bytes() != target.read_bytes()
+                    ):
+                        raise RuntimeError(f"Chromium 离线成果下载字节不一致：{artifact_path}")
+                else:
+                    linked_page.goto(target.as_uri(), wait_until="domcontentloaded", timeout=15000)
+                    if not linked_page.url.startswith("file:"):
+                        raise RuntimeError(
+                            f"Chromium 离线成果没有通过 file:// 打开：{artifact_path}"
+                        )
+                if not target.is_file():
                     raise RuntimeError(f"Chromium 无法打开离线成果链接：{artifact_path}")
                 linked_page.close()
 
@@ -288,14 +342,14 @@ def main() -> int:
                 "path": "一月.csv",
                 "media_type": "text/csv",
                 "content_base64": base64.b64encode(
-                    "地区,金额\n华北,12\n".encode("utf-8")
+                    "地区,金额\n华北,12\n".encode()
                 ).decode("ascii"),
             },
             {
                 "path": "二月.csv",
                 "media_type": "text/csv",
                 "content_base64": base64.b64encode(
-                    "地区,金额\n华南,23\n".encode("utf-8")
+                    "地区,金额\n华南,23\n".encode()
                 ).decode("ascii"),
             },
         ]
@@ -329,7 +383,7 @@ def main() -> int:
         nested_content = (
             "# 项目总结\n\n"
             "本次交接包由真实本地任务导出，中文嵌套路径应在解压搬移后保持可用。\n"
-        ).encode("utf-8")
+        ).encode()
         manager._store_file_artifacts(
             run_id,
             [
@@ -343,6 +397,18 @@ def main() -> int:
             raise RuntimeError("已生成的嵌套成果未完成登记。")
         if run["declared_artifacts"][1]["status"] != "missing":
             raise RuntimeError("预期缺失成果没有保留 missing 状态。")
+        manager._set_document(
+            run_id,
+            run["documents"][0]["id"],
+            "failed",
+            {
+                "type": "synthetic_incomplete",
+                "message": "合成交接验证保留已有成果，任务尚未完成",
+            },
+        )
+        run = manager.get_run(run_id)
+        if run["status"] != "failed":
+            raise RuntimeError(f"合成交接任务没有持久化为未完成状态：{run}")
         report["run_id"] = run_id
         report["run_status"] = run["status"]
         report["data_dir"] = str(data_dir)
@@ -366,7 +432,7 @@ def main() -> int:
         extracted_after.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(extracted_before), str(extracted_after))
         report["relocated_bundle"] = str(extracted_after)
-        verify_archive(archive_path, extracted_after, run, report)
+        verify_archive(archive_path, extracted_after, run, instruction, report)
         verify_browser(extracted_after, run, report)
         report["status"] = "passed"
         print("通过：真实本地任务、CLI 交接包、中文嵌套成果、移动后离线索引与全部链接。")

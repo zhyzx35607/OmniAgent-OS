@@ -14,7 +14,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DOCUMENTS = {"任务结果.md", "文件清单.md", "manifest.json"}
+DOCUMENTS = {"index.html", "任务结果.md", "文件清单.md", "manifest.json"}
 ARTIFACTS = {"summary.md", "combined.csv", "chart.svg", "chart.png"}
 
 
@@ -50,6 +50,7 @@ def verify_archive(archive_path: Path, output: Path, run: dict, instruction: str
             raise RuntimeError("ZIP 完整性校验失败")
         if set(names) != DOCUMENTS | expected_artifacts or len(names) != len(set(names)):
             raise RuntimeError(f"归档条目不符合预期：{names}")
+        index = archive.read("index.html").decode("utf-8")
         report = archive.read("任务结果.md").decode("utf-8")
         file_list = archive.read("文件清单.md").decode("utf-8")
         manifest = json.loads(archive.read("manifest.json"))
@@ -70,6 +71,9 @@ def verify_archive(archive_path: Path, output: Path, run: dict, instruction: str
         ]:
             raise RuntimeError("归档清单未保留真实文档执行结果")
         status_label = "已完成" if expected_artifacts else "失败"
+        for expected in (run["run_id"], instruction, f"<strong>{status_label}</strong>"):
+            if expected not in index:
+                raise RuntimeError(f"离线索引缺少任务身份、指令或状态：{expected}")
         for expected in (
             run["run_id"], instruction, f"运行状态：{status_label}",
             "## 任务摘要", "## 结果摘要", "## 文档执行结果",
@@ -88,6 +92,8 @@ def verify_archive(archive_path: Path, output: Path, run: dict, instruction: str
                 raise RuntimeError(f"归档成果与真实任务输出的字节或大小不一致：{path}")
             if f"`{path}`" not in file_list or f"{len(content)} 字节" not in file_list:
                 raise RuntimeError(f"中文文件清单缺少成果路径或大小：{path}")
+            if f'href="{path}"' not in index:
+                raise RuntimeError(f"离线索引缺少包内相对成果链接：{path}")
         if expected_artifacts:
             if not documents or any(item["status"] != "succeeded" for item in documents):
                 raise RuntimeError("成功任务未保存成功的文档执行结果")
@@ -102,6 +108,8 @@ def verify_archive(archive_path: Path, output: Path, run: dict, instruction: str
             if not archive.read("chart.png").startswith(b"\x89PNG\r\n\x1a\n"):
                 raise RuntimeError("归档未保留有效的 PNG 图表")
         else:
+            if "任务尚未成功完成" not in index or "没有可交付" not in index:
+                raise RuntimeError("无产物离线索引缺少未完成状态或无成果提示")
             if not documents or not any(item["error"] for item in documents):
                 raise RuntimeError("无产物归档未保留真实失败原因")
             if "## 无产物说明" not in report or "没有可交付" not in report:

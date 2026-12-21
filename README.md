@@ -867,6 +867,8 @@ python3 -m zipfile -e 任务交接包.zip 任务交接包
 python3 scripts/smoke_task_handoff_bundle.py --output-dir /tmp/omni-task-handoff-evidence
 ```
 
+[本轮核验记录](docs/task-handoff-bundle-verification.md) 提供正式 CLI 实跑日志及可直接解压检查的合成 ZIP，覆盖中文嵌套路径、移动后的离线链接、未完成状态和缺失成果提示。
+
 ## 导出成果交付包
 
 CLI 可将一次运行中已登记且当前可读取的成果打包为 ZIP。即使运行最终失败，只要其中已有成果仍已登记且可读取，也可导出；此操作不会重新运行工作流。先列出成果，再将目标成果的 `artifact_id` 传给导出命令：
