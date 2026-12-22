@@ -55,6 +55,130 @@ def render_run_report(
     raise ValueError("报告格式必须是 json、markdown 或 html。")
 
 
+def render_timeline_report(timeline: Mapping[str, Any]) -> str:
+    """Render a sanitized Markdown report for saved execution attempts."""
+    if not isinstance(timeline, Mapping):
+        raise ValueError("运行时间线必须是对象。")
+    timeline = _sanitize(timeline)
+    steps = timeline.get("steps", [])
+    if not isinstance(steps, Sequence) or isinstance(steps, str | bytes):
+        steps = []
+    ordered_steps = [step for step in steps if isinstance(step, Mapping)]
+    ordered_steps.sort(
+        key=lambda step: (
+            not _is_order(step.get("start_order")),
+            step.get("start_order") if _is_order(step.get("start_order")) else 0,
+            str(step.get("step_id", "")),
+        )
+    )
+
+    run_id = _markdown_cell(_text(timeline.get("run_id"), "未知"))
+    status = _text(timeline.get("status"), "unknown")
+    status_label = _STATUS_LABELS.get(status, status)
+    lines = [
+        "# 运行时间线审阅报告",
+        "",
+        f"- 运行 ID：{run_id}",
+        f"- 运行状态：{_markdown_cell(status_label)}（{_markdown_cell(status)}）",
+        "",
+        "| 顺序 | 步骤 ID | 尝试 | 状态 | 开始时间 | 耗时 |",
+        "| ---: | --- | ---: | --- | --- | ---: |",
+    ]
+    missing_fields: dict[str, list[str]] = {}
+    incomplete_step_ids = []
+    for step in ordered_steps:
+        step_id = _text(step.get("step_id"), "未知")
+        order = step.get("start_order")
+        attempt = step.get("attempt")
+        started_at = step.get("started_at") or step.get("step_started_at")
+        duration_ms = step.get("duration_ms")
+        status = _text(step.get("status"), "unknown")
+        status_label = _STATUS_LABELS.get(status, status)
+        fields = []
+        for value, label in (
+            (order, "顺序"),
+            (attempt, "尝试编号"),
+            (started_at, "开始时间"),
+            (duration_ms, "耗时"),
+        ):
+            if value is None:
+                fields.append(label)
+        if fields:
+            missing_fields[step_id] = fields
+        if _timeline_record_incomplete(step):
+            incomplete_step_ids.append(step_id)
+        attempt_label = (
+            str(attempt)
+            if isinstance(attempt, int) and not isinstance(attempt, bool)
+            else "未记录"
+        )
+        duration_label = (
+            f"{duration_ms / 1000:.3f} 秒"
+            if isinstance(duration_ms, (int, float)) and not isinstance(duration_ms, bool)
+            else "未记录"
+        )
+        lines.append(
+            "| "
+            + " | ".join(
+                _markdown_cell(value)
+                for value in (
+                    str(order) if order is not None else "未记录",
+                    step_id,
+                    attempt_label,
+                    f"{status_label}（{status}）",
+                    _text(started_at, "未记录"),
+                    duration_label,
+                )
+            )
+            + " |"
+        )
+
+    missing_steps = timeline.get("missing_steps", [])
+    if isinstance(missing_steps, Sequence) and not isinstance(missing_steps, str | bytes):
+        if missing_steps:
+            lines.extend([
+                "",
+                "未执行或没有时间线尝试记录的步骤："
+                + "、".join(_markdown_cell(str(step_id)) for step_id in missing_steps),
+            ])
+    if missing_fields:
+        lines.extend(["", "部分时间线字段未记录（可能是旧记录）："])
+        lines.extend(
+            f"- {_markdown_cell(step_id)}：{'、'.join(fields)}"
+            for step_id, fields in missing_fields.items()
+        )
+    if _timeline_record_incomplete(timeline):
+        lines.extend(["", "提示：运行记录不完整，以上时间线可能只包含部分步骤。"])
+    if incomplete_step_ids:
+        lines.extend([
+            "",
+            "提示：以下步骤记录不完整："
+            + "、".join(_markdown_cell(step_id) for step_id in dict.fromkeys(incomplete_step_ids)),
+        ])
+    if not ordered_steps:
+        lines.extend(["", "未记录步骤时间线。"])
+    return "\n".join(lines)
+
+
+def _is_order(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _timeline_record_incomplete(record: Mapping[str, Any]) -> bool:
+    for key in ("record_complete", "timeline_complete", "is_complete"):
+        if record.get(key) is False:
+            return True
+    for key in ("record_completeness", "record_integrity", "integrity"):
+        value = record.get(key)
+        if isinstance(value, str) and value.lower() in {"incomplete", "partial", "missing"}:
+            return True
+    return False
+
+
+def _markdown_cell(value: str) -> str:
+    return _single_line(value).replace("|", r"\|")
+
+
 def _render_json(run: Mapping[str, Any]) -> str:
     try:
         return json.dumps(
@@ -630,4 +754,4 @@ def _sanitize(value: Any, field: Any = None) -> Any:
     return value
 
 
-__all__ = ["render_run_report"]
+__all__ = ["render_run_report", "render_timeline_report"]

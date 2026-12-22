@@ -9,7 +9,7 @@ import pytest
 from omniagent.folder_tasks.manager import FolderTaskManager
 from omniagent.folder_tasks.webapp import FolderTaskHandler
 from omniagent.run_replay.runner import create_run, show_run
-from omniagent.run_reports import render_run_report
+from omniagent.run_reports import render_run_report, render_timeline_report
 
 
 def test_reports_match_a_completed_workflow_run(tmp_path):
@@ -77,6 +77,53 @@ def test_failed_report_explains_the_step_and_escapes_html():
     assert "&lt;script&gt;step failed&lt;/script&gt;" in html_report
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html_report
     assert "<script>" not in html_report
+
+
+def test_timeline_report_orders_attempts_and_explains_missing_data():
+    timeline = {
+        "run_id": "run-timeline",
+        "status": "succeeded",
+        "steps": [
+            {
+                "step_id": "generate",
+                "status": "succeeded",
+                "start_order": 2,
+                "attempt": 2,
+                "step_started_at": "2026-12-22T10:00:02Z",
+                "duration_ms": 25,
+            },
+            {
+                "step_id": "generate",
+                "status": "failed",
+                "start_order": 1,
+                "attempt": 1,
+                "step_started_at": "2026-12-22T10:00:00Z",
+                "duration_ms": 10,
+            },
+            {"step_id": "skipped", "status": "skipped"},
+            {
+                "step_id": "unsafe-step",
+                "status": "succeeded",
+                "start_order": 3,
+                "attempt": 1,
+                "step_started_at": "Authorization: Bearer timeline-secret-sentinel",
+                "duration_ms": 5,
+            },
+        ],
+        "missing_steps": ["not-started"],
+    }
+
+    report = render_timeline_report(timeline)
+
+    assert report.index("| 1 | generate | 1 | 失败（failed）") < report.index(
+        "| 2 | generate | 2 | 成功（succeeded）"
+    )
+    assert "2026-12-22T10:00:00Z" in report
+    assert "0.010 秒" in report
+    assert "not-started" in report
+    assert "skipped：顺序、尝试编号、开始时间、耗时" in report
+    assert "[redacted]" in report
+    assert "timeline-secret-sentinel" not in report
 
 
 def test_report_shows_each_attempt_for_a_retried_step():

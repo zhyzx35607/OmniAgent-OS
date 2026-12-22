@@ -131,14 +131,14 @@ def add_subcommands(commands: argparse._SubParsersAction) -> None:
     )
     _stores(summary)
 
-    export = commands.add_parser("export", help="导出已保存运行的 JSON 或 Markdown")
+    export = commands.add_parser("export", help="导出已保存运行的 JSON 或 Markdown 报告")
     _localize_groups(export)
     export.add_argument("run_id", metavar="运行ID", help="已保存运行的 ID")
     export.add_argument(
         "--format",
-        choices=("json", "markdown"),
+        choices=("json", "markdown", "timeline-markdown"),
         default="json",
-        help="选择 JSON 或 Markdown 输出，默认为 JSON",
+        help="选择 JSON、Markdown 或时间线 Markdown 输出，默认为 JSON",
     )
     export.add_argument("--output", type=Path, metavar="文件", help="将导出内容保存到 UTF-8 文件")
     _stores(export)
@@ -415,10 +415,13 @@ def run_command(args: argparse.Namespace) -> None:
             if not result:
                 print("未找到符合条件的运行记录。", file=sys.stderr)
         elif args.run_replay_command == "export":
-            from ..run_reports import render_run_report
+            from ..run_reports import render_run_report, render_timeline_report
 
             try:
-                result = show_run(args.run_id, runs=args.runs, artifacts=args.artifacts)
+                if args.format == "timeline-markdown":
+                    result = run_timeline(args.run_id, runs=args.runs)
+                else:
+                    result = show_run(args.run_id, runs=args.runs, artifacts=args.artifacts)
             except ValueError as error:
                 if str(error) != f"saved run {args.run_id} was not found":
                     raise
@@ -443,7 +446,11 @@ def run_command(args: argparse.Namespace) -> None:
                     f"未找到运行记录：{args.run_id}。先运行 `{history_command}` "
                     f"查看可用运行 ID，再执行 `{export_command}`。"
                 ) from error
-            rendered = render_run_report(result, args.format)
+            rendered = (
+                render_timeline_report(result)
+                if args.format == "timeline-markdown"
+                else render_run_report(result, args.format)
+            )
             if args.output is None:
                 print(rendered)
                 return
