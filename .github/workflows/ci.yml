@@ -56,6 +56,7 @@ jobs:
       - name: 验证任务运行结果对比入口
         run: python scripts/smoke_run_output_compare.py
       - run: python scripts/smoke_run_timeline.py
+      - run: python scripts/smoke_execution_timeline.py
       - run: python scripts/smoke_run_record_export.py
       - name: 验证已保存运行的文件产物导出
         run: python scripts/smoke_run_artifact_export.py
