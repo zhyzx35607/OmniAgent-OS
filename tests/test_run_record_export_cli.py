@@ -99,6 +99,42 @@ def test_cli_export_writes_markdown_with_run_and_output(tmp_path, monkeypatch, c
     capsys.readouterr()
 
 
+def test_cli_export_writes_timeline_markdown_without_changing_run_record(
+    tmp_path, monkeypatch, capsys
+):
+    monkeypatch.chdir(tmp_path)
+    created, runs = _create_export_run(tmp_path)
+    record_path = runs / f"{created['run_id']}.json"
+    output_path = tmp_path / "timeline.md"
+    original_record = record_path.read_bytes()
+
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "omniagent",
+            "run-replay",
+            "export",
+            created["run_id"],
+            "--runs",
+            str(runs),
+            "--format",
+            "timeline-markdown",
+            "--output",
+            str(output_path),
+        ],
+    )
+
+    main()
+
+    report = output_path.read_text(encoding="utf-8")
+    assert report.startswith("# 运行时间线审阅报告")
+    assert created["run_id"] in report
+    assert "| 1 | publish | 1 | 成功（succeeded）" in report
+    assert record_path.read_bytes() == original_record
+    capsys.readouterr()
+
+
 def test_cli_export_reports_missing_run_id(tmp_path, monkeypatch, capsys):
     missing_run_id = "f" * 32
     output_path = tmp_path / "missing.json"
