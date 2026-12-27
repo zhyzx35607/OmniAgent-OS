@@ -37,6 +37,39 @@ PYTHONPATH=src python3 -B -m omniagent.cli run '本地冷启动验证' --offline
 
 成功时输出包含 `status: completed` 和 `provider: mock`。命令会在当前目录创建运行数据和产物目录；建议在临时目录运行，或用 `--trace`、`--scheduler`、`--artifacts` 指定文件位置。
 
+### 本地任务成果交付
+
+下面用仓库中的两份 CSV 运行正式文件任务入口，再从浏览器检查成果并导出精选交付包。命令使用本地 CSV 固定处理流程，不调用外部模型；`instruction.md` 记录任务目标，但不会让本地流程验证任意自然语言要求。
+
+```sh
+OUTPUT="$(mktemp -d "${TMPDIR:-/tmp}/omniagent-task-delivery.XXXXXX")"
+uv run omniagent file-tasks run \
+  --file examples/task_delivery/一月.csv \
+  --file examples/task_delivery/二月.csv \
+  --instruction-file examples/task_delivery/instruction.md \
+  --execution local --out "$OUTPUT"
+RUN_ID="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["run_id"])' "$OUTPUT/manifest.json")"
+printf '成果目录：%s\n运行编号：%s\n' "$OUTPUT" "$RUN_ID"
+printf '详情页路径：/folder-tasks?run_id=%s\n' "$RUN_ID"
+```
+
+运行完成后，`$OUTPUT/` 下会有 `summary.md`、`combined.csv`、`chart.svg`、`chart.png`、`manifest.json` 和自动生成的 `results.zip`。`results.zip` 是**全部成果**的原始归档；精选交付包需在网页中明确勾选成果，不能把这个全量归档当作精选包。
+
+在同一终端启动工作区，`--data-dir` 必须指向本次 CLI 输出里的 `.runtime`，才能查看对应运行记录：
+
+```sh
+uv run omniagent folder-tasks web --host 127.0.0.1 --port 0 \
+  --data-dir "$OUTPUT/.runtime"
+```
+
+服务启动后会打印实际本机网址；保留主机和实际端口，将路径替换为上方打印的详情页路径并打开。在任务详情预览四项成果；在“整理交付包”中清空选择，再明确勾选 `summary.md` 与 `combined.csv`，核对包内文件预览后下载 ZIP。此包只含所选成果及自动生成的 `交付说明.md`、`文件清单.md`，不含未选的两张图。若成果缺失或文件不可读取，页面会如实标出对应状态，不会把不可用文件算作已交付。
+
+完整操作步骤和 CLI 精选导出方式见[本地任务成果交付示例](examples/task_delivery/README.md)。在仓库根目录可运行以下脚本验证任务运行、成果登记及精选 ZIP 内容：
+
+```sh
+python scripts/smoke_omni_task_delivery.py
+```
+
 ### 面向本机执行任务及排查 CI Ruff 失败的开发者
 
 本节适用于希望本地重现 Ruff 失败、确认修复，并在没有模型服务时验证正式 CLI 任务入口的开发者。在仓库根目录安装开发依赖并复验：

@@ -483,10 +483,14 @@ function renderRun() {
   const working = documents.filter((document) => activeStatuses.has(document.status)).length;
 
   runSection.hidden = false;
+  const registeredArtifacts = state.run.artifacts || [];
   const availableArtifacts = availableRunArtifacts();
-  runArtifactsLink.hidden = availableArtifacts.length === 0;
+  const missingArtifactCount = registeredArtifacts.length - availableArtifacts.length;
+  runArtifactsLink.hidden = registeredArtifacts.length === 0;
   runArtifactsLink.href = `/run-artifacts?run_id=${encodeURIComponent(state.run.run_id)}`;
-  runArtifactsLink.textContent = `查看运行成果（${availableArtifacts.length}）`;
+  runArtifactsLink.textContent = missingArtifactCount
+    ? `查看运行成果（${availableArtifacts.length} 项可用，${missingArtifactCount} 项缺失）`
+    : `查看运行成果（${availableArtifacts.length}）`;
   renderRunReportControls();
   const hasWorkflowInputs = state.run.inputs
     && typeof state.run.inputs === "object"
@@ -914,13 +918,16 @@ function renderArtifacts() {
       metadata.textContent = missing
         ? `${artifactKindLabel(artifactDisplayKind(artifact))} · ${missingReason || "未生成"}${missingSize}`
         : `${artifactKindLabel(artifactDisplayKind(artifact))} · ${formatBytes(Number(artifact.size || 0))}`;
+      const provenance = document.createElement("p");
+      provenance.className = "artifact-provenance field-hint";
+      provenance.textContent = `来源步骤：${group.label} · 归属运行编号：${state.run.run_id}`;
 
       if (missing) {
         heading.append(name, metadata);
         const source = document.createElement("p");
         source.className = "artifact-source";
         source.textContent = path;
-        card.append(heading, source);
+        card.append(heading, source, provenance);
       } else {
         const selection = document.createElement("label");
         selection.className = "artifact-select";
@@ -951,7 +958,7 @@ function renderArtifacts() {
         actions.append(download);
 
         const preview = createArtifactPreview(artifact, artifactId, path);
-        card.append(heading, source, actions, preview);
+        card.append(heading, source, provenance, actions, preview);
       }
       stepList.append(card);
     }

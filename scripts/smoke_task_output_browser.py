@@ -192,9 +192,21 @@ def verify_browser(base: str, run: dict, empty_run: dict, directory: Path, repor
             )
 
             def open_from_list(target_id: str) -> None:
-                page.goto(f"{base}/workflow-schedules#workflow-runs")
+                with page.expect_response(
+                    lambda response: response.url == f"{base}/api/runs"
+                    and response.request.method == "GET",
+                    timeout=30_000,
+                ) as runs_response:
+                    page.goto(
+                        f"{base}/workflow-schedules#workflow-runs",
+                        wait_until="domcontentloaded",
+                    )
+                payload = runs_response.value.json()
+                assert any(item.get("run_id") == target_id for item in payload["runs"]), (
+                    f"运行列表 API 未返回目标运行：{target_id}"
+                )
                 card = page.locator(".workflow-run-card").filter(has_text=target_id)
-                expect(card).to_have_count(1)
+                expect(card).to_have_count(1, timeout=10_000)
                 card.get_by_role("link", name="查看运行详情").click()
                 expect(page).to_have_url(
                     re.compile(r"/folder-tasks\?run_id=" + re.escape(target_id) + r"(?:&|$)")
@@ -349,6 +361,41 @@ def verify_browser(base: str, run: dict, empty_run: dict, directory: Path, repor
             assert json_request(base, f"/api/runs/{run_id}")["status"] == "completed"
             report["checks"].append(
                 "移走已声明及未声明登记文件后中文提示、元数据保留、任务完成与其余产物可用"
+            )
+
+            for name, artifact in remaining.items():
+                blob = directory / "data" / "runs" / run_id / "artifacts" / f"{artifact['id']}.blob"
+                blob.replace(directory / f"removed-{name}")
+            all_missing = json_request(base, f"/api/runs/{run_id}")
+            save_json(directory / "run-after-all-removal.json", all_missing)
+            assert all_missing["status"] == "completed", all_missing
+            missing_artifacts = all_missing["artifacts"]
+            assert {item["path"] for item in missing_artifacts} == set(artifacts), all_missing
+            assert all(item["status"] == "missing" for item in missing_artifacts), all_missing
+            open_from_list(run_id)
+            expect(page.locator("#run-state")).to_contain_text("已完成")
+            expect(page.locator(".artifact-item")).to_have_count(len(artifacts))
+            expect(page.locator(".artifact-missing")).to_have_count(len(artifacts))
+            for name in sorted(artifacts):
+                verify_missing(name, ".artifact-missing", ".download-link", ".artifact-preview")
+            output_link = page.get_by_role("link", name=re.compile("查看运行成果"))
+            expect(output_link).to_be_visible()
+            expect(output_link).to_have_attribute("href", f"/run-artifacts?run_id={run_id}")
+            page.screenshot(path=str(directory / "all-missing-detail.png"), full_page=True)
+            output_link.click()
+            expect(page).to_have_url(f"{base}/run-artifacts?run_id={run_id}")
+            expect(page.locator("#artifact-run-subtitle")).to_contain_text(run_id)
+            expect(page.locator(".artifact-card")).to_have_count(len(artifacts))
+            expect(page.locator(".artifact-missing")).to_have_count(len(artifacts))
+            expect(page.locator("#artifacts-empty")).to_be_hidden()
+            for name in sorted(artifacts):
+                verify_missing(
+                    name, ".artifact-missing", ".artifact-download-link", ".artifact-preview-toggle"
+                )
+            expect(page.locator("#artifact-download-all")).to_be_hidden()
+            page.screenshot(path=str(directory / "all-missing-output.png"), full_page=True)
+            report["checks"].append(
+                "全部登记成果移走后仍可从任务详情进入成果页，缺失提示保留且无法逐文件或批量下载"
             )
 
             empty_id = empty_run["run_id"]
