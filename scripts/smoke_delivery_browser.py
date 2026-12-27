@@ -11,6 +11,7 @@ import subprocess
 import zipfile
 from pathlib import Path
 
+from smoke_task_output_browser import chromium_executable
 from smoke_workflow_forms import get_json, start_server
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,7 +40,7 @@ def verify_run(page, expect, base: str, output_dir: Path, kind: str, run: dict) 
     artifacts = {item["path"]: item for item in detail["artifacts"]}
     assert detail["status"] == "completed"
     assert [artifacts[path]["artifact_id"] for path in expected_paths] == run["artifact_ids"]
-    page.goto(base + run["page"])
+    page.goto(base + run["page"], wait_until="domcontentloaded")
     expect(page.locator("#artifact-count")).to_have_text(str(len(artifacts)))
     expect(page.locator("#delivery-form")).to_be_visible()
 
@@ -54,7 +55,15 @@ def verify_run(page, expect, base: str, output_dir: Path, kind: str, run: dict) 
     for path in expected_paths:
         checkbox = page.get_by_role("checkbox", name=f"选择交付成果：{path}", exact=True)
         card = page.locator(".artifact-item").filter(has=checkbox)
-        expect(card.locator(".artifact-source")).to_contain_text("来源步骤：")
+        expect(card.locator(".artifact-source")).to_have_text(path)
+        source_step = (
+            artifacts[path].get("source_step_name")
+            or artifacts[path].get("source_step")
+            or "未记录"
+        )
+        expect(card.locator(".artifact-provenance")).to_have_text(
+            f"来源步骤：{source_step} · 归属运行编号：{run['run_id']}"
+        )
         if artifacts[path]["kind"] == "image":
             expect(card.locator(".artifact-preview img")).to_be_visible()
             page.wait_for_function(
@@ -151,11 +160,12 @@ def main() -> int:
     if not verification.is_file():
         parser.error(f"未找到运行验证记录：{verification}。请先运行交付包示例验证脚本。")
     try:
-        from playwright.sync_api import Error, expect, sync_playwright
+        from playwright.sync_api import expect, sync_playwright
     except ImportError as error:
         raise SystemExit(
-            "浏览器验证需要 Playwright 和 Chromium。请安装 `.[dev,browser]`，"
-            "再运行 `python -m playwright install chromium`。"
+            "浏览器验证需要 Playwright。请安装 `.[dev,browser]`，并通过 "
+            "PLAYWRIGHT_BROWSERS_PATH 或 PLAYWRIGHT_CHROMIUM_EXECUTABLE 指定缓存 Chromium。"
+            "脚本不会下载或安装浏览器。"
         ) from error
 
     runs = json.loads(verification.read_text(encoding="utf-8"))
@@ -173,25 +183,42 @@ def main() -> int:
     server, base = start_server(output_dir / runs["data_dir"], environment)
     try:
         with sync_playwright() as playwright:
-            try:
-                browser = playwright.chromium.launch()
-            except Error as error:
-                if "Executable doesn't exist" in str(error):
-                    raise SystemExit(
-                        "浏览器验证需要 Chromium，请运行 `python -m playwright install chromium`。"
-                    ) from error
-                raise
+            executable = chromium_executable(playwright)
+            browser = playwright.chromium.launch(executable_path=str(executable))
             try:
                 page = browser.new_page(viewport={"width": 1280, "height": 900})
                 page.set_default_timeout(15000)
                 page_errors = []
+                console_errors = []
+                http_5xx = []
                 page.on("pageerror", lambda error: page_errors.append(str(error)))
+                page.on(
+                    "console",
+                    lambda message: console_errors.append(message.text)
+                    if message.type == "error" else None,
+                )
+                page.on(
+                    "response",
+                    lambda response: http_5xx.append(
+                        {"status": response.status, "url": response.url}
+                    ) if 500 <= response.status < 600 else None,
+                )
                 results = {
                     kind: verify_run(page, expect, base, output_dir, kind, runs[kind])
                     for kind in ("text", "image")
                 }
                 assert not page_errors, f"页面脚本报错：{page_errors}"
-                report = {"browser": "chromium", "requires_api_key": False, **results}
+                assert not console_errors, f"浏览器控制台报错：{console_errors}"
+                assert not http_5xx, f"HTTP 5xx 响应：{http_5xx}"
+                report = {
+                    "browser": "chromium",
+                    "chromium_executable": str(executable),
+                    "requires_api_key": False,
+                    "page_errors": page_errors,
+                    "console_errors": console_errors,
+                    "http_5xx": http_5xx,
+                    **results,
+                }
                 report_path.write_text(
                     json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
                 )
